@@ -4,10 +4,13 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.basharat.neet.data.Stage
 import com.basharat.neet.data.Subject
 
-/** One NCERT chapter. Seeded from [com.basharat.neet.data.seed.NcertSyllabus]; ids are stable forever. */
+/**
+ * One NCERT chapter. Seeded from [com.basharat.neet.data.seed.NcertSyllabus]; ids are stable forever.
+ * [sortOrder] is the chapter's place in its subject's study sequence (the student's batch order). Default:
+ * Class 11 by NCERT number, then Class 12, i.e. `(classLevel - 11) * 100 + ncertNumber`.
+ */
 @Entity(tableName = "chapter", indices = [Index("subject", "classLevel", "sortOrder")])
 data class ChapterEntity(
     @PrimaryKey val id: String,
@@ -18,27 +21,43 @@ data class ChapterEntity(
     val sortOrder: Int,
 )
 
-/** A ticked stage. A row exists = ticked; deleting the row un-ticks it. */
-@Entity(
-    tableName = "stage_tick",
-    primaryKeys = ["chapterId", "stage"],
-    foreignKeys = [
-        ForeignKey(
-            entity = ChapterEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["chapterId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-    ],
+/** A progress column (Read, Notes, PYQs...). One shared set for all subjects, ordered by [position]. */
+@Entity(tableName = "progress_column")
+data class ColumnEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val position: Int,
+    /** Lucide icon for the chapter page; null = generic. */
+    val icon: String?,
 )
-data class StageTickEntity(
+
+/** A ticked cell. A row exists = ticked; deleting the row un-ticks it. Deleting a chapter or column removes it. */
+@Entity(
+    tableName = "cell_tick",
+    primaryKeys = ["chapterId", "columnId"],
+    foreignKeys = [
+        ForeignKey(entity = ChapterEntity::class, parentColumns = ["id"], childColumns = ["chapterId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = ColumnEntity::class, parentColumns = ["id"], childColumns = ["columnId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("columnId")],
+)
+data class CellTickEntity(
     val chapterId: String,
-    val stage: Stage,
+    val columnId: Long,
     val doneAt: Long,
 )
 
-/** A to-do. [dueEpochDay] is LocalDate.toEpochDay(); [completedAt] null means open. */
-@Entity(tableName = "task", indices = [Index("dueEpochDay"), Index("completedAt")])
+/**
+ * A to-do. [dueEpochDay] is LocalDate.toEpochDay(); [completedAt] null means open.
+ * [parentId] != null makes it a subtask of that task (one level only). Deleting a parent deletes its subtasks.
+ */
+@Entity(
+    tableName = "task",
+    indices = [Index("dueEpochDay"), Index("completedAt"), Index("parentId")],
+    foreignKeys = [
+        ForeignKey(entity = TaskEntity::class, parentColumns = ["id"], childColumns = ["parentId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
 data class TaskEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
@@ -48,4 +67,9 @@ data class TaskEntity(
     val orderKey: Double,
     val subject: Subject?,
     val chapterId: String?,
+    val parentId: Long? = null,
 )
+
+/** A local day on which something was studied (a task, subtask or cell ticked). Feeds the streak. */
+@Entity(tableName = "study_day")
+data class StudyDayEntity(@PrimaryKey val epochDay: Long)

@@ -1,4 +1,15 @@
 # Mochi ships its own consumer rules. Room, Glance and WorkManager ship theirs.
-# Glance ActionCallbacks and Workers are instantiated by class name.
--keep class com.basharat.neet.widget.** extends androidx.glance.appwidget.action.ActionCallback { <init>(); }
--keep class com.basharat.neet.widget.** extends androidx.work.ListenableWorker { <init>(...); }
+
+# Glance runs widget ActionCallbacks by class name (Class.forName + no-arg constructor) from a broadcast.
+# Glance's own rule keeps the class but not its constructor, so keep both explicitly.
+-keep class com.basharat.neet.widget.ToggleTaskAction { <init>(); *; }
+-keep class * extends androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
+# Widget provider and broadcast receivers are named in the manifest (AAPT keeps them); kept here as well so a
+# rename in code can never silently drop them.
+-keep class com.basharat.neet.widget.TodayWidgetReceiver { <init>(); }
+-keep class com.basharat.neet.widget.DayChangeReceiver { <init>(); }
+
+# Glance serialises its layout config with a shaded protobuf-lite that reads fields by reflection.
+# glance-appwidget ships this rule; repeated so a future Glance bump can't regress it.
+-keepclassmembers class * extends androidx.glance.appwidget.protobuf.GeneratedMessageLite { <fields>; }

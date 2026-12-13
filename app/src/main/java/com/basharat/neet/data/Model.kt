@@ -9,22 +9,16 @@ enum class Subject(val title: String, val short: String) {
 }
 
 /**
- * The six study stages tracked per chapter, in column order.
- * Stored in Room by [name]; never rename a constant. [bit] is the position in a chapter's progress mask.
+ * The six fixed stages of v0.1.0 (schema version 1, table `stage_tick`, stored by [name]).
+ * Since v0.2.0 the columns are user-editable rows in `progress_column`; this enum only maps the old data in
+ * [com.basharat.neet.data.db.Migrations] and defines the default column set. [columnId] is the id the migration
+ * and the fresh-install seed give each default column. Never rename a constant.
  */
-enum class Stage(val bit: Int, val label: String, val short: String, val icon: String) {
-    NCERT(0, "NCERT read", "Read", "book-open"),
-    NOTES(1, "Notes", "Notes", "notebook-pen"),
-    PYQ(2, "PYQs", "PYQs", "file-text"),
-    REV1(3, "Revision 1", "Rev 1", "rotate-ccw"),
-    REV2(4, "Revision 2", "Rev 2", "repeat"),
-    MOCK(5, "Mock test", "Mock", "target"),
-    ;
-
-    val mask: Int get() = 1 shl bit
-
-    companion object {
-        const val COUNT = 6
-        const val FULL_MASK = (1 shl COUNT) - 1
-    }
+enum class Stage(val columnId: Long, val label: String, val icon: String) {
+    NCERT(1, "Read", "book-open"),
+    NOTES(2, "Notes", "notebook-pen"),
+    PYQ(3, "PYQs", "file-text"),
+    REV1(4, "Rev 1", "rotate-ccw"),
+    REV2(5, "Rev 2", "repeat"),
+    MOCK(6, "Mock", "target"),
 }

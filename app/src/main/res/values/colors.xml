@@ -2,4 +2,9 @@
     <!-- iOS systemGroupedBackground -->
     <color name="window_background">#FFF2F2F7</color>
     <color name="icon_background">#FF007AFF</color>
+    <!-- Static widget layouts (loading, preview, fallback). The live widget uses GlanceTheme. -->
+    <color name="widget_surface">#FFFFFFFF</color>
+    <color name="widget_text">#FF000000</color>
+    <color name="widget_muted">#993C3C43</color>
+    <color name="widget_accent">#FF007AFF</color>
 </resources>

@@ -4,6 +4,11 @@
     <string name="widget_count">%1$d of %2$d</string>
     <string name="widget_empty">Nothing planned. Tap + to add.</string>
     <string name="widget_all_done">All done for today</string>
-    <string name="widget_description">Today\'s tasks with checkboxes</string>
+    <string name="widget_description">Today\'s tasks and task lists with checkboxes</string>
+    <string name="widget_open">Tap to open NEET Tracker</string>
+    <string name="widget_preview_count">1 of 4</string>
+    <string name="widget_preview_1">Laws of Motion: PYQs</string>
+    <string name="widget_preview_2">Revise Cell Cycle</string>
+    <string name="widget_preview_3">Mock test 3</string>
     <string name="add_task">Add task</string>
 </resources>

@@ -3,6 +3,8 @@
 
     <!-- Unlocks Mochi's stronger haptic backends (O-Haptics on OPPO). -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Re-arms the widget's midnight refresh after a reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="true"
@@ -37,12 +39,15 @@
                 android:resource="@xml/today_widget_info" />
         </receiver>
 
+        <!-- Midnight alarm (explicit intent), clock / time-zone changes, reboot: redraw the widget for the new day. -->
         <receiver
-            android:name=".widget.TimeChangeReceiver"
+            android:name=".widget.DayChangeReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

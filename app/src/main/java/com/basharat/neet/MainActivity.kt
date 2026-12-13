@@ -8,7 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.lifecycleScope
 import com.basharat.neet.ui.NeetApp
-import com.basharat.neet.widget.MidnightWorker
+import androidx.work.WorkManager
+import com.basharat.neet.widget.DayChangeReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import ui.feice.mochi.icons.MochiLucide
@@ -24,9 +25,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate() // before setContent, so MochiTheme records it as the window's original mode
         lifecycleScope.launch(Dispatchers.IO) { MochiLucide.preload(applicationContext) }
-        MidnightWorker.schedule(applicationContext)
+        // v0.1.0 used a WorkManager job for the midnight refresh; the alarm in DayChangeReceiver replaces it.
+        runCatching { WorkManager.getInstance(applicationContext).cancelUniqueWork("neet-midnight-refresh") }
+        DayChangeReceiver.scheduleMidnight(applicationContext)
         if (savedInstanceState == null) handleIntent(intent)
         setContent { NeetApp(quickAddRequests = quickAddRequests.intValue) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Opening the app always brings the home-screen widget up to date (cheap; no-op without widgets).
+        AppGraph.get(applicationContext).widgetSync.request()
     }
 
     override fun onNewIntent(intent: Intent) {

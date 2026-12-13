@@ -1,0 +1,126 @@
+package com.basharat.neet.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.util.SizeF
+import android.widget.RemoteViews
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.runComposition
+import com.basharat.neet.AppGraph
+import com.basharat.neet.MainActivity
+import com.basharat.neet.R
+import com.basharat.neet.data.db.TaskEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+
+/**
+ * Draws the Today widget and hands it to the launcher, synchronously, in this process.
+ *
+ * Why not `GlanceAppWidget.update()`: Glance runs each widget in a session that is a WorkManager job. On ColorOS
+ * the app is frozen right after a broadcast or once it leaves the screen, so that job often never runs and the
+ * widget stays on its loading layout ("not working at all"). Here the widget is composed with Glance's
+ * `runComposition` (same Glance UI, no session, no job) and pushed with AppWidgetManager.updateAppWidget while
+ * the caller still holds the process (inside goAsync, an ActionCallback, or the app).
+ *
+ * If anything fails, a static fallback layout is pushed instead, so the widget is never blank.
+ */
+object WidgetRenderer {
+    private const val TAG = "NeetWidget"
+    private val lock = Mutex()
+
+    suspend fun renderAll(context: Context) {
+        val app = context.applicationContext
+        val manager = AppWidgetManager.getInstance(app) ?: return
+        val provider = ComponentName(app, TodayWidgetReceiver::class.java)
+        val ids = manager.getAppWidgetIds(provider)
+        if (ids.isEmpty()) return
+        lock.withLock {
+            val tasks = try {
+                AppGraph.get(app).tasks.todayOnce()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                Log.e(TAG, "Could not read tasks", t)
+                null
+            }
+            for (id in ids) {
+                val views = if (tasks == null) fallback(app) else compose(app, manager, provider, id, tasks)
+                runCatching { manager.updateAppWidget(id, views) }.onFailure { Log.e(TAG, "updateAppWidget failed", it) }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    private suspend fun compose(
+        context: Context,
+        manager: AppWidgetManager,
+        provider: ComponentName,
+        appWidgetId: Int,
+        tasks: List<TaskEntity>,
+    ): RemoteViews = try {
+        withTimeout(6_000) {
+            val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
+            val options = manager.getAppWidgetOptions(appWidgetId) ?: Bundle()
+            TodayWidget(tasks).runComposition(
+                context = context,
+                id = glanceId,
+                options = options,
+                sizes = sizesOf(options),
+                state = null,
+                lambdaReceiver = provider,
+            ).first()
+        }
+    } catch (t: TimeoutCancellationException) {
+        Log.e(TAG, "Widget composition timed out", t)
+        fallback(context)
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        Log.e(TAG, "Widget composition failed", t)
+        fallback(context)
+    }
+
+    /** The sizes the launcher reports for this widget (Android 12+ gives a list; older gives min/max). */
+    private fun sizesOf(options: Bundle): List<DpSize> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            @Suppress("DEPRECATION")
+            val list = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            if (!list.isNullOrEmpty()) return list.take(4).map { DpSize(it.width.dp, it.height.dp) }
+        }
+        val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+        val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+        val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+        val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+        if (minW <= 0 || minH <= 0) return listOf(DefaultSize)
+        // Portrait uses min width x max height, landscape max width x min height.
+        return listOf(DpSize(minW.dp, maxH.coerceAtLeast(minH).dp), DpSize(maxW.coerceAtLeast(minW).dp, minH.dp)).distinct()
+    }
+
+    private val DefaultSize = DpSize(250.dp, 180.dp)
+
+    /** Static "open the app" widget: shown if composing ever fails, so the widget is never blank or stuck. */
+    fun fallback(context: Context): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_fallback)
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        views.setOnClickPendingIntent(R.id.widget_fallback_root, open)
+        return views
+    }
+}

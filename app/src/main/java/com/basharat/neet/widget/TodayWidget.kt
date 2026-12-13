@@ -2,9 +2,6 @@ package com.basharat.neet.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -21,7 +18,6 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.CheckBox
 import androidx.glance.appwidget.CheckboxDefaults
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.ToggleableStateKey
@@ -53,34 +49,70 @@ import com.basharat.neet.data.db.TaskEntity
 val TaskIdKey = ActionParameters.Key<Long>("taskId")
 val QuickAddKey = ActionParameters.Key<Boolean>(MainActivity.EXTRA_QUICK_ADD)
 
-/** Home-screen widget: today's open tasks with real checkboxes, a done count, and a + that opens quick add. */
-class TodayWidget : GlanceAppWidget() {
+/**
+ * Home-screen widget content: today's open tasks with real checkboxes, task lists shown as a header with
+ * their open subtasks (tickable) under it, a done count, and a + that opens quick add.
+ *
+ * This GlanceAppWidget is used only as a renderer: [WidgetRenderer] composes it in-process with
+ * `runComposition` and pushes the RemoteViews itself. No Glance session, no WorkManager job, so ColorOS
+ * freezing the app after a broadcast can't leave the widget stuck on its loading layout.
+ */
+class TodayWidget(private val tasks: List<TaskEntity>) : GlanceAppWidget(errorUiLayout = R.layout.widget_fallback) {
 
-    override val sizeMode = SizeMode.Responsive(
-        setOf(DpSize(140.dp, 110.dp), DpSize(250.dp, 110.dp), DpSize(250.dp, 260.dp)),
-    )
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repo = AppGraph.get(context).tasks
-        val initial = repo.todayOnce() // read before composition, so there is no loading flash
-        provideContent {
-            val tasks by repo.today().collectAsState(initial)
-            GlanceTheme { TodayWidgetContent(tasks) }
+        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks)) } }
+    }
+}
+
+/** What the widget shows, flattened into rows. */
+internal data class WidgetModel(val rows: List<WidgetRow>, val done: Int, val total: Int) {
+    companion object {
+        fun from(tasks: List<TaskEntity>): WidgetModel {
+            val top = tasks.filter { it.parentId == null }
+            val subs = tasks.filter { it.parentId != null }.groupBy { it.parentId }
+            val rows = ArrayList<WidgetRow>()
+            for (t in top) {
+                if (t.completedAt != null) continue
+                val children = subs[t.id].orEmpty()
+                if (children.isEmpty()) {
+                    rows += WidgetRow.Plain(t)
+                } else {
+                    rows += WidgetRow.Header(t, children.count { it.completedAt != null }, children.size)
+                    children.filter { it.completedAt == null }.forEach { rows += WidgetRow.Sub(it) }
+                }
+            }
+            return WidgetModel(rows, done = top.count { it.completedAt != null }, total = top.size)
         }
     }
 }
 
+internal sealed interface WidgetRow {
+    val id: Long
+
+    data class Plain(val task: TaskEntity) : WidgetRow {
+        override val id: Long get() = task.id
+    }
+
+    data class Header(val task: TaskEntity, val done: Int, val total: Int) : WidgetRow {
+        override val id: Long get() = task.id
+    }
+
+    data class Sub(val task: TaskEntity) : WidgetRow {
+        override val id: Long get() = task.id
+    }
+}
+
 @Composable
-private fun TodayWidgetContent(tasks: List<TaskEntity>) {
+private fun TodayWidgetContent(model: WidgetModel) {
     val context = LocalContext.current
-    val open = tasks.filter { it.completedAt == null }
-    val done = tasks.size - open.size
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
             .background(GlanceTheme.colors.widgetBackground)
-            .cornerRadius(android.R.dimen.system_app_widget_background_radius)
+            .cornerRadius(R.dimen.widget_radius)
             .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
     ) {
         Row(
@@ -94,12 +126,14 @@ private fun TodayWidgetContent(tasks: List<TaskEntity>) {
                 Text(
                     text = context.getString(R.string.widget_title),
                     style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 17.sp, color = GlanceTheme.colors.onSurface),
+                    maxLines = 1,
                 )
                 Spacer(GlanceModifier.size(8.dp))
-                if (tasks.isNotEmpty()) {
+                if (model.total > 0) {
                     Text(
-                        text = context.getString(R.string.widget_count, done, tasks.size),
+                        text = context.getString(R.string.widget_count, model.done, model.total),
                         style = TextStyle(fontSize = 14.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                        maxLines = 1,
                     )
                 }
             }
@@ -119,53 +153,81 @@ private fun TodayWidgetContent(tasks: List<TaskEntity>) {
             }
         }
         Spacer(GlanceModifier.height(4.dp))
-        if (open.isEmpty()) {
+        if (model.rows.isEmpty()) {
             Box(
                 modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    text = context.getString(if (tasks.isEmpty()) R.string.widget_empty else R.string.widget_all_done),
+                    text = context.getString(if (model.total == 0) R.string.widget_empty else R.string.widget_all_done),
                     style = TextStyle(fontSize = 15.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                    maxLines = 2,
                 )
             }
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(open, itemId = { it.id }) { task ->
-                    CheckBox(
-                        checked = false,
-                        onCheckedChange = actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
-                        text = task.title,
-                        maxLines = 2,
-                        style = TextStyle(fontSize = 15.sp, color = GlanceTheme.colors.onSurface),
-                        colors = CheckboxDefaults.colors(
-                            checkedColor = GlanceTheme.colors.primary,
-                            uncheckedColor = GlanceTheme.colors.outline,
-                        ),
-                        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp),
-                    )
+                items(model.rows, itemId = { it.id }) { row ->
+                    when (row) {
+                        is WidgetRow.Plain -> TaskCheck(row.task, indent = false)
+                        is WidgetRow.Sub -> TaskCheck(row.task, indent = true)
+                        is WidgetRow.Header -> ListHeader(row)
+                    }
                 }
             }
         }
     }
 }
 
-/** Checkbox tap on the widget: write to Room first, then redraw this widget. */
+@Composable
+private fun TaskCheck(task: TaskEntity, indent: Boolean) {
+    CheckBox(
+        checked = false,
+        onCheckedChange = actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
+        text = task.title,
+        maxLines = 2,
+        style = TextStyle(fontSize = 15.sp, color = GlanceTheme.colors.onSurface),
+        colors = CheckboxDefaults.colors(
+            checkedColor = GlanceTheme.colors.primary,
+            uncheckedColor = GlanceTheme.colors.outline,
+        ),
+        modifier = GlanceModifier.fillMaxWidth().padding(start = if (indent) 22.dp else 0.dp, top = 2.dp, bottom = 2.dp),
+    )
+}
+
+/** A task list's title with its progress; tapping it opens the app. Its open subtasks follow, indented. */
+@Composable
+private fun ListHeader(row: WidgetRow.Header) {
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, top = 8.dp, bottom = 2.dp, end = 8.dp)
+            .clickable(actionStartActivity<MainActivity>()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = row.task.title,
+            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = GlanceTheme.colors.onSurface),
+            maxLines = 2,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        Spacer(GlanceModifier.size(8.dp))
+        Text(
+            text = "${row.done}/${row.total}",
+            style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Checkbox tap on the widget: write to Room, then redraw every widget right here, inside the broadcast
+ * (the app may be frozen again as soon as this returns).
+ */
 class ToggleTaskAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[TaskIdKey] ?: return
         val checked = parameters[ToggleableStateKey] ?: true
         AppGraph.get(context).tasks.setDone(id, checked)
-        TodayWidget().update(context, glanceId)
+        WidgetRenderer.renderAll(context)
     }
 }
-
-class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = TodayWidget()
-
-    override fun onEnabled(context: Context) {
-        super.onEnabled(context)
-        MidnightWorker.schedule(context)
-    }
-}
-

@@ -2,6 +2,7 @@ package com.basharat.neet
 
 import android.content.Context
 import com.basharat.neet.data.DayClock
+import com.basharat.neet.data.StudyDayRepository
 import com.basharat.neet.data.SyllabusRepository
 import com.basharat.neet.data.TaskRepository
 import com.basharat.neet.data.db.NeetDatabase
@@ -13,8 +14,9 @@ class AppGraph private constructor(context: Context) {
     val clock = DayClock()
     val db: NeetDatabase = NeetDatabase.build(appContext)
     val widgetSync = WidgetSync(appContext)
-    val tasks = TaskRepository(db.tasks(), clock, onChanged = widgetSync::request)
-    val syllabus = SyllabusRepository(db.syllabus())
+    val studyDays = StudyDayRepository(db.studyDays(), clock)
+    val tasks = TaskRepository(db, clock, studyDays, onChanged = widgetSync::request)
+    val syllabus = SyllabusRepository(db, studyDays)
 
     companion object {
         @Volatile private var instance: AppGraph? = null

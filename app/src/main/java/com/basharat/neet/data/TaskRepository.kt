@@ -1,22 +1,39 @@
 package com.basharat.neet.data
 
-import com.basharat.neet.data.db.TaskDao
+import androidx.room.withTransaction
+import com.basharat.neet.data.db.NeetDatabase
 import com.basharat.neet.data.db.TaskEntity
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.time.LocalDate
+
+/** What a completion did, so the UI can react (linger, toast, all-done haptic). */
+data class DoneResult(
+    /** The top-level task whose state changed because of this tick (itself, or the parent it auto-completed). */
+    val parentCompleted: Long?,
+)
+
+/** A task deleted with its subtasks, kept so an undo can put everything back. */
+data class DeletedTask(val task: TaskEntity, val subtasks: List<TaskEntity>)
 
 /**
  * All task reads and writes. Room is the single source of truth: the app screens and the home-screen
  * widget both read from here, and every write asks the widget to refresh ([onChanged]).
+ *
+ * Subtasks (one level): a task with [TaskEntity.parentId]. A parent completes by itself when its last open
+ * subtask is ticked, and reopens when one of its subtasks is unticked. Ticking a parent ticks all its subtasks.
  */
 class TaskRepository(
-    private val dao: TaskDao,
+    private val db: NeetDatabase,
     private val clock: DayClock,
+    private val studyDays: StudyDayRepository,
     private val onChanged: () -> Unit,
 ) {
+    private val dao = db.tasks()
+
+    /** Today's top-level tasks plus all their subtasks, in list order. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun today(): Flow<List<TaskEntity>> = clock.today.distinctUntilChanged().flatMapLatest { day ->
         dao.today(day.toEpochDay(), clock.startOfDayMillis(day))
@@ -45,21 +62,94 @@ class TaskRepository(
         return id
     }
 
-    suspend fun setDone(id: Long, done: Boolean) {
-        dao.setCompleted(id, if (done) System.currentTimeMillis() else null)
+    /** Adds a subtask under [parentId]. Adding to a completed parent reopens it (it has new work). */
+    suspend fun addSubtask(parentId: Long, title: String): Long {
+        val clean = title.trim()
+        if (clean.isEmpty()) return -1
+        val id = db.withTransaction {
+            val parent = dao.byId(parentId) ?: return@withTransaction -1L
+            val rootId = parent.parentId ?: parent.id // never nest deeper than one level
+            val root = if (rootId == parent.id) parent else dao.byId(rootId) ?: return@withTransaction -1L
+            val newId = dao.upsert(
+                TaskEntity(
+                    title = clean,
+                    dueEpochDay = root.dueEpochDay,
+                    completedAt = null,
+                    createdAt = System.currentTimeMillis(),
+                    orderKey = dao.maxOrderKey() + 1.0,
+                    subject = root.subject,
+                    chapterId = null,
+                    parentId = root.id,
+                ),
+            )
+            if (root.completedAt != null) dao.setCompleted(root.id, null)
+            newId
+        }
         onChanged()
+        return id
     }
 
-    /** Deletes and returns the task, so an undo can put it back with [restore]. */
-    suspend fun delete(id: Long): TaskEntity? {
-        val task = dao.byId(id) ?: return null
-        dao.delete(id)
+    /**
+     * Ticks or unticks a task or subtask and keeps parent and children consistent.
+     * Returns the id of a parent that this tick just completed (auto-complete), if any.
+     */
+    suspend fun setDone(id: Long, done: Boolean): DoneResult {
+        val now = System.currentTimeMillis()
+        val result = db.withTransaction {
+            val task = dao.byId(id) ?: return@withTransaction DoneResult(null)
+            dao.setCompleted(id, if (done) now else null)
+            val parentId = task.parentId
+            if (parentId == null) {
+                if (done) dao.completeSubtasks(id, now)
+                DoneResult(null)
+            } else {
+                val parent = dao.byId(parentId)
+                val siblings = dao.subtasks(parentId)
+                val allDone = siblings.isNotEmpty() && siblings.all { it.id == id && done || it.id != id && it.completedAt != null }
+                when {
+                    parent == null -> DoneResult(null)
+                    allDone && parent.completedAt == null -> {
+                        dao.setCompleted(parentId, now)
+                        DoneResult(parentCompleted = parentId)
+                    }
+                    !done && parent.completedAt != null -> {
+                        dao.setCompleted(parentId, null)
+                        DoneResult(null)
+                    }
+                    else -> DoneResult(null)
+                }
+            }
+        }
+        if (done) studyDays.mark(now)
         onChanged()
-        return task
+        return result
     }
 
-    suspend fun restore(task: TaskEntity) {
-        dao.upsert(task)
+    /** Deletes a task (and its subtasks) and returns them, so an undo can put them back with [restore]. */
+    suspend fun delete(id: Long): DeletedTask? {
+        val deleted = db.withTransaction {
+            val task = dao.byId(id) ?: return@withTransaction null
+            val subs = dao.subtasks(id)
+            dao.delete(id) // subtasks go by cascade
+            // Deleting the last open subtask of a list finishes the list.
+            task.parentId?.let { parentId ->
+                val rest = dao.subtasks(parentId)
+                val parent = dao.byId(parentId)
+                if (parent != null && parent.completedAt == null && rest.isNotEmpty() && rest.all { it.completedAt != null }) {
+                    dao.setCompleted(parentId, System.currentTimeMillis())
+                }
+            }
+            DeletedTask(task, subs)
+        }
+        onChanged()
+        return deleted
+    }
+
+    suspend fun restore(deleted: DeletedTask) {
+        db.withTransaction {
+            dao.upsert(deleted.task)
+            if (deleted.subtasks.isNotEmpty()) dao.upsertAll(deleted.subtasks)
+        }
         onChanged()
     }
 

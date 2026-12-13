@@ -90,7 +90,7 @@ object NcertSyllabus {
         classLevel = classLevel,
         ncertNumber = n,
         title = title,
-        sortOrder = n,
+        sortOrder = (classLevel - 11) * 100 + n,
     )
 
     val chapters: List<ChapterEntity> =

@@ -12,8 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.basharat.neet.data.Stage
 import com.basharat.neet.ui.common.syllabusViewModel
+import com.basharat.neet.ui.theme.LocalPageVeil
+import com.basharat.neet.ui.theme.NeetPage
 import com.basharat.neet.ui.theme.subjectColor
 import java.time.Instant
 import java.time.ZoneId
@@ -43,7 +44,7 @@ private val TickDate = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 
 /*
  * Chapter page, opened by a card morph from its row.
- * Main job: tick this chapter's six stages and see when each was done. Focal point: the progress ring.
+ * Main job: tick this chapter's columns and see when each was done. Focal point: the progress ring.
  * Left out: notes and per-stage timers.
  */
 @Composable
@@ -56,97 +57,102 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
     val styles = MochiTheme.textStyles
     val color = chapter?.let { subjectColor(it.subject) } ?: cs.primary
 
+    val columns = state.columns
+
     SyllabusCelebrations(vm, toast)
 
-    MochiLazyCompactTitleScaffold(
-        title = chapter?.let { "Chapter ${it.number}" } ?: "Chapter",
-        navigationIcon = { MochiBackButton() },
-    ) {
-        if (chapter == null) return@MochiLazyCompactTitleScaffold
+    NeetPage {
+        MochiLazyCompactTitleScaffold(
+            title = chapter?.let { "Chapter ${it.number}" } ?: "Chapter",
+            navigationIcon = { MochiBackButton() },
+            background = LocalPageVeil.current,
+        ) {
+            if (chapter == null) return@MochiLazyCompactTitleScaffold
 
-        item(key = "stage", contentType = "stage") {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                MochiProgressRing(
-                    progress = chapter.doneCount / Stage.COUNT.toFloat(),
-                    size = 120.dp,
-                    strokeWidth = 10.dp,
-                    color = color,
-                    modifier = Modifier.mochiBounce(trigger = if (chapter.complete) chapter.id else null, depth = 0.1f),
+            item(key = "stage", contentType = "stage") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    MochiCounterText(
-                        value = chapter.percent.toLong(),
-                        style = styles.headlineSmall.emphasized(),
+                    MochiProgressRing(
+                        progress = if (chapter.columnCount == 0) 0f else chapter.doneCount / chapter.columnCount.toFloat(),
+                        size = 120.dp,
+                        strokeWidth = 10.dp,
+                        color = color,
+                        modifier = Modifier.mochiBounce(trigger = if (chapter.complete) chapter.id else null, depth = 0.1f),
+                    ) {
+                        MochiCounterText(
+                            value = chapter.percent.toLong(),
+                            style = styles.headlineSmall.emphasized(),
+                            color = cs.onSurface,
+                            format = { "$it%" },
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = chapter.title,
+                        style = styles.titleLarge.prominent().copy(textAlign = TextAlign.Center),
                         color = cs.onSurface,
-                        format = { "$it%" },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${chapter.subject.title} · Class ${chapter.classLevel} · Chapter ${chapter.number}",
+                        style = styles.subhead.copy(textAlign = TextAlign.Center),
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    MochiBlurText(
+                        text = if (chapter.complete) "All ${chapter.columnCount} done" else "${chapter.doneCount} of ${chapter.columnCount} done",
+                        style = styles.subhead,
+                        color = if (chapter.complete) color else cs.onSurfaceVariant,
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = chapter.title,
-                    style = styles.titleLarge.prominent().copy(textAlign = TextAlign.Center),
-                    color = cs.onSurface,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${chapter.subject.title} · Class ${chapter.classLevel} · Chapter ${chapter.number}",
-                    style = styles.subhead.copy(textAlign = TextAlign.Center),
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(4.dp))
-                MochiBlurText(
-                    text = if (chapter.complete) "All 6 stages done" else "${chapter.doneCount} of 6 stages done",
-                    style = styles.subhead,
-                    color = if (chapter.complete) color else cs.onSurfaceVariant,
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
-        }
 
-        mochiListSection("stages", header = "Stages") {
-            rows(Stage.entries, key = { it.name }, contentType = { "stage" }) { stage ->
-                val done = chapter.isDone(stage)
-                val at = chapter.doneAt.getOrNull(stage.bit)
-                MochiListRow(
-                    title = stage.label,
-                    value = at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(TickDate) },
-                    leading = { MochiLucideIcon(stage.icon, tint = color) },
-                    trailing = {
-                        MochiCheckbox(
-                            checked = done,
-                            onCheckedChange = null, // the whole row is the toggle
-                            colors = MochiCheckboxDefaults.colors(checked = color),
-                            modifier = Modifier.mochiBounce(trigger = done, depth = 0.12f),
-                        )
-                    },
-                    onClick = {
-                        feedback.toggle(!done)
-                        vm.setStage(chapter, stage, !done)
-                    },
-                )
-            }
-        }
-
-        mochiListSection("plan") {
-            row(key = "add-today", contentType = "button") {
-                MochiListButton(
-                    text = "Add to Today",
-                    onClick = {
-                        vm.addToToday(chapter) {
-                            toast.show(
-                                title = "Added to Today",
-                                subtitle = "Study ${chapter.title}",
-                                icon = { tint -> MochiLucideIcon("list-checks", tint = tint) },
-                                feedback = MochiFeedbackKind.Subtle,
+            mochiListSection("stages", header = "Progress") {
+                rows(columns.withIndex().toList(), key = { it.value.id }, contentType = { "stage" }) { (index, column) ->
+                    val done = chapter.isDone(index)
+                    val at = chapter.doneAt.getOrNull(index)
+                    MochiListRow(
+                        title = column.name,
+                        value = at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(TickDate) },
+                        leading = { MochiLucideIcon(column.icon ?: "circle-dashed", tint = color) },
+                        trailing = {
+                            MochiCheckbox(
+                                checked = done,
+                                onCheckedChange = null, // the whole row is the toggle
+                                colors = MochiCheckboxDefaults.colors(checked = color),
+                                modifier = Modifier.mochiBounce(trigger = done, depth = 0.12f),
                             )
-                        }
-                    },
-                )
+                        },
+                        onClick = {
+                            feedback.toggle(!done)
+                            vm.setCell(chapter, index, !done)
+                        },
+                    )
+                }
+            }
+
+            mochiListSection("plan") {
+                row(key = "add-today", contentType = "button") {
+                    MochiListButton(
+                        text = "Add to Today",
+                        onClick = {
+                            vm.addToToday(chapter) {
+                                toast.show(
+                                    title = "Added to Today",
+                                    subtitle = "Study ${chapter.title}",
+                                    icon = { tint -> MochiLucideIcon("list-checks", tint = tint) },
+                                    feedback = MochiFeedbackKind.Subtle,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }

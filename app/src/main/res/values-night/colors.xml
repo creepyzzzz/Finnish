@@ -1,3 +1,7 @@
 <resources>
     <color name="window_background">#FF000000</color>
+    <color name="widget_surface">#FF1C1C1E</color>
+    <color name="widget_text">#FFFFFFFF</color>
+    <color name="widget_muted">#99EBEBF5</color>
+    <color name="widget_accent">#FF0A84FF</color>
 </resources>

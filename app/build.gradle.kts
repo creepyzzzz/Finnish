@@ -16,8 +16,8 @@ android {
         applicationId = "com.basharat.neet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -62,6 +62,8 @@ dependencies {
     implementation("com.github.feice11.mochi-compose:mochi-icons:$mochi")
     implementation("com.github.feice11.mochi-compose:mochi-ios:$mochi")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
+    // Drag-to-reorder in a LazyColumn with auto-scroll (Edit order page). Mochi's reorder has no auto-scroll.
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.1")
