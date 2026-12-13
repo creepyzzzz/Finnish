@@ -1,0 +1,8 @@
+<resources>
+    <!-- Window only. All UI colour comes from MochiIosTheme; this just avoids a white/black flash at launch. -->
+    <style name="Theme.NeetTracker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

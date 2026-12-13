@@ -1,0 +1,102 @@
+package com.basharat.neet.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import com.basharat.neet.ui.common.Routes
+import com.basharat.neet.ui.syllabus.ChapterScreen
+import com.basharat.neet.ui.syllabus.SyllabusScreen
+import com.basharat.neet.ui.today.TodayScreen
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.rememberMochiToastState
+import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.haptic.MochiHapticSpec
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiLucideIcon
+import ui.feice.mochi.ios.MochiIosTheme
+import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.MochiTabScaffold
+import ui.feice.mochi.navigation.rememberMochiNavigator
+import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
+import ui.feice.mochi.sound.LocalMochiSoundSpec
+import ui.feice.mochi.sound.MochiSoundSpec
+import ui.feice.mochi.theme.MochiDefaults
+
+private val AppTabs = persistentListOf(
+    MochiTabItem(
+        label = "Today",
+        selectedIcon = { tint -> MochiLucideIcon("list-checks", tint = tint, style = MochiIconStyle.Filled) },
+    ) { tint -> MochiLucideIcon("list-checks", tint = tint) },
+    MochiTabItem(
+        label = "Syllabus",
+        selectedIcon = { tint -> MochiLucideIcon("book-open", tint = tint, style = MochiIconStyle.Filled) },
+    ) { tint -> MochiLucideIcon("book-open", tint = tint) },
+)
+
+/**
+ * App root: theme, overscroll, one MochiNavHost (root = tab scaffold, chapter pages pushed on top), and one
+ * toast host outside the nav host so toasts survive page changes.
+ */
+@Composable
+fun NeetApp(quickAddRequests: Int) {
+    // Flat iOS look: solid bars plus the frosted scroll edge under the top bar, no liquid glass.
+    // Sounds stay off; haptics use Mochi's adaptive defaults (O-Haptics on OPPO).
+    CompositionLocalProvider(LocalMochiSoundSpec provides MochiSoundSpec.Off) {
+        MochiIosTheme(
+            isDark = isSystemInDarkTheme(),
+            glass = false,
+            blur = true,
+            hapticSpec = MochiHapticSpec.Default,
+        ) {
+            val nav = rememberMochiNavigator(Routes.ROOT)
+            val tabs = rememberMochiTabScaffoldState()
+            val toast = rememberMochiToastState()
+            // Quick-add requests from the widget: jump to Today first, then Today opens the inline row.
+            val handled = rememberSaveable { mutableIntStateOf(0) }
+            LaunchedEffect(quickAddRequests) {
+                if (quickAddRequests > handled.intValue) {
+                    if (nav.canPop) nav.popTo(0)
+                    tabs.select(0)
+                }
+            }
+            Box(Modifier.fillMaxSize().background(MochiDefaults.groupedBackground())) {
+                ProvideMochiOverscroll {
+                    MochiNavHost(nav, Modifier.fillMaxSize()) { route ->
+                        when {
+                            route == Routes.ROOT -> MochiTabScaffold(
+                                items = AppTabs,
+                                state = tabs,
+                                swipeBetweenTabs = false, // swipe-to-complete rows own horizontal drags
+                                collapseOnScroll = false,
+                                behavior = MochiTabBarDefaults.behavior(),
+                            ) { index ->
+                                when (index) {
+                                    0 -> TodayScreen(
+                                        toast = toast,
+                                        quickAddRequest = quickAddRequests,
+                                        onQuickAddHandled = { handled.intValue = it },
+                                        handledRequest = handled.intValue,
+                                    )
+                                    else -> SyllabusScreen(nav = nav, toast = toast)
+                                }
+                            }
+                            route.startsWith(Routes.CHAPTER) ->
+                                ChapterScreen(chapterId = route.removePrefix(Routes.CHAPTER), toast = toast)
+                        }
+                    }
+                    MochiToastHost(toast)
+                }
+            }
+        }
+    }
+}

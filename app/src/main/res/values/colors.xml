@@ -1,0 +1,5 @@
+<resources>
+    <!-- iOS systemGroupedBackground -->
+    <color name="window_background">#FFF2F2F7</color>
+    <color name="icon_background">#FF007AFF</color>
+</resources>
