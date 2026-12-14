@@ -23,10 +23,11 @@ class AppGraph private constructor(context: Context) {
     val settings = SettingsRepository(appContext)
     /** Read once (blocking, a few ms) the first time the UI needs it, so the first frame already has the user's look. */
     val settingsController by lazy {
-        com.basharat.neet.data.settings.SettingsController(
-            settings,
-            kotlinx.coroutines.runBlocking { settings.settings.first() },
-        )
+        val stored = kotlinx.coroutines.runBlocking { settings.settings.first() }
+        // The enabled launcher alias is the truth for the app icon (it survives anything DataStore might miss).
+        val launcher = com.basharat.neet.data.AppIconSwitcher.current(appContext)
+        val initial = if (launcher != null && launcher.key != stored.appIcon) stored.copy(appIcon = launcher.key) else stored
+        com.basharat.neet.data.settings.SettingsController(settings, initial).also { if (initial != stored) it.saveNow() }
     }
 
     companion object {

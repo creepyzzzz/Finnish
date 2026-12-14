@@ -111,6 +111,8 @@ data class AppSettings(
     val nameColumn: NameColumn = NameColumn.Regular,
     val classHeaders: Boolean = true,
     val syllabusPercent: Boolean = false,
+    /** Launcher icon key (`AppIcon.key`, v0.8.0). Mirrors the enabled activity-alias; the alias wins at launch. */
+    val appIcon: String = "classic",
 ) {
     /** Effective font scale: the system scale softened (1.3 -> 1.15) unless the user follows it fully, times the app's own text size. */
     fun fontScale(system: Float): Float {
@@ -136,7 +138,12 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    suspend fun reset() = store.edit { it.clear() }
+    /** Resets the look; keeps the app icon (that is launcher state, and Reset must not move the home screen icon). */
+    suspend fun reset() = store.edit { prefs ->
+        val icon = prefs[stringPreferencesKey("appIcon")]
+        prefs.clear()
+        if (icon != null) prefs[stringPreferencesKey("appIcon")] = icon
+    }
 }
 
 private inline fun <reified E : Enum<E>> Preferences.enum(key: String, default: E): E =
@@ -184,6 +191,7 @@ private fun Preferences.toSettings(): AppSettings {
         nameColumn = enum("nameColumn", d.nameColumn),
         classHeaders = bool("classHeaders", d.classHeaders),
         syllabusPercent = bool("syllabusPercent", d.syllabusPercent),
+        appIcon = this[stringPreferencesKey("appIcon")] ?: d.appIcon,
     )
 }
 
@@ -224,6 +232,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[stringPreferencesKey("nameColumn")] = nameColumn.name
     p[booleanPreferencesKey("classHeaders")] = classHeaders
     p[booleanPreferencesKey("syllabusPercent")] = syllabusPercent
+    p[stringPreferencesKey("appIcon")] = appIcon
 }
 
 /**
@@ -248,9 +257,16 @@ class SettingsController(private val repo: SettingsRepository, initial: AppSetti
         }
     }
 
+    /** Write the current settings now (no 250 ms wait): used for the app icon, which the launcher already applied. */
+    fun saveNow() {
+        pending?.cancel()
+        val next = current
+        pending = scope.launch { repo.update { next } }
+    }
+
     fun reset() {
         pending?.cancel()
-        current = AppSettings()
+        current = AppSettings(appIcon = current.appIcon)
         scope.launch { repo.reset() }
     }
 }

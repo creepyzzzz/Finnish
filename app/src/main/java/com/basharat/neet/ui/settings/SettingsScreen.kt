@@ -105,6 +105,7 @@ val LocalSettingsController = staticCompositionLocalOf<SettingsController?> { nu
 enum class SettingsPage(val title: String) {
     Text("Text & Size"), Shapes("Shapes"), Effects("Effects"), Motion("Motion & Haptics"),
     Today("Today"), Syllabus("Syllabus"), TabBar("Tab Bar"),
+    AppIcon("App Icon"),
 }
 
 /*
@@ -144,6 +145,7 @@ fun SettingsScreen(nav: MochiNavigator) {
                     }
                 }
                 row(key = "accent") { AccentRow(s.accent) { i -> c.set { it.copy(accent = i) } } }
+                row(key = "appIcon") { AppIconRow(s.appIcon, nav) }
                 row(key = "icons") {
                     SegmentRow("Icons", SFIcons.SquareOnCircle, ios.blue, IconStyle.entries.map { it.label }, s.icons.ordinal) { i ->
                         c.set { it.copy(icons = IconStyle.entries[i]) }
@@ -165,7 +167,7 @@ fun SettingsScreen(nav: MochiNavigator) {
             }
             neetListSection(
                 "reset",
-                footer = "NEET Tracker ${BuildConfig.VERSION_NAME}. Settings are saved on this phone and never touch your tasks or syllabus.",
+                footer = "Finnish ${BuildConfig.VERSION_NAME}. Settings are saved on this phone and never touch your tasks or syllabus.",
             ) {
                 row(key = "reset") {
                     Box(Modifier.barBlur()) { MochiListButton("Reset all settings", onClick = { confirmReset = true }, destructive = true) }
@@ -187,6 +189,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 /** One settings sub-page. */
 @Composable
 fun SettingsSubPage(page: SettingsPage) {
+    if (page == SettingsPage.AppIcon) { AppIconPage(); return }
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val ios = LocalIosPalette.current
@@ -343,6 +346,7 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "percent") { SwitchRow("Show percentage", SFIcons.CheckmarkSeal, ios.indigo, s.syllabusPercent) { v -> c.set { it.copy(syllabusPercent = v) } } }
                         }
                     }
+                    SettingsPage.AppIcon -> Unit
                     SettingsPage.TabBar -> {
                         neetListSection("bar", header = "Tab bar", footer = "Shrinking tucks the bar into a small circle while you scroll down.") {
                             row(key = "labels") {
@@ -392,6 +396,21 @@ private fun PageRow(page: SettingsPage, icon: ImageVector, color: Color, value: 
         leadingStyle = style,
         chevron = true,
         onClick = { nav.push(Routes.settings(page)) },
+        modifier = Modifier.barBlur(),
+    )
+}
+
+/** Appearance > App Icon: the current launcher icon as the row's tile, its name as the value. */
+@Composable
+private fun AppIconRow(key: String, nav: MochiNavigator) {
+    val icon = com.basharat.neet.data.AppIcons.byKey(key)
+    MochiListRow(
+        title = SettingsPage.AppIcon.title,
+        value = icon.name,
+        leading = { AppIconImage(icon, 28.dp) },
+        leadingStyle = MochiListLeadingStyle.Tile,
+        chevron = true,
+        onClick = { nav.push(Routes.settings(SettingsPage.AppIcon)) },
         modifier = Modifier.barBlur(),
     )
 }
