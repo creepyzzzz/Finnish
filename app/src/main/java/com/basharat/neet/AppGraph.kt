@@ -25,8 +25,12 @@ class AppGraph private constructor(context: Context) {
     val settingsController by lazy {
         val stored = kotlinx.coroutines.runBlocking { settings.settings.first() }
         // The enabled launcher alias is the truth for the app icon (it survives anything DataStore might miss).
-        val launcher = com.basharat.neet.data.AppIconSwitcher.current(appContext)
-        val initial = if (launcher != null && launcher.key != stored.appIcon) stored.copy(appIcon = launcher.key) else stored
+        // ensureSingle also repairs "no icon" / "two icons" (should never happen) using the stored choice.
+        val launcher = com.basharat.neet.data.AppIconSwitcher.ensureSingle(
+            appContext,
+            com.basharat.neet.data.AppIcons.byKey(stored.appIcon),
+        )
+        val initial = if (launcher.key != stored.appIcon) stored.copy(appIcon = launcher.key) else stored
         com.basharat.neet.data.settings.SettingsController(settings, initial).also { if (initial != stored) it.saveNow() }
     }
 

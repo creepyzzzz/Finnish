@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,6 +7,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+// Release signing (v0.8.0): a keystore.properties file OUTSIDE the repo (storeFile, storePassword, keyAlias,
+// keyPassword), found via the Gradle property `finnish.signing` (e.g. in ~/.gradle/gradle.properties) or the env var
+// FINNISH_SIGNING. Without it (CI) the release is signed with the debug key, as before. Never commit the keystore,
+// the properties file or their passwords.
+val releaseSigning: Properties? = (providers.gradleProperty("finnish.signing").orNull ?: System.getenv("FINNISH_SIGNING"))
+    ?.let { File(it) }
+    ?.takeIf { it.isFile }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+    ?.takeIf { p -> listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !p.getProperty(it).isNullOrBlank() } }
 
 android {
     namespace = "com.basharat.neet"
@@ -27,13 +38,24 @@ android {
         buildConfigField("boolean", "DEMO_SEED", (project.findProperty("test") == "true").toString())
     }
 
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = File(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Test build: signed with the local debug key. Never commit a real release keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release key when keystore.properties is configured (see releaseSigning above), else the debug key (CI).
+            signingConfig = if (releaseSigning != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 

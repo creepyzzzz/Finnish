@@ -13,3 +13,8 @@
 # Glance serialises its layout config with a shaded protobuf-lite that reads fields by reflection.
 # glance-appwidget ships this rule; repeated so a future Glance bump can't regress it.
 -keepclassmembers class * extends androidx.glance.appwidget.protobuf.GeneratedMessageLite { <fields>; }
+
+# Activities are named in the manifest (AAPT keeps them). v0.8.0: the launcher aliases target LauncherActivity by name,
+# and the widget starts MainActivity by class; kept explicitly so a rename in code can never silently drop them.
+-keep class com.basharat.neet.MainActivity { <init>(); }
+-keep class com.basharat.neet.LauncherActivity { <init>(); }
