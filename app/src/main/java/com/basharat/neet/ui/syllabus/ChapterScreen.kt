@@ -72,6 +72,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
     SyllabusCelebrations(vm, toast)
 
     NeetPage {
+        com.basharat.neet.ui.components.ProvideBarBlur {
         MochiLazyCompactTitleScaffold(
             title = chapter?.let { "Chapter ${it.number}" } ?: "Chapter",
             navigationIcon = { MochiBackButton() },
@@ -80,7 +81,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
             if (chapter == null || columns == null) return@MochiLazyCompactTitleScaffold
 
             item(key = "stage", contentType = "stage") {
-                Column(Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp)) {
+                Column(Modifier.fillMaxWidth().then(com.basharat.neet.ui.components.BarBlurModifier).padding(top = 4.dp, start = 4.dp, end = 4.dp)) {
                     Text(
                         text = "${chapter.subject.title} · Class ${chapter.classLevel}",
                         style = styles.subhead,
@@ -98,7 +99,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         MochiCounterText(
                             value = chapter.doneCount.toLong(),
-                            style = AppType.numeral(40.sp, FontWeight.Light),
+                            style = AppType.numeral(34.sp, FontWeight.Light),
                             color = if (chapter.complete) color else cs.onSurface,
                         )
                         MochiBlurText(
@@ -135,9 +136,11 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                             feedback.toggle(!done)
                             vm.setCell(chapter, index, !done)
                         },
+                        modifier = com.basharat.neet.ui.components.BarBlurModifier,
                     )
                 }
             }
+        }
         }
     }
 }

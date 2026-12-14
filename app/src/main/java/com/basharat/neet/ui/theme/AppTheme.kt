@@ -14,6 +14,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.basharat.neet.data.Subject
+import com.basharat.neet.data.settings.AccentChoices
+import com.basharat.neet.data.settings.AppSettings
+import androidx.compose.ui.unit.Dp
+import ui.feice.mochi.theme.MochiMotionScheme
+import ui.feice.mochi.theme.defaultMotionScheme
 import com.basharat.neet.ui.icons.SFIcons
 import ui.feice.mochi.haptic.MochiHapticSpec
 import ui.feice.mochi.ios.IosPalette
@@ -73,36 +78,80 @@ private val DarkColors = AppColors(
 
 val LocalAppColors = staticCompositionLocalOf { LightColors }
 
-/**
- * A very light progressive blur under the top bar: Mochi's iOS 26 scroll-edge effect (variable-radius pyramid
- * blur on Android 13+, gradient-masked RenderEffect on 12, solid fade below). Blur strength and the page-colour
- * veil both fade from the top edge down, so scrolled content softens and dissolves instead of hitting a hard line.
- */
-// fill = page-colour veil at the top edge (Mochi applies 80 % of it for GradientBlur); high enough that the small
-// title and the status bar stay legible even where the blur can't run (API < 31, some GPUs), still fading downward.
-private val SubtleEdge = MochiScrollEdge.of(MochiTopBarStyle.GradientBlur).copy(blur = 8.dp, fill = 0.9f, fillDark = 0.86f)
-private val AppMaterials = MochiMaterials(scrollEdge = SubtleEdge)
+/** The app's settings, provided once at the root (NeetApp) and read anywhere below. */
+val LocalSettings = androidx.compose.runtime.compositionLocalOf { AppSettings() }
 
 /** Test build only (BuildConfig.DEMO_SEED): lets an emulator run compare top-bar styles. Null = the shipped style. */
 val DebugEdgeStyle = androidx.compose.runtime.mutableStateOf<MochiTopBarStyle?>(null)
 
-/** MochiIosTheme with the app's accent, SF type and the progressive top-bar blur. Solid bars, no liquid glass. */
+/** Blur radius of the top-bar blur at full strength, from the 10..100 setting (default 60 -> ~20 dp). */
+fun AppSettings.blurRadius(): Dp = (4f + blurStrength * 0.27f).dp
+
+/** True when the app's own progressive blur (BarBlur.kt) draws under the top bars. Needs Android 12+. */
+fun AppSettings.ownProgressiveBlur(): Boolean =
+    blur && progressiveBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+
+/*
+ * Top-bar scroll edge, from the settings:
+ * - progressive blur (default): the app's own variable blur (BarBlur.kt, stacked RenderEffect levels with gradient
+ *   masks) does the blur; Mochi only lays a light translucent page-colour veil that fades out at the bar's edge,
+ *   so the small title stays legible. (Mochi's GradientBlur AGSL pyramid did not blur on the test emulator and its
+ *   90 % veil read as a plain fade, which is what the owner saw.)
+ * - blur without progressive: Mochi's even frosted bar (iOS 27).
+ * - blur off, or Android 11 and below: solid page colour fading out under the bar.
+ */
+private fun scrollEdgeFor(s: AppSettings): MochiScrollEdge = when {
+    s.ownProgressiveBlur() -> MochiScrollEdge.of(MochiTopBarStyle.TranslucentFade).copy(fill = 0.5f, fillDark = 0.45f, extent = 10.dp)
+    s.blur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S ->
+        MochiScrollEdge.of(MochiTopBarStyle.Frosted).copy(blur = s.blurRadius() * 0.9f)
+    else -> MochiScrollEdge.of(MochiTopBarStyle.SolidFade)
+}
+
+private fun scaled(base: Float, damping: Float, speed: Float) =
+    androidx.compose.animation.core.spring<Float>(dampingRatio = damping, stiffness = base * speed * speed)
+
+/** Mochi's motion tokens with the stiffness scaled by the animation-speed setting (k ~ speed^2 keeps the shape). */
+private fun motionFor(speed: Float): MochiMotionScheme = if (speed == 1f) defaultMotionScheme() else MochiMotionScheme(
+    fastSpatial = scaled(800f, 0.6f, speed),
+    defaultSpatial = scaled(380f, 0.8f, speed),
+    slowSpatial = scaled(200f, 0.8f, speed),
+    fastEffects = scaled(3800f, 1f, speed),
+    defaultEffects = scaled(1600f, 1f, speed),
+    slowEffects = scaled(800f, 1f, speed),
+)
+
+/** MochiIosTheme with the app's accent, SF type and the top-bar blur, all following [settings]. Solid bars, no liquid glass. */
 @Composable
-fun AppTheme(isDark: Boolean, content: @Composable () -> Unit) {
-    val app = if (isDark) DarkColors else LightColors
+fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @Composable () -> Unit) {
+    val base = if (isDark) DarkColors else LightColors
+    val choice = AccentChoices[settings.accent.coerceIn(0, AccentChoices.lastIndex)]
+    val app = if (settings.accent == 0) base else base.copy(accent = Color(if (isDark) choice.third else choice.second))
     val palette: IosPalette = IosPalette.of(isDark).copy(tint = app.accent, indigo = app.accent)
     val scheme = iosColorScheme(isDark).copy(primary = app.accent, tertiary = app.accent)
+    val materials = androidx.compose.runtime.remember(settings.blur, settings.progressiveBlur, settings.blurStrength, DebugEdgeStyle.value) {
+        DebugEdgeStyle.value?.let { MochiMaterials(scrollEdge = MochiScrollEdge.of(it)) } ?: MochiMaterials(scrollEdge = scrollEdgeFor(settings))
+    }
+    val haptics = androidx.compose.runtime.remember(settings.haptics, settings.hapticStrength) {
+        if (!settings.haptics) {
+            MochiHapticSpec(profile = ui.feice.mochi.utils.MochiHapticProfile.Off)
+        } else {
+            MochiHapticSpec(intensityScale = settings.hapticStrength / 100f)
+        }
+    }
+    val motion = androidx.compose.runtime.remember(settings.speed) { motionFor(settings.speed.factor) }
     CompositionLocalProvider(
         LocalMochiLiquidThumbs provides true,
         LocalMochiControlPalette provides iosControlPalette(isDark),
         LocalIosPalette provides palette,
         LocalAppColors provides app,
+        ui.feice.mochi.anim.LocalMochiReduceMotion provides (if (settings.reduceMotion) true else null),
     ) {
         MochiTheme(
             colors = scheme,
-            textStyles = SfTextStyles,
-            materials = DebugEdgeStyle.value?.let { MochiMaterials(scrollEdge = MochiScrollEdge.of(it)) } ?: AppMaterials,
-            hapticSpec = MochiHapticSpec.Default,
+            textStyles = sfTextStyles(settings.weight.shift),
+            motionScheme = motion,
+            materials = materials,
+            hapticSpec = haptics,
             content = content,
         )
     }

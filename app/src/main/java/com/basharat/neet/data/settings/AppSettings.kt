@@ -1,0 +1,238 @@
+package com.basharat.neet.data.settings
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark("Dark") }
+
+/** Overall interface scale (iOS proportions at Regular). Multiplies the screen density inside the app. */
+enum class UiSize(val label: String, val factor: Float) { Compact("Compact", 0.88f), Regular("Regular", 0.94f), Large("Large", 1.0f) }
+
+enum class RowDensity(val label: String, val minHeight: Int, val vPad: Int) {
+    Tight("Tight", 40, 6), Regular("Regular", 44, 8), Roomy("Roomy", 52, 12)
+}
+
+enum class WeightStyle(val label: String, val shift: Int) { Light("Light", -100), Regular("Regular", 0), Medium("Medium", 100) }
+
+enum class IconStyle(val label: String) { Outline("Outline"), Filled("Filled") }
+
+enum class CellShape(val label: String, val corner: Float) { Rounded("Rounded", 0.3f), Circle("Circle", 0.5f), Square("Square", 0.1f) }
+
+enum class WeekStart(val label: String) { Monday("Monday"), Sunday("Sunday") }
+
+enum class TabLabels(val label: String) { All("Icons and labels"), Selected("Selected label"), None("Icons only") }
+
+enum class Speed(val label: String, val factor: Float) { Relaxed("Relaxed", 0.8f), Normal("Normal", 1f), Brisk("Brisk", 1.3f) }
+
+enum class GridCell(val label: String, val width: Int) { Narrow("Narrow", 44), Regular("Regular", 50), Wide("Wide", 58) }
+
+enum class NameColumn(val label: String, val fraction: Float) { Narrow("Narrow", 0.36f), Regular("Regular", 0.42f), Wide("Wide", 0.5f) }
+
+enum class MenuStyle(val label: String) { Wrap("Grow from button"), Detach("Drop below button") }
+
+enum class MenuTrigger(val label: String) { Press("Press"), LongPress("Long press") }
+
+/** Accent colours (light, dark). Index 0 is the shipped iOS indigo. Blue is avoided as default (Physics owns it). */
+val AccentChoices: List<Triple<String, Long, Long>> = listOf(
+    Triple("Indigo", 0xFF5856D6, 0xFF5E5CE6),
+    Triple("Purple", 0xFFAF52DE, 0xFFBF5AF2),
+    Triple("Pink", 0xFFFF2D55, 0xFFFF375F),
+    Triple("Red", 0xFFFF3B30, 0xFFFF453A),
+    Triple("Orange", 0xFFFF9500, 0xFFFF9F0A),
+    Triple("Green", 0xFF34C759, 0xFF30D158),
+    Triple("Mint", 0xFF00C7BE, 0xFF63E6E2),
+    Triple("Teal", 0xFF30B0C7, 0xFF40CBE0),
+    Triple("Blue", 0xFF007AFF, 0xFF0A84FF),
+    Triple("Graphite", 0xFF8E8E93, 0xFF98989D),
+)
+
+/**
+ * Every user setting. Defaults are the shipped look (compact iOS proportions). Persisted in Preferences DataStore
+ * ("settings"); enums are stored by name, so never rename a constant.
+ */
+@Immutable
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.System,
+    val accent: Int = 0,
+    val size: UiSize = UiSize.Regular,
+    val textScale: Int = 100,
+    val fullSystemText: Boolean = false,
+    val rows: RowDensity = RowDensity.Regular,
+    val weight: WeightStyle = WeightStyle.Regular,
+    val icons: IconStyle = IconStyle.Outline,
+    val cardRadius: Int = 22,
+    val sheetRadius: Int = 30,
+    val blur: Boolean = true,
+    val progressiveBlur: Boolean = true,
+    val blurStrength: Int = 60,
+    val speed: Speed = Speed.Normal,
+    val reduceMotion: Boolean = false,
+    val confetti: Boolean = true,
+    val confettiAmount: Int = 100,
+    val haptics: Boolean = true,
+    val hapticStrength: Int = 100,
+    val tabLabels: TabLabels = TabLabels.All,
+    val tabCollapse: Boolean = false,
+    val menuStyle: MenuStyle = MenuStyle.Wrap,
+    val menuTrigger: MenuTrigger = MenuTrigger.Press,
+    val showStreak: Boolean = true,
+    val showGraph: Boolean = true,
+    val showCompleted: Boolean = true,
+    val graphWeeks: Int = 0,
+    val cellShape: CellShape = CellShape.Rounded,
+    val weekStart: WeekStart = WeekStart.Monday,
+    val gridCell: GridCell = GridCell.Regular,
+    val nameColumn: NameColumn = NameColumn.Regular,
+    val classHeaders: Boolean = true,
+    val syllabusPercent: Boolean = false,
+) {
+    /** Effective font scale: the system scale softened (1.3 -> 1.15) unless the user follows it fully, times the app's own text size. */
+    fun fontScale(system: Float): Float {
+        val base = if (fullSystemText) system else 1f + (system - 1f) * 0.5f
+        return base * textScale / 100f
+    }
+}
+
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+class SettingsRepository(context: Context) {
+    private val store = context.applicationContext.settingsStore
+
+    val settings: Flow<AppSettings> = store.data
+        .catch { emit(emptyPreferences()) }
+        .map { it.toSettings() }
+
+    suspend fun update(transform: (AppSettings) -> AppSettings) {
+        store.edit { prefs ->
+            val next = transform(prefs.toSettings())
+            prefs.clear()
+            next.writeTo(prefs)
+        }
+    }
+
+    suspend fun reset() = store.edit { it.clear() }
+}
+
+private inline fun <reified E : Enum<E>> Preferences.enum(key: String, default: E): E =
+    this[stringPreferencesKey(key)]?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
+
+private fun Preferences.int(key: String, default: Int) = this[intPreferencesKey(key)] ?: default
+private fun Preferences.bool(key: String, default: Boolean) = this[booleanPreferencesKey(key)] ?: default
+
+private fun Preferences.toSettings(): AppSettings {
+    val d = AppSettings()
+    return AppSettings(
+        theme = enum("theme", d.theme),
+        accent = int("accent", d.accent).coerceIn(0, AccentChoices.lastIndex),
+        size = enum("size", d.size),
+        textScale = int("textScale", d.textScale).coerceIn(80, 130),
+        fullSystemText = bool("fullSystemText", d.fullSystemText),
+        rows = enum("rows", d.rows),
+        weight = enum("weight", d.weight),
+        icons = enum("icons", d.icons),
+        cardRadius = int("cardRadius", d.cardRadius).coerceIn(8, 32),
+        sheetRadius = int("sheetRadius", d.sheetRadius).coerceIn(12, 44),
+        blur = bool("blur", d.blur),
+        progressiveBlur = bool("progressiveBlur", d.progressiveBlur),
+        blurStrength = int("blurStrength", d.blurStrength).coerceIn(10, 100),
+        speed = enum("speed", d.speed),
+        reduceMotion = bool("reduceMotion", d.reduceMotion),
+        confetti = bool("confetti", d.confetti),
+        confettiAmount = int("confettiAmount", d.confettiAmount).coerceIn(25, 200),
+        haptics = bool("haptics", d.haptics),
+        hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
+        tabLabels = enum("tabLabels", d.tabLabels),
+        tabCollapse = bool("tabCollapse", d.tabCollapse),
+        menuStyle = enum("menuStyle", d.menuStyle),
+        menuTrigger = enum("menuTrigger", d.menuTrigger),
+        showStreak = bool("showStreak", d.showStreak),
+        showGraph = bool("showGraph", d.showGraph),
+        showCompleted = bool("showCompleted", d.showCompleted),
+        graphWeeks = int("graphWeeks", d.graphWeeks).let { if (it == 0) 0 else it.coerceIn(8, 26) },
+        cellShape = enum("cellShape", d.cellShape),
+        weekStart = enum("weekStart", d.weekStart),
+        gridCell = enum("gridCell", d.gridCell),
+        nameColumn = enum("nameColumn", d.nameColumn),
+        classHeaders = bool("classHeaders", d.classHeaders),
+        syllabusPercent = bool("syllabusPercent", d.syllabusPercent),
+    )
+}
+
+private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePreferences) {
+    p[stringPreferencesKey("theme")] = theme.name
+    p[intPreferencesKey("accent")] = accent
+    p[stringPreferencesKey("size")] = size.name
+    p[intPreferencesKey("textScale")] = textScale
+    p[booleanPreferencesKey("fullSystemText")] = fullSystemText
+    p[stringPreferencesKey("rows")] = rows.name
+    p[stringPreferencesKey("weight")] = weight.name
+    p[stringPreferencesKey("icons")] = icons.name
+    p[intPreferencesKey("cardRadius")] = cardRadius
+    p[intPreferencesKey("sheetRadius")] = sheetRadius
+    p[booleanPreferencesKey("blur")] = blur
+    p[booleanPreferencesKey("progressiveBlur")] = progressiveBlur
+    p[intPreferencesKey("blurStrength")] = blurStrength
+    p[stringPreferencesKey("speed")] = speed.name
+    p[booleanPreferencesKey("reduceMotion")] = reduceMotion
+    p[booleanPreferencesKey("confetti")] = confetti
+    p[intPreferencesKey("confettiAmount")] = confettiAmount
+    p[booleanPreferencesKey("haptics")] = haptics
+    p[intPreferencesKey("hapticStrength")] = hapticStrength
+    p[stringPreferencesKey("tabLabels")] = tabLabels.name
+    p[booleanPreferencesKey("tabCollapse")] = tabCollapse
+    p[stringPreferencesKey("menuStyle")] = menuStyle.name
+    p[stringPreferencesKey("menuTrigger")] = menuTrigger.name
+    p[booleanPreferencesKey("showStreak")] = showStreak
+    p[booleanPreferencesKey("showGraph")] = showGraph
+    p[booleanPreferencesKey("showCompleted")] = showCompleted
+    p[intPreferencesKey("graphWeeks")] = graphWeeks
+    p[stringPreferencesKey("cellShape")] = cellShape.name
+    p[stringPreferencesKey("weekStart")] = weekStart.name
+    p[stringPreferencesKey("gridCell")] = gridCell.name
+    p[stringPreferencesKey("nameColumn")] = nameColumn.name
+    p[booleanPreferencesKey("classHeaders")] = classHeaders
+    p[booleanPreferencesKey("syllabusPercent")] = syllabusPercent
+}
+
+/**
+ * The single in-memory owner of the settings while the app runs: changes apply on the next frame (sliders stay live)
+ * and are written to DataStore 250 ms after the last change. Starts from the stored value read once at launch.
+ */
+class SettingsController(private val repo: SettingsRepository, initial: AppSettings) {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private var pending: kotlinx.coroutines.Job? = null
+
+    var current by androidx.compose.runtime.mutableStateOf(initial)
+        private set
+
+    fun set(transform: (AppSettings) -> AppSettings) {
+        val next = transform(current)
+        if (next == current) return
+        current = next
+        pending?.cancel()
+        pending = scope.launch {
+            kotlinx.coroutines.delay(250)
+            repo.update { next }
+        }
+    }
+
+    fun reset() {
+        pending?.cancel()
+        current = AppSettings()
+        scope.launch { repo.reset() }
+    }
+}

@@ -56,6 +56,10 @@ class ConfettiState {
     internal var view: View? = null
     /** Mochi's adaptive haptics (O-Haptics on OPPO); falls back to the view's CONFIRM when null. */
     internal var haptic: ui.feice.mochi.haptic.MochiHaptic? = null
+    /** Settings: confetti on/off, amount (1 = shipped), and whether the tick haptic plays. */
+    var enabled = true
+    var amount = 1f
+    var hapticsOn = true
     internal var frame by mutableLongStateOf(0L)
     internal var generation by mutableIntStateOf(0)
 
@@ -64,12 +68,13 @@ class ConfettiState {
         val v = view
         val h = haptic
         when {
+            !hapticsOn -> Unit
             h == null -> v?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             kind == Burst.Strong -> h.success()
             kind == Burst.Normal -> h.confirm()
             else -> h.tick()
         }
-        if (!ValueAnimator.areAnimatorsEnabled() || palette.isEmpty() || rootPosition == Offset.Unspecified) return
+        if (!enabled || !ValueAnimator.areAnimatorsEnabled() || palette.isEmpty() || rootPosition == Offset.Unspecified) return
         val local = rootPosition - origin
         val d = density
         val count: Int
@@ -81,7 +86,7 @@ class ConfettiState {
             Burst.Normal -> { count = 44; spreadDeg = 60f; minSpeed = 480f; maxSpeed = 1150f }
             Burst.Strong -> { count = 64; spreadDeg = 78f; minSpeed = 520f; maxSpeed = 1500f }
         }
-        repeat(count) {
+        repeat((count * amount).toInt().coerceIn(4, 160)) {
             val p = Particle()
             // Normal-ish spread around straight up.
             val g = (Random.nextFloat() + Random.nextFloat() + Random.nextFloat() - 1.5f) / 1.5f

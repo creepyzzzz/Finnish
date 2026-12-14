@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,8 +76,6 @@ import ui.feice.mochi.basic.MochiKeyboardToolbar
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.basic.rememberMochiSheetState
-import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.haptic.MochiFeedbackKind
 import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.list.MochiListButton
@@ -86,6 +85,10 @@ import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
+import com.basharat.neet.ui.TabReselect
+import com.basharat.neet.ui.components.ProvideBarBlur
+import com.basharat.neet.ui.components.barBlur
+import com.basharat.neet.ui.theme.LocalSettings
 import ui.feice.mochi.sound.MochiSoundCue
 import ui.feice.mochi.theme.MochiTheme
 
@@ -125,7 +128,8 @@ fun TodayScreen(
     val feedback = MochiTheme.feedback
     val focusManager = LocalFocusManager.current
     val confetti = LocalConfetti.current
-    val sheet = rememberMochiSheetState(listOf(MochiSheetDetent.Medium))
+    val sheet = LocalAddSheet.current
+    val settings = LocalSettings.current
 
     var addTarget by rememberSaveable { mutableLongStateOf(NoTarget) }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -135,7 +139,7 @@ fun TodayScreen(
     // Widget "+" (or any quick-add intent): open the sheet once per request.
     LaunchedEffect(quickAddRequest) {
         if (quickAddRequest > handledRequest) {
-            sheet.show()
+            sheet?.show()
             onQuickAddHandled(quickAddRequest)
         }
     }
@@ -217,7 +221,7 @@ fun TodayScreen(
     }
 
     @Composable
-    fun Item(task: TaskUi, swipeDone: Boolean) {
+    fun Item(task: TaskUi, swipeDone: Boolean) = Column(Modifier.barBlur()) {
         val editor: (@Composable () -> Unit)? = if (addTarget == task.id) ({ subtaskEditor(task) }) else null
         if (task.isList || editor != null) {
             TaskGroup(
@@ -250,22 +254,16 @@ fun TodayScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
+        TabReselect { listState.animateScrollToItem(0) }
         Box(Modifier.fillMaxSize().imePadding()) {
+            ProvideBarBlur {
             MochiLazyLargeTitleScaffold(
                 title = "Today",
                 listState = listState,
                 subtitle = state.dateLabel.ifEmpty { null },
                 background = LocalPageVeil.current,
-                actions = {
-                    MochiBarIconButton(
-                        onClick = { sheet.show() },
-                        modifier = Modifier.semantics { contentDescription = "New task" },
-                        navId = "today.primary",
-                        contentKey = "plus",
-                    ) { SFIcon(SFIcons.Plus) }
-                },
             ) {
-                item(key = "progress", contentType = "progress") { ProgressCard(state) }
+                item(key = "progress", contentType = "progress") { ProgressCard(state, Modifier.barBlur()) }
 
                 if (state.earlier.isNotEmpty()) {
                     mochiListSection("earlier", header = "From earlier") {
@@ -273,7 +271,7 @@ fun TodayScreen(
                             Item(task, swipeDone = true)
                         }
                         row(key = "move", contentType = "button") {
-                            MochiListButton("Move all to today", onClick = { vm.moveEarlierToToday() })
+                            Box(Modifier.barBlur()) { MochiListButton("Move all to today", onClick = { vm.moveEarlierToToday() }) }
                         }
                     }
                 }
@@ -282,10 +280,10 @@ fun TodayScreen(
                     rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                         Item(task, swipeDone = true)
                     }
-                    row(key = "add", contentType = "add") { NewTaskRow(onClick = { sheet.show() }) }
+                    row(key = "add", contentType = "add") { Box(Modifier.barBlur()) { NewTaskRow(onClick = { sheet?.show() }) } }
                 }
 
-                if (state.done.isNotEmpty()) {
+                if (state.done.isNotEmpty() && settings.showCompleted) {
                     mochiListSection("done", header = "Done") {
                         rows(state.done, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = false)
@@ -295,6 +293,7 @@ fun TodayScreen(
 
                 // Room for the keyboard toolbar while typing a subtask.
                 if (editing) item(key = "kb-space", contentType = "space") { Spacer(Modifier.height(64.dp)) }
+            }
             }
         }
 
@@ -316,7 +315,6 @@ fun TodayScreen(
         }
     }
 
-    AddTaskSheet(state = sheet, onAdd = { title, subs -> vm.add(title, subs) })
 }
 
 /** Quiet swipe actions: grey capsules with a coloured glyph, so Delete never shouts from every row. */

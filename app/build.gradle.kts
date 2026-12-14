@@ -16,8 +16,8 @@ android {
         applicationId = "com.basharat.neet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"
@@ -72,6 +72,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
     // Drag-to-reorder in a LazyColumn with auto-scroll (Edit order page). Mochi's reorder has no auto-scroll.
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
+
+    // Settings (v0.4.0): Preferences DataStore, applied live app-wide.
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.1")

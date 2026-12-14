@@ -6,13 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,10 +44,6 @@ import kotlinx.coroutines.delay
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
-import ui.feice.mochi.basic.MochiSheet
-import ui.feice.mochi.basic.MochiSheetHeader
-import ui.feice.mochi.basic.MochiSheetScaffold
-import ui.feice.mochi.basic.MochiSheetState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListCard
 import ui.feice.mochi.list.MochiListDefaults
@@ -60,15 +57,16 @@ private const val MaxTitle = 120
 private const val MaxSubtasks = 30
 
 /*
- * New task sheet (iOS medium sheet, Mochi's MochiSheet: grabber, swipe down, predictive back, keyboard lift).
- * Header: Cancel (x) on the left, Add (filled check) on the right. Body: one white card in the Reminders style,
- * the title row with an empty round check, then indented subtask rows and "Add subtask"; 16 dp side margins
- * like every grouped card. Return on the title saves and keeps the sheet open for the next task;
- * Return on a filled subtask starts the next subtask, on an empty one saves the whole list.
+ * New task form, shown inside the gooey sheet that grows out of the tab bar's + (GooeyAddSheet).
+ * Header: Cancel (x) on the left, "New task", Add (filled check) on the right. Body: one white card in the
+ * Reminders style, the title row with an empty round check, then indented subtask rows and "Add subtask".
+ * Return on the title saves and keeps the sheet open for the next task; Return on a filled subtask starts the
+ * next subtask, on an empty one saves the whole list.
  */
 @Composable
-internal fun AddTaskSheet(
-    state: MochiSheetState,
+internal fun AddTaskContent(
+    open: Boolean,
+    onClose: () -> Unit,
     onAdd: (title: String, subtasks: List<String>) -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
@@ -77,6 +75,7 @@ internal fun AddTaskSheet(
     var nextId by remember { mutableIntStateOf(0) }
     var focusDraft by remember { mutableIntStateOf(-1) }
     val titleFocus = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val feedback = MochiTheme.feedback
 
     fun reset() {
@@ -88,13 +87,13 @@ internal fun AddTaskSheet(
     fun save(close: Boolean) {
         val clean = title.trim()
         if (clean.isEmpty()) {
-            if (close) state.hide()
+            if (close) onClose()
             return
         }
         onAdd(clean, drafts.map { it.text.trim() }.filter { it.isNotEmpty() })
         feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
         reset()
-        if (close) state.hide() else runCatching { titleFocus.requestFocus() }
+        if (close) onClose() else runCatching { titleFocus.requestFocus() }
     }
 
     fun addDraft() {
@@ -104,96 +103,95 @@ internal fun AddTaskSheet(
         focusDraft = id
     }
 
-    // Focus the title after the sheet's rise starts, so the keyboard doesn't fight the show animation.
-    LaunchedEffect(state.isVisible) {
-        if (state.isVisible) {
-            delay(220)
+    // Focus the title once the blob has mostly grown, so the keyboard rises with the sheet, not against it.
+    LaunchedEffect(open) {
+        if (open) {
+            delay(200)
             runCatching { titleFocus.requestFocus() }
         } else {
+            focusManager.clearFocus()
+            delay(400)
             reset()
         }
     }
 
-    MochiSheet(state = state, onDismiss = { reset() }) {
-        MochiSheetScaffold(
-            header = {
-                MochiSheetHeader(
-                    title = "New task",
-                    navigationIcon = {
-                        MochiBarIconButton(
-                            onClick = { state.hide() },
-                            modifier = Modifier.semantics { contentDescription = "Cancel" },
-                        ) { SFIcon(SFIcons.Xmark, size = 20.dp) }
-                    },
-                    actions = {
-                        MochiBarIconButton(
-                            onClick = { save(close = true) },
-                            enabled = title.isNotBlank(),
-                            colors = MochiButtonDefaults.colors(MochiButtonStyle.Filled),
-                            modifier = Modifier.semantics { contentDescription = "Add" },
-                        ) { SFIcon(SFIcons.Checkmark, size = 20.dp) }
-                    },
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MochiBarIconButton(
+                onClick = onClose,
+                modifier = Modifier.semantics { contentDescription = "Cancel" },
+            ) { SFIcon(SFIcons.Xmark, size = 18.dp) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text("New task", style = MochiTheme.textStyles.navTitle, color = cs.onSurface, maxLines = 1)
+            }
+            MochiBarIconButton(
+                onClick = { save(close = true) },
+                enabled = title.isNotBlank(),
+                colors = MochiButtonDefaults.colors(MochiButtonStyle.Filled),
+                modifier = Modifier.semantics { contentDescription = "Add" },
+            ) { SFIcon(SFIcons.Checkmark, size = 18.dp) }
+        }
+        Column(Modifier.animateContentSize(spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = IntSize(1, 1)))) {
+            MochiListCard {
+                SheetField(
+                    value = title,
+                    onValueChange = { title = it.take(MaxTitle) },
+                    placeholder = "New task",
+                    indent = false,
+                    focusRequester = titleFocus,
+                    imeAction = ImeAction.Done,
+                    onReturn = { save(close = false) },
                 )
-            },
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        ) {
-            Column(Modifier.animateContentSize(spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = IntSize(1, 1)))) {
-                MochiListCard {
-                    SheetField(
-                        value = title,
-                        onValueChange = { title = it.take(MaxTitle) },
-                        placeholder = "New task",
-                        indent = false,
-                        focusRequester = titleFocus,
-                        imeAction = ImeAction.Done,
-                        onReturn = { save(close = false) },
-                    )
-                    drafts.forEachIndexed { i, draft ->
-                        key(draft.id) {
-                            val focus = remember { FocusRequester() }
-                            LaunchedEffect(focusDraft) {
-                                if (focusDraft == draft.id) {
-                                    runCatching { focus.requestFocus() }
-                                    focusDraft = -1
-                                }
+                drafts.forEachIndexed { i, draft ->
+                    key(draft.id) {
+                        val focus = remember { FocusRequester() }
+                        LaunchedEffect(focusDraft) {
+                            if (focusDraft == draft.id) {
+                                runCatching { focus.requestFocus() }
+                                focusDraft = -1
                             }
-                            SheetField(
-                                value = draft.text,
-                                onValueChange = { v -> drafts[i] = draft.copy(text = v.take(MaxTitle)) },
-                                placeholder = "Subtask",
-                                indent = true,
-                                focusRequester = focus,
-                                imeAction = ImeAction.Next,
-                                onReturn = { if (draft.text.isBlank()) save(close = false) else addDraft() },
-                            )
                         }
-                    }
-                    if (drafts.size < MaxSubtasks) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = ::addDraft,
-                                )
-                                .padding(start = MochiListDefaults.RowPadding + 30.dp, end = MochiListDefaults.RowPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SFIcon(SFIcons.PlusCircleFill, tint = cs.primary, size = 20.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                if (drafts.isEmpty()) "Add subtasks" else "Add another subtask",
-                                style = MochiTheme.textStyles.body,
-                                color = cs.primary,
-                                maxLines = 2,
-                            )
-                        }
+                        SheetField(
+                            value = draft.text,
+                            onValueChange = { v -> drafts[i] = draft.copy(text = v.take(MaxTitle)) },
+                            placeholder = "Subtask",
+                            indent = true,
+                            focusRequester = focus,
+                            imeAction = ImeAction.Next,
+                            onReturn = { if (draft.text.isBlank()) save(close = false) else addDraft() },
+                        )
                     }
                 }
-                MochiListSectionFooter("Return saves and starts the next task. Subtasks turn it into a list.")
+                if (drafts.size < MaxSubtasks) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = ::addDraft,
+                            )
+                            .padding(start = MochiListDefaults.RowPadding + 30.dp, end = MochiListDefaults.RowPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SFIcon(SFIcons.PlusCircleFill, tint = cs.primary, size = 20.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            if (drafts.isEmpty()) "Add subtasks" else "Add another subtask",
+                            style = MochiTheme.textStyles.body,
+                            color = cs.primary,
+                            maxLines = 2,
+                        )
+                    }
+                }
             }
+            MochiListSectionFooter("Return saves and starts the next task. Subtasks turn it into a list.")
         }
     }
 }
@@ -214,9 +212,9 @@ private fun SheetField(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 44.dp)
             .padding(start = MochiListDefaults.RowPadding + if (indent) 30.dp else 0.dp, end = MochiListDefaults.RowPadding)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RoundCheck(checked = false, size = if (indent) 20.dp else 22.dp)

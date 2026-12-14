@@ -1,0 +1,171 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
+package com.basharat.neet.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.LocalTabBarLink
+import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.MochiTabBarBehavior
+import ui.feice.mochi.basic.MochiTabBarColors
+import ui.feice.mochi.basic.MochiTabBarSearch
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.basic.TabBarLink
+import ui.feice.mochi.basic.rememberMochiTabBarScrollBehavior
+import ui.feice.mochi.navigation.LocalMochiBottomBarInset
+import ui.feice.mochi.navigation.MochiTabPageTransition
+import ui.feice.mochi.navigation.MochiTabScaffoldState
+import ui.feice.mochi.navigation.mochiHideWhenCovered
+
+/**
+ * Where the tab bar's round + button is on screen (window px). Read by the gooey add sheet as its origin.
+ * Plain field, not state: it changes only when the bar moves and nothing should recompose for it.
+ */
+@Stable
+class AddButtonAnchor {
+    var rect: Rect = Rect.Zero
+}
+
+/** "Tap the selected tab again" actions per tab (scroll to top). Screens register theirs with [TabReselect]. */
+@Stable
+class TabReselectRegistry {
+    internal val actions = HashMap<Int, suspend () -> Unit>()
+}
+
+val LocalTabReselect = staticCompositionLocalOf<Pair<TabReselectRegistry, Int>?> { null }
+
+/** Registers what a second tap on this page's tab does (usually `listState.animateScrollToItem(0)`). */
+@Composable
+fun TabReselect(action: suspend () -> Unit) {
+    val (registry, index) = LocalTabReselect.current ?: return
+    val current by rememberUpdatedState(action)
+    DisposableEffect(registry, index) {
+        registry.actions[index] = { current() }
+        onDispose { registry.actions.remove(index) }
+    }
+}
+
+/**
+ * Mochi's MochiTabScaffold, rebuilt so the bar can carry a round + button on its right: MochiTabBar's own
+ * trailing "search" circle (the iOS 26 separate tab-bar button) with a + glyph. It is part of Mochi's bar, so it
+ * moves, deforms on press, collapses and hides with the pill exactly like Mochi's own; tapping it calls [onAdd]
+ * (never enters search) and the gooey sheet grows out of it ([AddButtonAnchor]).
+ *
+ * Same page machinery as Mochi's scaffold: MochiTabPageTransition (depth transition, kept state per tab) and the
+ * TabBarLink clock shared by pages and the pill (internal to Mochi, reached with an INVISIBLE_REFERENCE suppression;
+ * re-check these three names when bumping Mochi). Solid bars only (the app never uses glass), so no bar backdrop.
+ */
+@Composable
+fun NeetTabScaffold(
+    items: ImmutableList<MochiTabItem>,
+    state: MochiTabScaffoldState,
+    colors: MochiTabBarColors,
+    behavior: MochiTabBarBehavior,
+    background: Color,
+    collapseOnScroll: Boolean,
+    anchor: AddButtonAnchor,
+    addLabel: String,
+    addIcon: @Composable (tint: Color) -> Unit,
+    onAdd: () -> Unit,
+    content: @Composable (index: Int) -> Unit,
+) {
+    val scrollBehavior = rememberMochiTabBarScrollBehavior()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val estimatedBarPx = navBottomPx + with(density) { (behavior.height + BarVerticalPadding * 2).roundToPx() }
+    var barPx by remember { mutableIntStateOf(estimatedBarPx) }
+    val registry = remember { TabReselectRegistry() }
+    val select: (Int) -> Unit = remember(state, scrollBehavior) {
+        { index ->
+            state.select(index)
+            scrollBehavior.expand()
+        }
+    }
+    val pages = remember(items.size) { List(items.size) { it } }
+    val link = remember(state) { TabBarLink(state.selectedIndex) }
+    val currentOnAdd by rememberUpdatedState(onAdd)
+    val search = remember(addLabel, addIcon, anchor) {
+        MochiTabBarSearch(
+            active = false,
+            onActiveChange = { if (it) currentOnAdd() },
+            query = "",
+            onQueryChange = {},
+            placeholder = addLabel,
+            icon = { tint ->
+                // The icon's parent is the whole round button: remember where it is for the gooey sheet.
+                Box(Modifier.onGloballyPositioned { c -> c.parentLayoutCoordinates?.let { anchor.rect = it.boundsInWindow() } }) {
+                    addIcon(tint)
+                }
+            },
+        )
+    }
+    Box(Modifier.fillMaxSize().background(background)) {
+        CompositionLocalProvider(LocalMochiBottomBarInset provides with(density) { barPx.toDp() }) {
+            MochiTabPageTransition(
+                targetState = state.selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (collapseOnScroll) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier),
+                pages = null, // swipe rows and the grid own horizontal drags
+                onPageChange = select,
+                background = background,
+                link = link,
+                linkIndex = { it },
+            ) { page ->
+                CompositionLocalProvider(LocalTabReselect provides (registry to page)) { content(page) }
+            }
+        }
+        CompositionLocalProvider(LocalTabBarLink provides link) {
+            MochiTabBar(
+                selectedIndex = state.selectedIndex,
+                onSelect = select,
+                items = items,
+                colors = colors,
+                behavior = behavior,
+                material = null,
+                backdrop = null,
+                search = search,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { barPx = it.height }
+                    .mochiHideWhenCovered()
+                    .padding(horizontal = 20.dp, vertical = BarVerticalPadding),
+                scrollBehavior = if (collapseOnScroll) scrollBehavior else null,
+                onReselect = { index ->
+                    scrollBehavior.expand()
+                    scope.launch { registry.actions[index]?.invoke() }
+                },
+            )
+        }
+    }
+}
+
+private val BarVerticalPadding = 10.dp

@@ -70,9 +70,21 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiConfirmationDialog
-import ui.feice.mochi.basic.MochiDialogAction
-import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiIconDropdown
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiOpenMode
+import ui.feice.mochi.basic.MochiTrigger
+import ui.feice.mochi.basic.MochiPressStyle
+import ui.feice.mochi.basic.MochiItemLayout
+import ui.feice.mochi.basic.MochiAlign
+import androidx.compose.runtime.ReadOnlyComposable
+import com.basharat.neet.data.settings.MenuStyle
+import com.basharat.neet.data.settings.MenuTrigger
+import com.basharat.neet.ui.TabReselect
+import com.basharat.neet.ui.components.ProvideBarBlur
+import com.basharat.neet.ui.components.barBlur
+import com.basharat.neet.ui.theme.LocalSettings
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
@@ -97,7 +109,8 @@ internal const val NameColumnFraction = 0.42f
 internal const val NameColumnFractionLarge = 0.5f
 
 /** Width of one tick column. Keeps a 44 dp touch target with breathing room at large display size. */
-internal val CellWidth = 52.dp
+internal val CellWidth: Dp
+    @Composable @ReadOnlyComposable get() = LocalSettings.current.gridCell.width.dp
 
 /** End padding inside the scrolling cell strip, so the last column isn't flush with the card edge. */
 private val StripEndPadding = 6.dp
@@ -126,9 +139,16 @@ fun SyllabusScreen(
     val columns = ui?.columns ?: persistentListOf()
     val listState = rememberLazyListState()
     val hScroll = remember(subject) { ScrollState(0) }
-    var menu by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val columnsSheet = rememberMochiSheetState()
-    val nameFraction = if (LocalDensity.current.fontScale > 1.15f) NameColumnFractionLarge else NameColumnFraction
+    val menuItems = remember(subject) {
+        persistentListOf(
+            MochiItem("Reorder chapters", icon = { tint -> SFIcon(SFIcons.ArrowUpArrowDown, tint = tint, size = 20.dp) }, onClick = { nav.push(Routes.order(subject)) }),
+            MochiItem("Edit columns", icon = { tint -> SFIcon(SFIcons.Columns, tint = tint, size = 20.dp) }, onClick = { columnsSheet.show() }),
+        )
+    }
+    val settings = LocalSettings.current
+    val nameFraction = settings.nameColumn.fraction.let { if (LocalDensity.current.fontScale > 1.15f) maxOf(it, NameColumnFractionLarge - 0.04f) else it }
 
     SyllabusCelebrations(vm, toast)
 
@@ -151,17 +171,30 @@ fun SyllabusScreen(
         }
     }
 
+    TabReselect { listState.animateScrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
+        ProvideBarBlur {
         MochiLazyLargeTitleScaffold(
             title = "Syllabus",
             listState = listState,
             background = LocalPageVeil.current,
             actions = {
-                MochiBarIconButton(
-                    onClick = { menu = true },
+                // Mochi's own iOS 26 menu (its "Select list" demo): the ··· morphs into the menu on a spring, and
+                // pressing it and sliding onto an option selects it on release.
+                MochiIconDropdown(
+                    expanded = menu,
+                    onExpandedChange = { menu = it },
+                    items = menuItems,
+                    onItemClick = {},
                     modifier = Modifier.semantics { contentDescription = "Edit order or columns" },
-                    navId = "syllabus.more",
-                    contentKey = "ellipsis",
+                    behavior = MochiDropdownDefaults.behavior(
+                        openMode = if (settings.menuStyle == MenuStyle.Wrap) MochiOpenMode.Cover else MochiOpenMode.Detach,
+                        trigger = if (settings.menuTrigger == MenuTrigger.Press) MochiTrigger.Press else MochiTrigger.LongPress,
+                        pressStyle = MochiPressStyle.Grow,
+                        itemLayout = MochiItemLayout.Ios,
+                        align = MochiAlign.End,
+                    ),
+                    size = 44.dp,
                 ) { SFIcon(SFIcons.Ellipsis) }
             },
         ) {
@@ -170,16 +203,16 @@ fun SyllabusScreen(
                     selectedIndex = selected,
                     onSelect = onSelect,
                     items = SubjectNames,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().barBlur(),
                 )
             }
-            item(key = "summary", contentType = "summary") { SubjectSummary(subject = subject, ui = ui) }
+            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, percent = settings.syllabusPercent) } }
             if (ui != null && columns.isNotEmpty()) {
                 item(key = GridHeaderKey, contentType = "grid-header") {
-                    GridHeader(columns = columns, scroll = hScroll, nameFraction = nameFraction)
+                    Box(Modifier.barBlur()) { GridHeader(columns = columns, scroll = hScroll, nameFraction = nameFraction) }
                 }
                 ui.groups.forEach { group ->
-                    chapterSection(group = group, columns = columns, scroll = hScroll, nameFraction = nameFraction, nav = nav, vm = vm)
+                    chapterSection(group = group, columns = columns, scroll = hScroll, nameFraction = nameFraction, nav = nav, vm = vm, headers = settings.classHeaders)
                 }
                 item(key = "grid-footer", contentType = "footer") {
                     Text(
@@ -187,10 +220,11 @@ fun SyllabusScreen(
                         style = MochiTheme.textStyles.footnote,
                         color = MochiTheme.colorScheme.onSurfaceVariant,
                         maxLines = 3,
-                        modifier = Modifier.padding(horizontal = MochiListDefaults.TextRowPadding),
+                        modifier = Modifier.padding(horizontal = MochiListDefaults.TextRowPadding).barBlur(),
                     )
                 }
             }
+        }
         }
 
         if (ui != null && columns.isNotEmpty()) {
@@ -209,17 +243,6 @@ fun SyllabusScreen(
         }
     }
 
-    MochiConfirmationDialog(
-        visible = menu,
-        onDismissRequest = { menu = false },
-        title = subject.title,
-        actions = persistentListOf(
-            MochiDialogAction("Reorder ${subject.title} chapters") { nav.push(Routes.order(subject)) },
-            MochiDialogAction("Edit ${subject.title} columns") { columnsSheet.show() },
-            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
-    )
-
     ColumnsSheet(state = columnsSheet, subject = subject, columns = columns, vm = vm, toast = toast)
 }
 
@@ -230,11 +253,12 @@ private fun LazyListScope.chapterSection(
     nameFraction: Float,
     nav: MochiNavigator,
     vm: SyllabusViewModel,
+    headers: Boolean,
 ) {
     val last = group.rows.lastIndex
-    mochiListSection(group.key, header = "Class ${group.classLevel}") {
+    mochiListSection(group.key, header = if (headers) "Class ${group.classLevel}" else null) {
         rows(group.rows.withIndex().toList(), key = { it.value.id }, contentType = { "chapter" }) { (index, row) ->
-            GridRow(
+            Box(Modifier.barBlur()) { GridRow(
                 row = row,
                 columns = columns,
                 scroll = scroll,
@@ -243,7 +267,7 @@ private fun LazyListScope.chapterSection(
                 last = index == last,
                 onOpen = { nav.push(Routes.chapter(row.id), from = Routes.chapterSource(row.id)) },
                 onToggle = { column, done -> vm.setCell(row, column, done) },
-            )
+            ) }
         }
     }
 }
@@ -276,7 +300,7 @@ internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState)
  * 2 dp line in the subject colour that grows on a spring. No card, no ring.
  */
 @Composable
-private fun SubjectSummary(subject: Subject, ui: SubjectUi?) {
+private fun SubjectSummary(subject: Subject, ui: SubjectUi?, percent: Boolean) {
     val color = subjectColor(subject)
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -290,7 +314,7 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?) {
         Row(verticalAlignment = Alignment.Bottom) {
             MochiCounterText(
                 value = (ui?.steps ?: 0).toLong(),
-                style = AppType.numeral(34.sp, FontWeight.Light),
+                style = AppType.numeral(30.sp, FontWeight.Light),
                 color = cs.onSurface,
             )
             Text(
@@ -302,7 +326,7 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?) {
             )
             Spacer(Modifier.weight(1f))
             MochiBlurText(
-                text = if (ui == null) " " else "${ui.chaptersDone} of ${ui.chapters.size} chapters",
+                text = if (ui == null) " " else "${ui.chaptersDone} of ${ui.chapters.size} chapters" + if (percent) " · ${(ui.progress * 100).toInt()}%" else "",
                 style = styles.subhead,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,

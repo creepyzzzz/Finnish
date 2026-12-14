@@ -74,7 +74,7 @@ internal fun appleTracking(sizeSp: Float): TextUnit {
     return (pt / sizeSp).em
 }
 
-private fun TextStyle.sf(): TextStyle {
+private fun TextStyle.sfBase(): TextStyle {
     val size = fontSize.value
     return copy(
         fontFamily = if (size >= 20f) SF.Display else SF.Text,
@@ -86,9 +86,23 @@ private fun TextStyle.sf(): TextStyle {
 }
 
 /** Mochi's type ramp (iOS sizes, weights and line boxes) set in SF Pro. Passed to MochiTheme, so every Mochi part uses it. */
-val SfTextStyles: MochiTextStyles by lazy(LazyThreadSafetyMode.PUBLICATION) {
+val SfTextStyles: MochiTextStyles by lazy(LazyThreadSafetyMode.PUBLICATION) { buildSf(0) }
+
+private val sfCache = java.util.concurrent.ConcurrentHashMap<Int, MochiTextStyles>()
+
+/** The SF ramp with every weight moved by [shift] (the "Font weight" setting: -100 lighter, +100 heavier). */
+fun sfTextStyles(shift: Int): MochiTextStyles = if (shift == 0) SfTextStyles else sfCache.getOrPut(shift) { buildSf(shift) }
+
+private fun TextStyle.shifted(shift: Int): TextStyle {
+    if (shift == 0) return this
+    val w = (fontWeight ?: FontWeight.Normal).weight
+    return copy(fontWeight = FontWeight((w + shift).coerceIn(200, 800)))
+}
+
+private fun buildSf(shift: Int): MochiTextStyles {
     val d = defaultTextStyles()
-    MochiTextStyles(
+    fun TextStyle.sf(): TextStyle = this.sfBase().shifted(shift)
+    return MochiTextStyles(
         displayLarge = d.displayLarge.sf(),
         displayMedium = d.displayMedium.sf(),
         displaySmall = d.displaySmall.sf(),

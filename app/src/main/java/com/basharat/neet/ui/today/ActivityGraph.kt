@@ -61,10 +61,11 @@ import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.emphasized
+import com.basharat.neet.ui.theme.LocalSettings
+import com.basharat.neet.data.settings.WeekStart
 
 private val CellGap = 4.dp
-private val TargetCell = 15.dp
-private val CardShape = MochiRoundedRectangle(MochiListDefaults.SectionCorner)
+private val TargetCell = 13.dp
 private val DayFormat = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
 
 /** The graph's first entrance runs once per process; switching tabs or scrolling it back in does not replay it. */
@@ -82,18 +83,20 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
     val styles = MochiTheme.textStyles
     val app = LocalAppColors.current
     var selected by remember { mutableIntStateOf(-1) }
+    val settings = LocalSettings.current
+    val shape = remember(settings.cardRadius) { MochiRoundedRectangle(settings.cardRadius.dp) }
     Column(
         modifier
             .fillMaxWidth()
-            .background(MochiListDefaults.colors().container, CardShape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .background(MochiListDefaults.colors().container, shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         // Summary: "3 of 5 done" and the streak.
         Row(verticalAlignment = Alignment.Bottom) {
             if (state.total > 0) {
                 MochiCounterText(
                     value = state.doneCount.toLong(),
-                    style = AppType.numeral(40.sp, FontWeight.Light),
+                    style = AppType.numeral(34.sp, FontWeight.Light),
                     color = if (state.allDone) app.accent else cs.onSurface,
                 )
                 Spacer(Modifier.width(6.dp))
@@ -103,7 +106,7 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
                     minFontScale = 0.7f,
-                    modifier = Modifier.padding(bottom = 5.dp),
+                    modifier = Modifier.padding(bottom = 4.dp),
                 )
             } else {
                 Text(
@@ -115,9 +118,10 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
                 )
             }
             Spacer(Modifier.weight(1f))
-            Streak(state.streak, Modifier.padding(bottom = 6.dp))
+            if (settings.showStreak) Streak(state.streak, Modifier.padding(bottom = 5.dp))
         }
-        Spacer(Modifier.height(14.dp))
+        if (!settings.showGraph) return@Column
+        Spacer(Modifier.height(12.dp))
         ActivityGrid(
             activity = state.activity,
             todayEpochDay = state.todayEpochDay,
@@ -125,8 +129,11 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
             todayDone = state.doneCount,
             selected = selected,
             onSelect = { selected = if (selected == it) -1 else it },
+            fixedWeeks = settings.graphWeeks,
+            corner = settings.cellShape.corner,
+            sundayFirst = settings.weekStart == WeekStart.Sunday,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         val caption = activityCaption(state, selected)
         MochiBlurText(
             text = caption,
@@ -193,13 +200,17 @@ private fun ActivityGrid(
     todayDone: Int,
     selected: Int,
     onSelect: (Int) -> Unit,
+    fixedWeeks: Int,
+    corner: Float,
+    sundayFirst: Boolean,
 ) {
     val app = LocalAppColors.current
     val ink = MochiTheme.colorScheme.onSurface
     val reduce = mochiReduceMotion()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth
-        val weeks = floor((width + CellGap) / (TargetCell + CellGap)).toInt().coerceIn(8, ActivityDays / 7)
+        val fit = floor((width + CellGap) / (TargetCell + CellGap)).toInt().coerceIn(8, ActivityDays / 7)
+        val weeks = if (fixedWeeks > 0) fixedWeeks.coerceIn(8, ActivityDays / 7) else fit
         val cell: Dp = (width - CellGap * (weeks - 1)) / weeks
         val height = cell * 7 + CellGap * 6
 
@@ -229,7 +240,7 @@ private fun ActivityGrid(
 
         // Index of each drawn cell in activity.counts, laid out week by week.
         val todayIndex = (todayEpochDay - activity.firstDay).toInt()
-        val todayDow = if (activity.counts.isEmpty()) 0 else LocalDate.ofEpochDay(todayEpochDay).dayOfWeek.value - 1 // Mon = 0
+        val todayDow = if (activity.counts.isEmpty()) 0 else LocalDate.ofEpochDay(todayEpochDay).dayOfWeek.value.let { if (sundayFirst) it % 7 else it - 1 } // first row = 0
         val counts by rememberUpdatedState(activity.counts)
         val sel by rememberUpdatedState(selected)
         val path = remember { Path() }
@@ -251,7 +262,7 @@ private fun ActivityGrid(
         ) {
             val c = cell.toPx()
             val g = CellGap.toPx()
-            val r = CornerRadius(c * 0.3f)
+            val r = CornerRadius(c * corner)
             val a = appear.value
             val list = counts
             for (col in 0 until weeks) {

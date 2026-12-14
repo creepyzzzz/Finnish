@@ -54,12 +54,13 @@ fun TaskLine(
     val styles = MochiTheme.textStyles
     val highlight = MochiListDefaults.colors().highlight
     val press = remember { MutableInteractionSource() }
+    val rows = com.basharat.neet.ui.theme.LocalSettings.current.rows
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = MochiListDefaults.RowMinHeight)
+            .heightIn(min = rows.minHeight.dp)
             .clickable(interactionSource = press, indication = remember(highlight) { RowHighlight(highlight) }, onClick = onClick)
-            .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = 10.dp, bottom = 10.dp),
+            .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = rows.vPad.dp, bottom = rows.vPad.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(leadingSize), contentAlignment = Alignment.Center) { leading() }

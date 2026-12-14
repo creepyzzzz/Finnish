@@ -1,10 +1,10 @@
 # NEET Tracker: notes for coding agents
 
 Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparing for NEET.
-Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
+Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.3.0 (versionCode 3).
+Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.4.0 (versionCode 4).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -38,6 +38,7 @@ Read this file before changing anything. Keep changes small and only do what was
 | WorkManager | 2.12.0 | Only because Glance depends on it. The app itself no longer schedules work (see Widget). |
 | Reorderable (`sh.calvin.reorderable:reorderable`) | 3.1.0 | LazyColumn drag-reorder with auto-scroll, Edit order page only. Mochi's `mochiReorderable` (no auto-scroll) is used for the short Edit columns list. |
 | Lifecycle | 2.8.7 requested | ViewModel + `collectAsStateWithLifecycle`. |
+| DataStore Preferences | 1.1.7 | Settings only (`data/settings`). Room stays the source of truth for tasks and the syllabus. |
 
 There is **no material3** in this app. Do not add it, Material icons, Navigation Compose, Navigation 3, Hilt, or
 `glance-material3`. `src/main/baseline-prof.txt` is a hand-written wildcard profile for the app's own classes
@@ -53,9 +54,29 @@ There is **no material3** in this app. Do not add it, Material icons, Navigation
   holds `cellEmpty` (graph) and `quietAction` (grey swipe capsules). Hex values live ONLY in AppTheme.kt, the widget's
   `WidgetColors` and `res/values*/colors.xml`. No gradients and no animated background (the v0.2.0 AGSL drift is gone;
   the owner wants backgrounds later). `NeetPage` = opaque grouped background (pushed pages must stay opaque).
-- **Top bar**: Mochi's large title (shrinks into a small centred title on scroll, snaps half-way) with a subtle
-  PROGRESSIVE blur: `MochiScrollEdge.of(GradientBlur)` with blur 7dp, veil 50 % / 46 % (variable-radius pyramid
-  blur on API 33+, gradient-masked RenderEffect on 31-32, solid fade below). One knob: `SubtleEdge` in AppTheme.kt.
+- **Top bar** (v0.4.0): Mochi's large title (shrinks into a small centred title on scroll) over a TRUE progressive
+  blur drawn by the app: `ui/components/BarBlur.kt`. Every lazy item that can scroll under a bar has
+  `Modifier.barBlur()` on its root and the page is wrapped in `ProvideBarBlur` (band = status bar + 50 dp bar + 4 dp,
+  44 dp ramp, radius from the Blur strength setting). Inside the band the item is recorded once, blurred into 3
+  RenderEffect levels (r/3, 2r/3, r) and cross-faded with hat-shaped gradient masks summed with BlendMode.Plus, so the
+  radius grows toward the top and nothing sharp shows through. Mochi only lays a light TranslucentFade veil (50 % /
+  45 %) for title legibility. Why not Mochi's GradientBlur: its API 33+ AGSL pyramid did not blur at all on the Limrun
+  emulator (text under the bar stayed sharp) and its 90 % veil read as a plain fade on the phone. Settings: blur off ->
+  SolidFade; progressive off -> Mochi Frosted; Android 11 and below -> SolidFade (no blur). New lazy items that pass
+  under a bar need `barBlur()` too (Mochi-drawn section headers stay sharp; section card backgrounds are flat, so
+  blurring them changes nothing).
+- **Settings** (v0.4.0): `data/settings/AppSettings.kt` = one immutable `AppSettings` (defaults = shipped look),
+  stored in Preferences DataStore "settings" (enums by name, never rename them), owned at runtime by
+  `SettingsController` (AppGraph.settingsController; read once at launch, changes apply next frame, saved 250 ms after
+  the last change). `LocalSettings` / `LocalSettingsController` are provided at the top of `NeetApp`. Applied:
+  interface size = `LocalDensity` x 0.88 / 0.94 / 1.0 (Regular 0.94 default), font scale = system softened
+  (1 + (s-1)/2) unless "Follow system text size", x Text size %; theme/accent/font weight/blur/motion speed (Mochi
+  motion tokens' stiffness x speed^2)/reduce motion (`LocalMochiReduceMotion`)/haptics (`MochiHapticSpec`) in
+  `AppTheme`; the rest where it is used (TaskLine rows, ProgressCard, ActivityGrid, Syllabus grid, tab bar, menus,
+  confetti). UI: `ui/settings/SettingsScreen.kt` (third tab + pushed sub-pages `settings/<SettingsPage>`).
+- **Compact defaults** (v0.4.0): iOS proportions at the owner's large display size and font 1.3: Regular interface
+  size 0.94, softened font scale, task rows 44 dp min with 8 dp padding, hero numerals 34 / 30 sp, graph cells ~13 dp,
+  grid columns 50 dp.
 - **Fonts** `ui/theme/Type.kt`: SF Pro subset (`res/font`, 17 cuts, ~0.85 MB, copied from the COUI build). Text cut
   < 20sp, Display >= 20sp, Apple tracking table as em, `Hyphens.Auto` everywhere. `AppType.numeral()` (Display
   Thin/Light/Ultralight, tabular) for big numbers, `AppType.rounded()` (SF Rounded) for counters ("3/6", "12/168").
@@ -87,10 +108,16 @@ app/src/main/java/com/basharat/neet/
                            Migrations.kt (1 -> 2, 2 -> 3)
     seed/NcertSyllabus.kt  the 79 NCERT chapters with stable ids
   ui/
-    NeetApp.kt             root: AppTheme, sound off, ProvideMochiIcons(SFIconProvider), ProvideBackdrop, LocalConfetti,
-                           ProvideMochiOverscroll, one MochiNavHost (root = NeetPage { MochiTabScaffold(Today, Syllabus) };
-                           chapter/<id> and order/<SUBJECT> pushed), one MochiToastHost outside the nav host.
-                           Holds the selected subject; draws ConfettiOverlay last.
+    NeetApp.kt             root: settings (density, LocalSettings), AppTheme, sound off, ProvideMochiIcons(SFIconProvider),
+                           ProvideBackdrop, LocalConfetti, LocalAddSheet, ProvideMochiOverscroll, one MochiNavHost
+                           (root = NeetPage { NeetTabScaffold(Today, Syllabus, Settings) }; chapter/<id>, order/<SUBJECT>
+                           and settings/<PAGE> pushed), GooeyAddSheet, one MochiToastHost, ConfettiOverlay last.
+    NeetTabScaffold.kt     Mochi's MochiTabScaffold rebuilt to pass MochiTabBar's `search` slot: the round + right of the
+                           pill (Mochi's own button: same press deform, collapse, hide-on-push). Uses three Mochi internals
+                           (MochiTabPageTransition, TabBarLink, LocalTabBarLink) via INVISIBLE_REFERENCE suppression:
+                           re-check them when bumping Mochi. Reselect (scroll to top) = `TabReselect { }` per screen.
+    settings/              SettingsScreen (tab) + SettingsSubPage (Text & Size, Shapes, Effects, Motion & Haptics,
+                           Today, Syllabus, Tab Bar); live PreviewCard.
     common/                Routes (string routes), activity-scoped ViewModel factories
     theme/AppTheme.kt      AppTheme, palette, subjectColor, columnIcon, NeetPage / LocalPageVeil (flat)
     theme/Type.kt          SF fonts, SfTextStyles, AppType
@@ -98,7 +125,8 @@ app/src/main/java/com/basharat/neet/
     components/            RoundCheck, Confetti
     today/                 TodayScreen (progress card, tasks + lists with subtasks, quiet swipe rows, inline subtask
                            add, keyboard toolbar), ActivityGraph (ProgressCard: summary + contribution grid),
-                           AddTaskSheet (MochiSheet medium), TodayViewModel (tasks, streak, per-day completions)
+                           AddTaskSheet (AddTaskContent, the form), GooeyAddSheet (the + -> sheet metaball morph),
+                           TodayViewModel (tasks, streak, per-day completions)
     syllabus/              SyllabusScreen (subject picker, "12 / 168" summary, grid with pinned names + shared horizontal
                            scroll + pinned header), ColumnsSheet (edit ONE subject's columns), EditOrderScreen,
                            ChapterScreen (grows out of its row; one row per column), SyllabusViewModel
@@ -169,16 +197,26 @@ app/src/main/java/com/basharat/neet/
   top-bar blur needs it). Every pushed page is wrapped in `NeetPage`.
 - Today has NO ring and NO syllabus numbers. The progress card is the first lazy item: "3 of 5 done" (Display Light
   numeral) + streak, then the graph (weeks as columns, Monday on top, as many weeks as fit at ~15dp a cell; one Canvas;
-  tap a day -> caption "Tue, 9 Dec · 4 tasks done"). The + in the top bar and the "New task" row open AddTaskSheet.
+  tap a day -> caption "Tue, 9 Dec · 4 tasks done"). The + in the tab bar, the "New task" row and the widget's +
+  open the gooey sheet (`LocalAddSheet.show()`).
+- **Gooey add sheet** (`GooeyAddSheet.kt`): grows out of the tab bar + (`AddButtonAnchor`, window rect taken from the
+  icon's parent): top edge spring (0.74, 430) stretches a pill up, bottom edge (0.84, 290) lifts it off through Mochi's
+  metaball neck (`drawMochiMetaball`, fuse = 22 dp x proximityFuse), sides (0.8, 230) spread it into the sheet; the form
+  fades in, the + turns into an x. Close = x, scrim, back, or drag down; reverse springs. Stiffness x speed^2; snaps
+  under reduce motion. Draw phase only. The sheet rests above the tab bar and rides above the keyboard (IME inset read
+  in layout). This is the one place with a `BackHandler` (an overlay, not navigation).
+- **Overflow menu** (Syllabus ···): Mochi's own iOS 26 menu `MochiIconDropdown` (its "Select list" demo): Cover = the
+  ··· morphs into the menu, press-and-slide-to-select, iOS item layout. Settings "Menus open" / "Open with" switch
+  Cover/Detach and Press/LongPress. Settings pickers use `MochiListPickerRow` (same menu).
 - Swipe actions are quiet: grey `quietAction` capsules with a red trash / indigo glyph; only "Done" is filled.
 - Enter saves: sheet title Return = save and stay open for the next task; subtask Return = next subtask (empty =
   save); inline subtask Return = save and keep focus (empty = close). A typed '\n' is treated as Return.
-- The + stays in the top bar (Mochi's tab scaffold has no trailing slot beside the pill; a hand-placed button would
-  not follow the pill's press/drag animations). The floating pill and its animations are Mochi's, untouched.
+- The + lives in the tab bar since v0.4.0 (MochiTabBar's own trailing circle, see NeetTabScaffold). The floating pill
+  and its animations are Mochi's, untouched.
 - Large font and display size (the owner uses both): every text has a `maxLines` that wraps rather than clips;
   touch targets stay >= 44 dp.
-- Syllabus grid geometry: the name column is `NameColumnFraction` (42 %, 50 % when fontScale > 1.15) of the row
-  width, cells are `CellWidth` (56 dp). The in-list header, every row and the pinned header use the same geometry and
+- Syllabus grid geometry: the name column is the "Chapter names" setting (36 / 42 / 50 %, at least 46 % when
+  fontScale > 1.15) of the row width, cells are `CellWidth` (the "Column width" setting, 44 / 50 / 58 dp). The in-list header, every row and the pinned header use the same geometry and
   one `ScrollState` per subject (`remember(subject)`), so their viewports are identical; change them together.
   The pinned header's visibility is a `derivedStateOf` over the list's layout info (never onGloballyPositioned ->
   state, which recomposed the screen every scroll frame in v0.2.0); it fades/drops in on a spring.
