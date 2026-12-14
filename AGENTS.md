@@ -1,16 +1,24 @@
 # NEET Tracker: notes for coding agents
 
 Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparing for NEET.
-Two jobs: a daily to-do list with task lists/subtasks and a small progress dashboard (Today), and a 79-chapter NCERT
-syllabus grid (Syllabus: rows = chapters in the student's batch order, columns = his own editable progress columns),
-plus a home-screen widget for today's to-dos. Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.2.0 (versionCode 2).
+Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
+card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
+each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
+Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.3.0 (versionCode 3).
+The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
+keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
+
+**Personal app, never publish it:** it bundles Apple's SF Pro fonts, which Apple licenses only for mock-ups of
+Apple-platform UI. Do not share the APK, do not add other Apple fonts without asking.
 
 Read this file before changing anything. Keep changes small and only do what was asked.
 
 ## Build
 
 - Gradle 8.14.3, AGP 8.13.2, Kotlin 2.3.0 (+ Compose compiler plugin), KSP 2.3.15, JDK 17 target (JDK 21 runs Gradle).
-- compileSdk 36, targetSdk 35, minSdk 26. Single ABI `arm64-v8a`. Release has R8 on (`isMinifyEnabled = true`,
+- compileSdk 36, targetSdk 35, minSdk 26. Phone build ABI `arm64-v8a`; `-Ptest=true` adds `x86_64` for the cloud
+  emulator and turns on `BuildConfig.DEMO_SEED` (FAKE screenshot data via `am start ... --ez seedDemo true`,
+  `data/DemoSeed.kt`; never reachable on the phone build). Release has R8 on (`isMinifyEnabled = true`,
   `isShrinkResources = false`) and is signed with the local **debug** key for testing.
 - `./gradlew :app:assembleRelease` (or `gradle` if there is no wrapper jar) -> `app/build/outputs/apk/release/app-release.apk`.
 - **Same signing key every build** (updates must install over the old APK and keep data): the debug key's SHA-256 is
@@ -23,7 +31,7 @@ Read this file before changing anything. Keep changes small and only do what was
 
 | Library | Version | Note |
 |---|---|---|
-| Mochi Compose (`mochi-compose`, `mochi-icons`, `mochi-ios`) | JitPack `com.github.feice11.mochi-compose:*:b22d6a5` (main, 12 Dec 2026) | Move to `io.github.feice11:*:0.4.0` when it is on Maven Central. Pre-1.0: read CHANGELOG "Breaking" before bumping. |
+| Mochi Compose (`mochi-compose`, `mochi-ios`; `mochi-icons`/Lucide dropped in v0.3.0) | JitPack `com.github.feice11.mochi-compose:*:b22d6a5` (main, 12 Dec 2026) | Move to `io.github.feice11:*:0.4.0` when it is on Maven Central. Pre-1.0: read CHANGELOG "Breaking" before bumping. |
 | Compose BOM | 2025.04.01 | Mochi's BOM. Mochi's own dependency (Kyant Capsule 2.1.3) pulls Compose UI/foundation up to 1.10.x; that is expected. |
 | Room | 2.8.5 (KSP) | Schema JSON exported to `app/schemas/`. |
 | Glance | 1.2.0 | Do not move to 1.3 alphas (needs AGP 9.2+ and compileSdk 37). |
@@ -32,38 +40,68 @@ Read this file before changing anything. Keep changes small and only do what was
 | Lifecycle | 2.8.7 requested | ViewModel + `collectAsStateWithLifecycle`. |
 
 There is **no material3** in this app. Do not add it, Material icons, Navigation Compose, Navigation 3, Hilt, or
-`glance-material3`.
+`glance-material3`. `src/main/baseline-prof.txt` is a hand-written wildcard profile for the app's own classes
+(Mochi, Compose and Room ship their own); replace it with a generated one if a macrobenchmark device is ever set up.
+
+## Look (v0.3.0): iOS native on Mochi
+
+- **Theme** `ui/theme/AppTheme.kt`: `AppTheme` = MochiIosTheme rebuilt with the app accent (same providers:
+  LocalIosPalette, LocalMochiControlPalette, LocalMochiLiquidThumbs) + `SfTextStyles` + materials. iOS system surfaces
+  only: light white cards on grouped `#F2F2F7`, dark `#1C1C1E` cards on true black `#000000`. Accent = iOS indigo
+  `#5856D6` / `#5E5CE6` (blue belongs to Physics). Subjects (light / dark): Physics `#3D8BF2`/`#5AA2FF`,
+  Chemistry `#F2994A`/`#FFAA5C`, Botany `#34B36B`/`#4CCB82`, Zoology `#E8618C`/`#FF7BA3`. `LocalAppColors` also
+  holds `cellEmpty` (graph) and `quietAction` (grey swipe capsules). Hex values live ONLY in AppTheme.kt, the widget's
+  `WidgetColors` and `res/values*/colors.xml`. No gradients and no animated background (the v0.2.0 AGSL drift is gone;
+  the owner wants backgrounds later). `NeetPage` = opaque grouped background (pushed pages must stay opaque).
+- **Top bar**: Mochi's large title (shrinks into a small centred title on scroll, snaps half-way) with a subtle
+  PROGRESSIVE blur: `MochiScrollEdge.of(GradientBlur)` with blur 7dp, veil 50 % / 46 % (variable-radius pyramid
+  blur on API 33+, gradient-masked RenderEffect on 31-32, solid fade below). One knob: `SubtleEdge` in AppTheme.kt.
+- **Fonts** `ui/theme/Type.kt`: SF Pro subset (`res/font`, 17 cuts, ~0.85 MB, copied from the COUI build). Text cut
+  < 20sp, Display >= 20sp, Apple tracking table as em, `Hyphens.Auto` everywhere. `AppType.numeral()` (Display
+  Thin/Light/Ultralight, tabular) for big numbers, `AppType.rounded()` (SF Rounded) for counters ("3/6", "12/168").
+- **Icons** `ui/icons/SFIcons.kt` (generated by `work/gen_icons.py` from Framework7 Icons 5.0.5, MIT) + `SFIcon()`.
+  `SFIconProvider` (ProvideMochiIcons) gives Mochi's own back/close/check/plus/ellipsis glyphs the same look.
+  Tabs show the `*Fill` symbol when selected. Column icons follow the column name (`columnIcon`).
+- **Checks** `ui/components/RoundCheck.kt`: Reminders round check (ring -> filled disc + self-drawing tick + pop),
+  draw-phase only, snaps under reduce motion. Used for tasks, subtasks, sheet rows, grid cells, chapter page.
+- **Confetti** `ui/components/Confetti.kt` (from COUI): `LocalConfetti` provided in NeetApp, `ConfettiOverlay` drawn
+  last (above tab bar and toasts, no touch). Today: subtask -> Small, task -> Normal, the tick that finishes the day
+  (task or last subtask) -> Strong. Haptics via Mochi (tick / confirm / success). Skipped when system animations are off.
 
 ## Structure
 
 ```
 app/src/main/java/com/basharat/neet/
   MainActivity.kt          edge-to-edge (mochiEnableEdgeToEdge before super.onCreate), 120 Hz request before
-                           setContent, Lucide preload, widget quick-add intent (extra "quickAdd"), arms the midnight
+                           setContent, widget quick-add intent (extra "quickAdd"), arms the midnight
                            alarm, cancels v0.1.0's old WorkManager job, redraws the widget in onStart
   AppGraph.kt              manual DI singleton: Room db, repositories, DayClock, WidgetSync (shared with the widget)
   data/
-    Model.kt               enum Subject; enum Stage = the six v0.1.0 stages, now only the default columns + migration map
+    Model.kt               enum Subject; enum Stage (v1 -> v2 migration map only); DefaultColumns (per-subject seed)
+    DemoSeed.kt            FAKE screenshot data, test build only (BuildConfig.DEMO_SEED)
     DayClock.kt            "today" in the device zone, re-emitted after each local midnight
     TaskRepository.kt      all task + subtask reads/writes (parent auto-complete rules); every write -> WidgetSync
     SyllabusRepository.kt  columns + chapters + ticks -> SyllabusSnapshot; order and column editing
     StudyDayRepository.kt  study days and the streak
     db/                    Room entities, DAOs, NeetDatabase (seeds chapters + default columns in onCreate),
-                           Migrations.kt (1 -> 2)
+                           Migrations.kt (1 -> 2, 2 -> 3)
     seed/NcertSyllabus.kt  the 79 NCERT chapters with stable ids
   ui/
-    NeetApp.kt             root: MochiIosTheme(glass = false, blur = true), sound off, ProvideBackdrop,
+    NeetApp.kt             root: AppTheme, sound off, ProvideMochiIcons(SFIconProvider), ProvideBackdrop, LocalConfetti,
                            ProvideMochiOverscroll, one MochiNavHost (root = NeetPage { MochiTabScaffold(Today, Syllabus) };
                            chapter/<id> and order/<SUBJECT> pushed), one MochiToastHost outside the nav host.
-                           Holds the selected subject so the Today dashboard can open a subject in Syllabus.
+                           Holds the selected subject; draws ConfettiOverlay last.
     common/                Routes (string routes), activity-scoped ViewModel factories
-    theme/SubjectColors.kt subject -> iOS system colour (blue, orange, green, pink) and Lucide icon
-    theme/Backdrop.kt      animated background (AGSL), shared clock, page veil, NeetPage
-    today/                 TodayScreen (dashboard, tasks + lists with subtasks, swipe rows, inline add, keyboard
-                           toolbar), TodayViewModel
-    syllabus/              SyllabusScreen (subject picker, summary, grid with pinned names + shared horizontal
-                           scroll + pinned header), ColumnsSheet (edit columns), EditOrderScreen (batch order),
-                           ChapterScreen (one row per column), SyllabusViewModel
+    theme/AppTheme.kt      AppTheme, palette, subjectColor, columnIcon, NeetPage / LocalPageVeil (flat)
+    theme/Type.kt          SF fonts, SfTextStyles, AppType
+    icons/                 SFIcons (generated), SFIcon, SFIconProvider
+    components/            RoundCheck, Confetti
+    today/                 TodayScreen (progress card, tasks + lists with subtasks, quiet swipe rows, inline subtask
+                           add, keyboard toolbar), ActivityGraph (ProgressCard: summary + contribution grid),
+                           AddTaskSheet (MochiSheet medium), TodayViewModel (tasks, streak, per-day completions)
+    syllabus/              SyllabusScreen (subject picker, "12 / 168" summary, grid with pinned names + shared horizontal
+                           scroll + pinned header), ColumnsSheet (edit ONE subject's columns), EditOrderScreen,
+                           ChapterScreen (grows out of its row; one row per column), SyllabusViewModel
   widget/
     TodayWidget.kt         Glance UI of the widget (renderer only) + ToggleTaskAction
     WidgetRenderer.kt      composes the widget in-process (Glance runComposition) and pushes RemoteViews
@@ -73,7 +111,7 @@ app/src/main/java/com/basharat/neet/
     WidgetSync.kt          debounced (300 ms) redraw after app writes
 ```
 
-## Data model (Room, `neet.db`, version 2)
+## Data model (Room, `neet.db`, version 3)
 
 - `chapter(id PK, subject, classLevel 11|12, ncertNumber, title, sortOrder)`. Seeded once in
   `RoomDatabase.Callback.onCreate` from `NcertSyllabus`. **Ids are permanent** (`phy11_04`, `che12_10`, `bio11_09`).
@@ -81,11 +119,13 @@ app/src/main/java/com/basharat/neet/
   never a new id. **`sortOrder` = the chapter's place in its subject's study sequence** (batch order, one list per
   subject; Class 11 and 12 may mix). Default `(classLevel - 11) * 100 + ncertNumber`; Edit order rewrites it 1..n.
   The grid groups consecutive runs of the same class under "Class 11" / "Class 12" headers.
-- `progress_column(id PK autoinc, name, position, icon?)`: one shared, editable set for all subjects.
-  Defaults ids 1-6 = Read, Notes, PYQs, Rev 1, Rev 2, Mock (`Stage.columnId`). Max 12, at least 1, names <= 16 chars.
+- `progress_column(id PK autoinc, subject, name, position)`: **per subject** since v0.3.0. Fresh-install defaults
+  per subject (`DefaultColumns`): NCERT read, Notes, PYQs, Revision 1, Revision 2, Mock test. 1..12 per subject,
+  names <= 16 chars.
 - `cell_tick(chapterId, columnId, doneAt)`, PK (chapterId, columnId), FKs -> chapter and progress_column ON DELETE
   CASCADE (deleting a column deletes its ticks). A row = ticked; untick = delete the row.
-- `task(id, title, dueEpochDay, completedAt?, createdAt, orderKey, subject?, chapterId?, parentId?)`, FK parentId ->
+- `task(id, title, dueEpochDay, completedAt?, createdAt, orderKey, parentId?)`: GENERAL daily tasks, never tied to a
+  subject or chapter (v0.3.0 dropped `subject` and `chapterId`, and the chapter page's "Add to Today"). FK parentId ->
   task ON DELETE CASCADE. `parentId != null` = subtask (one level only). Rules (TaskRepository): ticking the last open
   subtask completes the parent; unticking a subtask reopens it; ticking a parent ticks all its subtasks; adding a
   subtask to a done parent reopens it; deleting the last open subtask completes the parent.
@@ -93,11 +133,16 @@ app/src/main/java/com/basharat/neet/
   ending today (or yesterday if nothing yet today).
 - Today's list query: top-level tasks due today, or overdue and still open ("From earlier"), or completed since local
   midnight, plus all subtasks of those. Counts (n of m done) count top-level tasks only (a list counts once).
-- Progress: chapter = ticks / columns, subject = sum / (chapters x columns), syllabus = sum / (79 x columns).
+- Progress: chapter = ticks / its subject's columns, subject = sum / (chapters x its columns).
+- Contribution graph: `TaskDao.completionsSince` (top-level completedAt) grouped by local day, 26 weeks.
 - Migration 1 -> 2 (`Migrations.kt`): creates progress_column with the 6 defaults, copies stage_tick to cell_tick by
   stage name (keeps doneAt), drops stage_tick, rewrites chapter.sortOrder, rebuilds task with parentId, creates
   study_day and back-fills it. Verified against `schemas/.../2.json` with `work/migration-test/test_migration.py`
   (project workspace). Create statements in Migrations.kt are copied from the exported JSON; keep them in sync.
+- Migration 2 -> 3 (`V2_TO_V3`): every subject gets its own copy of the shared columns (Physics keeps the old ids,
+  other subjects' ticks are re-pointed to their copy, unrenamed short defaults get the new names: Read -> NCERT read,
+  Rev 1/2 -> Revision 1/2, Mock -> Mock test; `icon` dropped); task table rebuilt without subject/chapterId.
+  Verified with `work/migration-test/test_migration_v3.py` (schema vs 3.json, FK check, tick and cascade checks).
 - Enums are stored by `name`: never rename `Subject` or `Stage` constants. Changing the schema means bumping the
   version and adding a `Migration` (never `fallbackToDestructiveMigration`; this is the student's real progress).
 
@@ -106,31 +151,43 @@ app/src/main/java/com/basharat/neet/
 - Room is the single source of truth. Screens read `StateFlow`s of immutable `@Immutable` UI models built in
   ViewModels; composables never touch DAOs. Collections in UI models are `ImmutableList`.
 - Use Mochi for everything visible: `ui.feice.mochi.basic.Text`, `MochiTheme.textStyles` (+ `.emphasized()` /
-  `.prominent()`), `MochiTheme.colorScheme`, `LocalIosPalette` for subject colours, `MochiRoundedRectangle` /
-  `MochiCapsule` (never `RoundedCornerShape`), `MochiLucideIcon` (never Material icons or emoji).
+  `.prominent()`), `MochiTheme.colorScheme`, `subjectColor()` / `LocalAppColors`, `MochiRoundedRectangle` /
+  `MochiCapsule` (never `RoundedCornerShape`), `SFIcon(SFIcons.X)` (never Material icons, Lucide or emoji).
 - Long screens use `MochiLazyLargeTitleScaffold` / `MochiLazyCompactTitleScaffold` and `mochiListSection`. Never
   `Column + verticalScroll` for a long page, never nest vertical scrollers, never add system-bar insets yourself.
 - Navigation is Mochi only: `nav.push(route)`, `nav.push(route, from = sourceKey)` for the card morph
   (`Modifier.mochiNavSource` on the chapter row), `MochiBackButton`. Do not add a `BackHandler`.
   Bar controls that should morph between pages need a stable `navId` and `contentKey`.
-- Haptics: Mochi controls fire their own. Custom toggles call `MochiTheme.feedback.toggle(next)` once.
-  `haptic.success()` is used only for milestones (chapter, subject, syllabus complete; all of today done).
+- Haptics: Mochi controls fire their own. Custom toggles call `MochiTheme.feedback.toggle(next)` once; a task tick
+  plays the confetti burst's haptic instead (unticks play `toggle(false)`). `haptic.success()` = milestones only
+  (chapter / subject / syllabus complete, the Strong burst).
   Sounds are off (`LocalMochiSoundSpec provides MochiSoundSpec.Off` in `NeetApp`).
-- Design: flat and type-led. No glow, gloss, liquid glass, confetti, entrance animations, or counters rolling up from
-  zero on open. One focal point per screen. At most one card layer. The **only** gradient / idle animation is the
-  page background (owner asked for it in v0.2.0): `NeetPage` draws it, scaffolds get `background = LocalPageVeil.current`
-  and the tab scaffold `Color.Transparent`. Every pushed page must be wrapped in `NeetPage` (pages stay opaque during
-  pushes; they share one clock). The background must stay slow, low contrast, paused off-screen (RESUMED only),
-  static under reduce motion (`mochiReduceMotion()`) and below API 33. Research: `research/background-research.md`.
+- Design: flat and type-led, iOS native. No glow, gloss, liquid glass, gradients, or idle animation. Motion the owner
+  asked for: confetti on ticks, the graph's one-time entrance wave (once per process), today's cell filling and
+  pulsing on a tick, springs on progress lines. Everything honours `mochiReduceMotion()`. One focal point per screen,
+  at most one card layer. Scaffolds get `background = LocalPageVeil.current` (opaque grouped colour; the progressive
+  top-bar blur needs it). Every pushed page is wrapped in `NeetPage`.
+- Today has NO ring and NO syllabus numbers. The progress card is the first lazy item: "3 of 5 done" (Display Light
+  numeral) + streak, then the graph (weeks as columns, Monday on top, as many weeks as fit at ~15dp a cell; one Canvas;
+  tap a day -> caption "Tue, 9 Dec · 4 tasks done"). The + in the top bar and the "New task" row open AddTaskSheet.
+- Swipe actions are quiet: grey `quietAction` capsules with a red trash / indigo glyph; only "Done" is filled.
+- Enter saves: sheet title Return = save and stay open for the next task; subtask Return = next subtask (empty =
+  save); inline subtask Return = save and keep focus (empty = close). A typed '\n' is treated as Return.
+- The + stays in the top bar (Mochi's tab scaffold has no trailing slot beside the pill; a hand-placed button would
+  not follow the pill's press/drag animations). The floating pill and its animations are Mochi's, untouched.
 - Large font and display size (the owner uses both): every text has a `maxLines` that wraps rather than clips;
   touch targets stay >= 44 dp.
-- Syllabus grid geometry: the name column is `NameColumnFraction` (42 %) of the row width, cells are `CellWidth`
-  (52 dp). The in-list header, every row and the pinned header use the same geometry and one shared `ScrollState`,
-  so their viewports are identical; change them together.
+- Syllabus grid geometry: the name column is `NameColumnFraction` (42 %, 50 % when fontScale > 1.15) of the row
+  width, cells are `CellWidth` (56 dp). The in-list header, every row and the pinned header use the same geometry and
+  one `ScrollState` per subject (`remember(subject)`), so their viewports are identical; change them together.
+  The pinned header's visibility is a `derivedStateOf` over the list's layout info (never onGloballyPositioned ->
+  state, which recomposed the screen every scroll frame in v0.2.0); it fades/drops in on a spring.
+  Pressing a chapter name lights the whole row (`RowHighlight` IndicationNodeFactory, draw phase).
 - Timings that are part of the feel: completed task (or auto-completed list) lingers 900 ms before moving to Done;
   widget refresh debounce 300 ms; toasts default 2200 ms. Undo is a tap on the toast (Mochi toasts have no action button).
-- Today gestures: tap a task = tick; tap a list header = expand/collapse (ring + n/m shows progress); swipe right =
-  Done (lists: Done all); swipe left = Delete and, on open tasks, "Subtask" (turns a task into a list).
+- Today gestures: tap a task = tick (confetti); tap a list header = expand/collapse (ring + n/m shows progress;
+  a finished list shows a ticked RoundCheck); swipe right = Done (lists: Done all); swipe left = Delete and, on open
+  tasks, "Subtask" (turns a task into a list).
 
 ## Widget
 
@@ -141,6 +198,8 @@ app/src/main/java/com/basharat/neet/
   which reads Room, composes the Glance UI in-process with `runComposition` (sizes from the widget options; Exact
   mode), and calls `AppWidgetManager.updateAppWidget` while the caller still holds the process (goAsync, the
   ActionCallback, or the app). Any failure pushes the static `widget_fallback` layout (also the initialLayout).
+- Widget look (v0.3.0, from the COUI build): iOS round rings (`ic_widget_circle`), a filled indigo + circle
+  (`ic_widget_plus`), colours in `WidgetColors` matching AppTheme. Tapping a row ticks it.
 - A checkbox tap runs `ToggleTaskAction` (Room write, then renderAll in the same broadcast). Lists show as a header
   with n/m and their open subtasks indented (tickable). The + opens `MainActivity` with extra `quickAdd = true`.
 - New day: `DayChangeReceiver` (inexact alarm just after local midnight, re-armed each time; also clock/zone change,

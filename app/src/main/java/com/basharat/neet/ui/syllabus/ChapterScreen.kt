@@ -1,6 +1,11 @@
 package com.basharat.neet.ui.syllabus
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,55 +14,60 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.basharat.neet.ui.common.syllabusViewModel
+import com.basharat.neet.ui.components.RoundCheck
+import com.basharat.neet.ui.icons.SFIcon
+import com.basharat.neet.ui.theme.AppType
 import com.basharat.neet.ui.theme.LocalPageVeil
 import com.basharat.neet.ui.theme.NeetPage
+import com.basharat.neet.ui.theme.columnIcon
 import com.basharat.neet.ui.theme.subjectColor
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import ui.feice.mochi.basic.MochiCheckbox
-import ui.feice.mochi.basic.MochiCheckboxDefaults
-import ui.feice.mochi.basic.MochiProgressRing
+import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.effect.content.MochiCounterText
-import ui.feice.mochi.effect.content.mochiBounce
-import ui.feice.mochi.haptic.MochiFeedbackKind
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.emphasized
 import ui.feice.mochi.theme.prominent
 
 private val TickDate = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 
 /*
- * Chapter page, opened by a card morph from its row.
- * Main job: tick this chapter's columns and see when each was done. Focal point: the progress ring.
- * Left out: notes and per-stage timers.
+ * Chapter page. It grows out of its grid row (Mochi's container morph: the row's card expands into the page,
+ * back or the predictive-back swipe shrinks it into the row again).
+ * Main job: tick this chapter's columns and see when each was done. Focal point: the title and "3 of 6".
  */
 @Composable
 fun ChapterScreen(chapterId: String, toast: MochiToastState) {
     val vm = syllabusViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val chapter = state.chapter(chapterId)
+    val columns = chapter?.let { state.subject(it.subject)?.columns }
     val feedback = MochiTheme.feedback
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     val color = chapter?.let { subjectColor(it.subject) } ?: cs.primary
-
-    val columns = state.columns
+    val reduce = mochiReduceMotion()
+    val progress by animateFloatAsState(
+        if (chapter == null || chapter.columnCount == 0) 0f else chapter.doneCount / chapter.columnCount.toFloat(),
+        if (reduce) snap() else spring(dampingRatio = 0.9f, stiffness = 260f),
+        label = "chapterLine",
+    )
 
     SyllabusCelebrations(vm, toast)
 
@@ -67,48 +77,47 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
             navigationIcon = { MochiBackButton() },
             background = LocalPageVeil.current,
         ) {
-            if (chapter == null) return@MochiLazyCompactTitleScaffold
+            if (chapter == null || columns == null) return@MochiLazyCompactTitleScaffold
 
             item(key = "stage", contentType = "stage") {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    MochiProgressRing(
-                        progress = if (chapter.columnCount == 0) 0f else chapter.doneCount / chapter.columnCount.toFloat(),
-                        size = 120.dp,
-                        strokeWidth = 10.dp,
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp)) {
+                    Text(
+                        text = "${chapter.subject.title} · Class ${chapter.classLevel}",
+                        style = styles.subhead,
                         color = color,
-                        modifier = Modifier.mochiBounce(trigger = if (chapter.complete) chapter.id else null, depth = 0.1f),
-                    ) {
-                        MochiCounterText(
-                            value = chapter.percent.toLong(),
-                            style = styles.headlineSmall.emphasized(),
-                            color = cs.onSurface,
-                            format = { "$it%" },
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
+                        maxLines = 2,
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = chapter.title,
-                        style = styles.titleLarge.prominent().copy(textAlign = TextAlign.Center),
+                        style = styles.headlineMedium.prominent(),
                         color = cs.onSurface,
-                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 4,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "${chapter.subject.title} · Class ${chapter.classLevel} · Chapter ${chapter.number}",
-                        style = styles.subhead.copy(textAlign = TextAlign.Center),
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    MochiBlurText(
-                        text = if (chapter.complete) "All ${chapter.columnCount} done" else "${chapter.doneCount} of ${chapter.columnCount} done",
-                        style = styles.subhead,
-                        color = if (chapter.complete) color else cs.onSurfaceVariant,
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                    Spacer(Modifier.height(18.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        MochiCounterText(
+                            value = chapter.doneCount.toLong(),
+                            style = AppType.numeral(40.sp, FontWeight.Light),
+                            color = if (chapter.complete) color else cs.onSurface,
+                        )
+                        MochiBlurText(
+                            text = if (chapter.complete) "  of ${chapter.columnCount}, all done" else "  of ${chapter.columnCount} done",
+                            style = styles.body,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(bottom = 5.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .drawWithContent {
+                                drawRect(color.copy(alpha = 0.16f))
+                                drawRect(color, size = Size(size.width * progress.coerceIn(0f, 1f), size.height))
+                            },
                     )
                 }
             }
@@ -120,36 +129,11 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                     MochiListRow(
                         title = column.name,
                         value = at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(TickDate) },
-                        leading = { MochiLucideIcon(column.icon ?: "circle-dashed", tint = color) },
-                        trailing = {
-                            MochiCheckbox(
-                                checked = done,
-                                onCheckedChange = null, // the whole row is the toggle
-                                colors = MochiCheckboxDefaults.colors(checked = color),
-                                modifier = Modifier.mochiBounce(trigger = done, depth = 0.12f),
-                            )
-                        },
+                        leading = { SFIcon(columnIcon(column.name), tint = color) },
+                        trailing = { RoundCheck(checked = done, color = color, size = 24.dp) },
                         onClick = {
                             feedback.toggle(!done)
                             vm.setCell(chapter, index, !done)
-                        },
-                    )
-                }
-            }
-
-            mochiListSection("plan") {
-                row(key = "add-today", contentType = "button") {
-                    MochiListButton(
-                        text = "Add to Today",
-                        onClick = {
-                            vm.addToToday(chapter) {
-                                toast.show(
-                                    title = "Added to Today",
-                                    subtitle = "Study ${chapter.title}",
-                                    icon = { tint -> MochiLucideIcon("list-checks", tint = tint) },
-                                    feedback = MochiFeedbackKind.Subtle,
-                                )
-                            }
                         },
                     )
                 }

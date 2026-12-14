@@ -1,0 +1,332 @@
+package com.basharat.neet.ui.today
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.basharat.neet.ui.icons.SFIcon
+import com.basharat.neet.ui.icons.SFIcons
+import com.basharat.neet.ui.theme.AppType
+import com.basharat.neet.ui.theme.LocalAppColors
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.floor
+import ui.feice.mochi.anim.mochiReduceMotion
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.effect.content.MochiBlurText
+import ui.feice.mochi.effect.content.MochiCounterText
+import ui.feice.mochi.ios.LocalIosPalette
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.emphasized
+
+private val CellGap = 4.dp
+private val TargetCell = 15.dp
+private val CardShape = MochiRoundedRectangle(MochiListDefaults.SectionCorner)
+private val DayFormat = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
+
+/** The graph's first entrance runs once per process; switching tabs or scrolling it back in does not replay it. */
+private var entrancePlayed = false
+
+/*
+ * Today's progress card: a minimal "3 of 5 done" line over a compact grid of recent days (weeks as columns,
+ * Monday on top), inspired by a contribution graph but drawn the Mochi way: squircle cells, one accent in four
+ * soft steps, no month labels. Today's cell is an outlined squircle that fills from the bottom as tasks are ticked
+ * and pulses once on every tick. Tap a day to read its count. One Canvas, draw-phase animation only.
+ */
+@Composable
+internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
+    val cs = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    val app = LocalAppColors.current
+    var selected by remember { mutableIntStateOf(-1) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(MochiListDefaults.colors().container, CardShape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        // Summary: "3 of 5 done" and the streak.
+        Row(verticalAlignment = Alignment.Bottom) {
+            if (state.total > 0) {
+                MochiCounterText(
+                    value = state.doneCount.toLong(),
+                    style = AppType.numeral(40.sp, FontWeight.Light),
+                    color = if (state.allDone) app.accent else cs.onSurface,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "of ${state.total} done",
+                    style = styles.body,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    minFontScale = 0.7f,
+                    modifier = Modifier.padding(bottom = 5.dp),
+                )
+            } else {
+                Text(
+                    text = if (state.loaded) "Nothing planned yet" else " ",
+                    style = styles.titleLarge.emphasized(),
+                    color = cs.onSurface,
+                    maxLines = 2,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Streak(state.streak, Modifier.padding(bottom = 6.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        ActivityGrid(
+            activity = state.activity,
+            todayEpochDay = state.todayEpochDay,
+            todayFraction = state.fraction,
+            todayDone = state.doneCount,
+            selected = selected,
+            onSelect = { selected = if (selected == it) -1 else it },
+        )
+        Spacer(Modifier.height(10.dp))
+        val caption = activityCaption(state, selected)
+        MochiBlurText(
+            text = caption,
+            style = styles.footnote,
+            color = cs.onSurfaceVariant,
+            maxLines = 2,
+        )
+    }
+}
+
+private fun activityCaption(state: TodayUiState, selected: Int): String {
+    val a = state.activity
+    if (selected in a.counts.indices) {
+        val day = LocalDate.ofEpochDay(a.firstDay + selected)
+        val n = a.counts[selected]
+        val isToday = a.firstDay + selected == state.todayEpochDay
+        val label = if (isToday) "Today" else day.format(DayFormat)
+        return when (n) {
+            0 -> "$label · nothing finished"
+            1 -> "$label · 1 task done"
+            else -> "$label · $n tasks done"
+        }
+    }
+    return when {
+        !state.loaded -> " "
+        state.allDone -> "All done for today. Tap a day to see it."
+        a.total == 0 -> "Each square is a day. Finish a task to fill today."
+        else -> "Tasks finished each day. Tap a day to see it."
+    }
+}
+
+@Composable
+private fun Streak(days: Int, modifier: Modifier = Modifier) {
+    val cs = MochiTheme.colorScheme
+    val orange = LocalIosPalette.current.orange
+    Row(
+        modifier.semantics(mergeDescendants = true) { contentDescription = "Study streak $days days" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        SFIcon(
+            if (days > 0) SFIcons.FlameFill else SFIcons.Flame,
+            tint = if (days > 0) orange else cs.onSurfaceVariant.copy(alpha = 0.6f),
+            size = 18.dp,
+        )
+        MochiCounterText(
+            value = days.toLong(),
+            style = AppType.rounded(15.sp, FontWeight.SemiBold),
+            color = if (days > 0) cs.onSurface else cs.onSurfaceVariant,
+            format = { if (it == 1L) "1 day" else "$it days" },
+        )
+    }
+}
+
+/**
+ * The grid itself. Columns are weeks (oldest left), rows Monday..Sunday; as many weeks as fit at ~15 dp a cell.
+ * Days after today in the current week are left out.
+ */
+@Composable
+private fun ActivityGrid(
+    activity: ActivityUi,
+    todayEpochDay: Long,
+    todayFraction: Float,
+    todayDone: Int,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val app = LocalAppColors.current
+    val ink = MochiTheme.colorScheme.onSurface
+    val reduce = mochiReduceMotion()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth
+        val weeks = floor((width + CellGap) / (TargetCell + CellGap)).toInt().coerceIn(8, ActivityDays / 7)
+        val cell: Dp = (width - CellGap * (weeks - 1)) / weeks
+        val height = cell * 7 + CellGap * 6
+
+        // Entrance: a soft diagonal wave, once per process.
+        val appear = remember { Animatable(if (entrancePlayed || reduce) 1f else 0f) }
+        LaunchedEffect(Unit) {
+            if (appear.value < 1f) {
+                entrancePlayed = true
+                appear.animateTo(1f, tween(900, easing = LinearOutSlowInEasing))
+            }
+        }
+        // Today's fill follows the ticks on a spring; a pulse ring goes out on each new tick.
+        val fill by animateFloatAsState(
+            todayFraction,
+            if (reduce) snap() else spring(dampingRatio = 0.8f, stiffness = 260f),
+            label = "todayFill",
+        )
+        val pulse = remember { Animatable(1f) }
+        val lastDone = remember { intArrayOf(todayDone) }
+        LaunchedEffect(todayDone) {
+            if (todayDone > lastDone[0] && !reduce) {
+                pulse.snapTo(0f)
+                pulse.animateTo(1f, tween(720, easing = FastOutSlowInEasing))
+            }
+            lastDone[0] = todayDone
+        }
+
+        // Index of each drawn cell in activity.counts, laid out week by week.
+        val todayIndex = (todayEpochDay - activity.firstDay).toInt()
+        val todayDow = if (activity.counts.isEmpty()) 0 else LocalDate.ofEpochDay(todayEpochDay).dayOfWeek.value - 1 // Mon = 0
+        val counts by rememberUpdatedState(activity.counts)
+        val sel by rememberUpdatedState(selected)
+        val path = remember { Path() }
+
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(height)
+                .semantics { contentDescription = "Tasks finished each day, last $weeks weeks" }
+                .pointerInput(weeks, todayIndex, todayDow) {
+                    detectTapGestures { p ->
+                        val step = (cell + CellGap).toPx()
+                        val col = (p.x / step).toInt().coerceIn(0, weeks - 1)
+                        val row = (p.y / step).toInt().coerceIn(0, 6)
+                        val index = indexOf(col, row, weeks, todayIndex, todayDow)
+                        if (index in 0..todayIndex) onSelect(index)
+                    }
+                },
+        ) {
+            val c = cell.toPx()
+            val g = CellGap.toPx()
+            val r = CornerRadius(c * 0.3f)
+            val a = appear.value
+            val list = counts
+            for (col in 0 until weeks) {
+                for (row in 0 until 7) {
+                    val index = indexOf(col, row, weeks, todayIndex, todayDow)
+                    if (index < 0 || index > todayIndex || index >= list.size) continue
+                    // Entrance wave: left to right with a slight downward lag.
+                    val delay = (col + row * 0.5f) / (weeks + 3.5f)
+                    val t = ((a * 1.6f - delay) / 0.6f).coerceIn(0f, 1f)
+                    if (t <= 0f) continue
+                    val s = 0.55f + 0.45f * t
+                    val x = col * (c + g)
+                    val y = row * (c + g)
+                    val inset = c * (1f - s) / 2f
+                    val topLeft = Offset(x + inset, y + inset)
+                    val size = Size(c * s, c * s)
+                    val isToday = index == todayIndex
+                    if (isToday) {
+                        val p = pulse.value
+                        val bump = if (p < 1f) 1f + 0.16f * kotlin.math.sin(p * Math.PI.toFloat()) else 1f
+                        val bs = c * s * bump
+                        val bi = (c - bs) / 2f
+                        val tl = Offset(x + bi, y + bi)
+                        val sz = Size(bs, bs)
+                        drawRoundRect(app.cellEmpty, tl, sz, r, alpha = t)
+                        val f = fill.coerceIn(0f, 1f)
+                        if (f > 0f) {
+                            path.reset()
+                            path.addRoundRect(RoundRect(tl.x, tl.y, tl.x + bs, tl.y + bs, r))
+                            clipPath(path) {
+                                drawRect(app.accent, Offset(tl.x, tl.y + bs * (1f - f)), Size(bs, bs * f), alpha = t)
+                            }
+                        }
+                        drawRoundRect(app.accent, tl, sz, r, style = Stroke(1.5.dp.toPx()), alpha = t)
+                        if (p < 1f) {
+                            val grow = c * 0.55f * p
+                            drawRoundRect(
+                                app.accent,
+                                Offset(tl.x - grow / 2f, tl.y - grow / 2f),
+                                Size(bs + grow, bs + grow),
+                                CornerRadius(r.x + grow / 3f),
+                                style = Stroke(1.5.dp.toPx()),
+                                alpha = (1f - p) * 0.7f,
+                            )
+                        }
+                    } else {
+                        val n = list[index]
+                        val level = when {
+                            n <= 0 -> 0f
+                            n == 1 -> 0.3f
+                            n == 2 -> 0.5f
+                            n <= 4 -> 0.72f
+                            else -> 0.95f
+                        }
+                        drawRoundRect(app.cellEmpty, topLeft, size, r, alpha = t)
+                        if (level > 0f) drawRoundRect(app.accent, topLeft, size, r, alpha = level * t)
+                    }
+                    if (index == sel) {
+                        val o = 2.dp.toPx()
+                        drawRoundRect(
+                            ink.copy(alpha = 0.55f),
+                            Offset(x - o, y - o),
+                            Size(c + 2 * o, c + 2 * o),
+                            CornerRadius(r.x + o),
+                            style = Stroke(1.5.dp.toPx()),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** counts index of the cell at ([col], [row]): the last column is this week, row = weekday (Mon = 0). */
+private fun indexOf(col: Int, row: Int, weeks: Int, todayIndex: Int, todayDow: Int): Int {
+    val weeksBack = weeks - 1 - col
+    return todayIndex - todayDow - weeksBack * 7 + row
+}

@@ -1,10 +1,10 @@
 <resources>
-    <!-- iOS systemGroupedBackground -->
+    <!-- iOS systemGroupedBackground. All UI colour comes from ui/theme/AppTheme.kt; this only avoids a launch flash. -->
     <color name="window_background">#FFF2F2F7</color>
     <color name="icon_background">#FF007AFF</color>
-    <!-- Static widget layouts (loading, preview, fallback). The live widget uses GlanceTheme. -->
+    <!-- Static widget layouts (loading, preview, fallback). The live widget uses WidgetColors in TodayWidget.kt. -->
     <color name="widget_surface">#FFFFFFFF</color>
     <color name="widget_text">#FF000000</color>
     <color name="widget_muted">#993C3C43</color>
-    <color name="widget_accent">#FF007AFF</color>
+    <color name="widget_accent">#FF5856D6</color>
 </resources>

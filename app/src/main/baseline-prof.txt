@@ -1,0 +1,5 @@
+# Hand-written baseline profile (no macrobenchmark device here). profileinstaller compiles these ahead of time on
+# install, so the app's own screens, rows and draw code run AOT from the first launch instead of interpreted.
+# Mochi, Compose and Room ship their own profiles inside their AARs.
+HSPLcom/basharat/neet/**->**(**)**
+Lcom/basharat/neet/**;

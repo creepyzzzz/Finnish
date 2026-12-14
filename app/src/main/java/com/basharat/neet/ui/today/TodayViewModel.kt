@@ -5,8 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.basharat.neet.AppGraph
 import com.basharat.neet.data.DeletedTask
-import com.basharat.neet.data.Subject
-import com.basharat.neet.data.SyllabusSnapshot
 import com.basharat.neet.data.db.TaskEntity
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -18,23 +16,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Immutable
 data class SubtaskUi(val id: Long, val title: String, val done: Boolean)
 
-/** A task, or a task list (a title with subtasks under it, like Google Tasks). */
+/** A general daily task, or a task list (a title with subtasks under it, like Google Tasks). */
 @Immutable
 data class TaskUi(
     val id: Long,
     val title: String,
-    val subject: Subject?,
     val done: Boolean,
     val subtasks: ImmutableList<SubtaskUi> = persistentListOf(),
     /** Subtasks showing. Open lists start expanded, done lists start collapsed. */
@@ -44,9 +46,17 @@ data class TaskUi(
     val subtasksDone: Int get() = subtasks.count { it.done }
 }
 
-/** One subject's share of its steps done, for the dashboard. */
+/**
+ * Finished top-level tasks per local day for the contribution graph: [counts] holds [ActivityDays] days,
+ * oldest first, the last one is today. [firstDay] is the epoch day of counts[0].
+ */
 @Immutable
-data class SubjectProgressUi(val subject: Subject, val progress: Float)
+data class ActivityUi(val firstDay: Long = 0L, val counts: ImmutableList<Int> = persistentListOf()) {
+    val total: Int get() = counts.sum()
+}
+
+/** 26 weeks of history; the graph shows as many recent weeks as fit the card. */
+const val ActivityDays = 26 * 7
 
 @Immutable
 data class TodayUiState(
@@ -61,12 +71,11 @@ data class TodayUiState(
     /** Top-level tasks and lists only (a list counts once). */
     val total: Int = 0,
     val doneCount: Int = 0,
-    val syllabusSteps: Int = 0,
-    val syllabusTotal: Int = 0,
-    val subjects: ImmutableList<SubjectProgressUi> = persistentListOf(),
     val streak: Int = 0,
+    val activity: ActivityUi = ActivityUi(),
+    val todayEpochDay: Long = 0L,
 ) {
-    val syllabusProgress: Float get() = if (syllabusTotal == 0) 0f else syllabusSteps.toFloat() / syllabusTotal
+    val fraction: Float get() = if (total == 0) 0f else doneCount.toFloat() / total
     val allDone: Boolean get() = total > 0 && doneCount == total
     val isEmpty: Boolean get() = total == 0
 }
@@ -91,12 +100,28 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
 
     private val expansion = combine(collapsedOpen, expandedDone, ::Expansion)
 
+    /** Completions per day for the graph, re-anchored after each midnight. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val activity: Flow<ActivityUi> = graph.clock.today.distinctUntilChanged().flatMapLatest { day ->
+        val first = day.minusDays((ActivityDays - 1).toLong())
+        graph.tasks.completionsSince(graph.clock.startOfDayMillis(first)).map { times ->
+            val zone = ZoneId.systemDefault()
+            val counts = IntArray(ActivityDays)
+            val base = first.toEpochDay()
+            for (t in times) {
+                val i = (Instant.ofEpochMilli(t).atZone(zone).toLocalDate().toEpochDay() - base).toInt()
+                if (i in 0 until ActivityDays) counts[i]++
+            }
+            ActivityUi(base, counts.toList().toImmutableList())
+        }
+    }.distinctUntilChanged()
+
     val state: StateFlow<TodayUiState> = combine(
         combine(graph.tasks.today(), graph.clock.today, lingering, expansion) { t, d, l, e -> Quad(t, d, l, e) },
-        graph.syllabus.snapshot(),
         graph.studyDays.streak(),
-    ) { (tasks, day, linger, exp), syllabus, streak ->
-        build(tasks, day, linger, exp, syllabus, streak)
+        activity,
+    ) { (tasks, day, linger, exp), streak, act ->
+        build(tasks, day, linger, exp, streak, act)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState())
 
     private data class Quad(val tasks: List<TaskEntity>, val day: LocalDate, val linger: Set<Long>, val exp: Expansion)
@@ -106,8 +131,8 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         day: LocalDate,
         linger: Set<Long>,
         exp: Expansion,
-        syllabus: SyllabusSnapshot,
         streak: Int,
+        act: ActivityUi,
     ): TodayUiState {
         val today = day.toEpochDay()
         val subsByParent = tasks.filter { it.parentId != null }.groupBy { it.parentId }
@@ -124,20 +149,13 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
             val subs = subsByParent[t.id].orEmpty().map { SubtaskUi(it.id, it.title, it.completedAt != null) }.toImmutableList()
             val lingers = isDone && t.id in linger
             val expanded = if (isDone && !lingers) t.id in exp.expandedDone else t.id !in exp.collapsedOpen
-            val ui = TaskUi(t.id, t.title, t.subject, isDone, subs, expanded)
+            val ui = TaskUi(t.id, t.title, isDone, subs, expanded)
             when {
                 lingers -> if (t.dueEpochDay < today) earlier += ui else open += ui
                 isDone -> done += ui
                 t.dueEpochDay < today -> earlier += ui
                 else -> open += ui
             }
-        }
-        val bySubject = syllabus.chapters.groupBy { it.chapter.subject }
-        val cols = syllabus.columns.size
-        val subjects = Subject.entries.map { s ->
-            val list = bySubject[s].orEmpty()
-            val totalSteps = list.size * cols
-            SubjectProgressUi(s, if (totalSteps == 0) 0f else list.sumOf { it.doneCount }.toFloat() / totalSteps)
         }
         return TodayUiState(
             loaded = true,
@@ -147,16 +165,16 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
             done = done.toImmutableList(),
             total = total,
             doneCount = doneCount,
-            syllabusSteps = syllabus.steps,
-            syllabusTotal = syllabus.totalSteps,
-            subjects = subjects.toImmutableList(),
             streak = streak,
+            activity = act,
+            todayEpochDay = today,
         )
     }
 
-    fun add(title: String, subject: Subject?) {
+    /** A general task for today; with [subtasks] it becomes a list. */
+    fun add(title: String, subtasks: List<String> = emptyList()) {
         if (title.isBlank()) return
-        viewModelScope.launch { graph.tasks.add(title, subject) }
+        viewModelScope.launch { graph.tasks.add(title, subtasks) }
     }
 
     fun addSubtask(parentId: Long, title: String) {

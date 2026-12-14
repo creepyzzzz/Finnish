@@ -16,9 +16,15 @@ android {
         applicationId = "com.basharat.neet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
-        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 3
+        versionName = "0.3.0"
+        // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (project.findProperty("test") == "true") abiFilters += "x86_64"
+        }
+        // Emulator test build only: lets a test fill the app with FAKE demo data (DemoSeed). Always false on the phone build.
+        buildConfigField("boolean", "DEMO_SEED", (project.findProperty("test") == "true").toString())
     }
 
     buildTypes {
@@ -35,7 +41,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     androidResources { noCompress += listOf("wav") }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
@@ -59,7 +68,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("com.github.feice11.mochi-compose:mochi-compose:$mochi")
-    implementation("com.github.feice11.mochi-compose:mochi-icons:$mochi")
     implementation("com.github.feice11.mochi-compose:mochi-ios:$mochi")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
     // Drag-to-reorder in a LazyColumn with auto-scroll (Edit order page). Mochi's reorder has no auto-scroll.

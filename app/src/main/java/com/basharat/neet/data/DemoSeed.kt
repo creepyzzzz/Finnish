@@ -1,0 +1,52 @@
+package com.basharat.neet.data
+
+import androidx.room.withTransaction
+import com.basharat.neet.AppGraph
+import com.basharat.neet.data.db.CellTickEntity
+import com.basharat.neet.data.db.StudyDayEntity
+import com.basharat.neet.data.db.TaskEntity
+import java.time.ZoneId
+import kotlin.random.Random
+
+/**
+ * FAKE demo data for emulator screenshots. Only reachable in the `-Ptest=true` build (BuildConfig.DEMO_SEED);
+ * the phone build never calls it. Adds ~10 weeks of finished tasks (for the contribution graph), a few
+ * open tasks and a list for today, and some syllabus ticks.
+ */
+object DemoSeed {
+    suspend fun run(graph: AppGraph) {
+        val db = graph.db
+        val dao = db.tasks()
+        val zone = ZoneId.systemDefault()
+        val today = graph.clock.now()
+        val rnd = Random(7)
+        db.withTransaction {
+            var key = dao.maxOrderKey() + 1.0
+            for (back in 70 downTo 1) {
+                val day = today.minusDays(back.toLong())
+                val n = when (rnd.nextInt(10)) { 0, 1 -> 0; 2, 3 -> 1; 4, 5 -> 2; 6, 7 -> 3; 8 -> 5; else -> 7 }
+                repeat(n) { i ->
+                    val at = day.atTime(9 + i, 15).atZone(zone).toInstant().toEpochMilli()
+                    dao.upsert(TaskEntity(title = "Past task $i", dueEpochDay = day.toEpochDay(), completedAt = at, createdAt = at, orderKey = key++))
+                }
+                if (n > 0) db.studyDays().mark(StudyDayEntity(day.toEpochDay()))
+            }
+            val now = System.currentTimeMillis()
+            val d = today.toEpochDay()
+            listOf("Revise Laws of Motion notes", "Solve 30 PYQs: Chemical Bonding", "Read NCERT Biology ch 5").forEach {
+                dao.upsert(TaskEntity(title = it, dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++))
+            }
+            dao.upsert(TaskEntity(title = "Mock test review", dueEpochDay = d, completedAt = now - 3_600_000, createdAt = now, orderKey = key++))
+            val list = dao.upsert(TaskEntity(title = "Organic chemistry revision", dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++))
+            listOf("Hydrocarbons", "Haloalkanes", "Alcohols and phenols").forEachIndexed { i, t ->
+                dao.upsert(TaskEntity(title = t, dueEpochDay = d, completedAt = if (i == 0) now else null, createdAt = now, orderKey = key++, parentId = list))
+            }
+            val syl = db.syllabus()
+            val cols = syl.columnsOf(Subject.PHYSICS)
+            syl.chaptersOf(Subject.PHYSICS).take(6).forEachIndexed { ci, ch ->
+                cols.take(6 - ci).forEach { c -> syl.tick(CellTickEntity(ch.id, c.id, now - ci * 86_400_000L)) }
+            }
+        }
+        graph.widgetSync.request()
+    }
+}

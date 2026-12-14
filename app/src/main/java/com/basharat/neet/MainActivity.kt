@@ -12,7 +12,6 @@ import androidx.work.WorkManager
 import com.basharat.neet.widget.DayChangeReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import ui.feice.mochi.icons.MochiLucide
 import ui.feice.mochi.utils.mochiEnableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
@@ -24,7 +23,6 @@ class MainActivity : ComponentActivity() {
         mochiEnableEdgeToEdge() // must run before super.onCreate
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate() // before setContent, so MochiTheme records it as the window's original mode
-        lifecycleScope.launch(Dispatchers.IO) { MochiLucide.preload(applicationContext) }
         // v0.1.0 used a WorkManager job for the midnight refresh; the alarm in DayChangeReceiver replaces it.
         runCatching { WorkManager.getInstance(applicationContext).cancelUniqueWork("neet-midnight-refresh") }
         DayChangeReceiver.scheduleMidnight(applicationContext)
@@ -44,6 +42,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (BuildConfig.DEMO_SEED && intent?.getBooleanExtra("seedDemo", false) == true) {
+            intent.removeExtra("seedDemo")
+            lifecycleScope.launch(Dispatchers.IO) { com.basharat.neet.data.DemoSeed.run(AppGraph.get(applicationContext)) }
+        }
+        if (BuildConfig.DEMO_SEED) {
+            intent?.getStringExtra("edgeStyle")?.let { name ->
+                com.basharat.neet.ui.theme.DebugEdgeStyle.value =
+                    ui.feice.mochi.theme.MochiTopBarStyle.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            }
+        }
         if (intent?.getBooleanExtra(EXTRA_QUICK_ADD, false) == true) {
             intent.removeExtra(EXTRA_QUICK_ADD)
             quickAddRequests.intValue++

@@ -44,20 +44,34 @@ class TaskRepository(
         return dao.todayOnce(day.toEpochDay(), clock.startOfDayMillis(day))
     }
 
-    suspend fun add(title: String, subject: Subject?, chapterId: String? = null, day: LocalDate = clock.now()): Long {
+    /** Completion times (millis) of top-level tasks since [sinceMillis], for the contribution graph. */
+    fun completionsSince(sinceMillis: Long): Flow<List<Long>> = dao.completionsSince(sinceMillis)
+
+    /** Adds a general task for [day]; with [subtasks] it becomes a list. Blank subtask titles are skipped. */
+    suspend fun add(title: String, subtasks: List<String> = emptyList(), day: LocalDate = clock.now()): Long {
         val clean = title.trim()
         if (clean.isEmpty()) return -1
-        val id = dao.upsert(
-            TaskEntity(
-                title = clean,
-                dueEpochDay = day.toEpochDay(),
-                completedAt = null,
-                createdAt = System.currentTimeMillis(),
-                orderKey = dao.maxOrderKey() + 1.0,
-                subject = subject,
-                chapterId = chapterId,
-            ),
-        )
+        val id = db.withTransaction {
+            val now = System.currentTimeMillis()
+            var key = dao.maxOrderKey() + 1.0
+            val parent = dao.upsert(
+                TaskEntity(title = clean, dueEpochDay = day.toEpochDay(), completedAt = null, createdAt = now, orderKey = key),
+            )
+            subtasks.map { it.trim() }.filter { it.isNotEmpty() }.forEach { sub ->
+                key += 1.0
+                dao.upsert(
+                    TaskEntity(
+                        title = sub,
+                        dueEpochDay = day.toEpochDay(),
+                        completedAt = null,
+                        createdAt = now,
+                        orderKey = key,
+                        parentId = parent,
+                    ),
+                )
+            }
+            parent
+        }
         onChanged()
         return id
     }
@@ -77,8 +91,6 @@ class TaskRepository(
                     completedAt = null,
                     createdAt = System.currentTimeMillis(),
                     orderKey = dao.maxOrderKey() + 1.0,
-                    subject = root.subject,
-                    chapterId = null,
                     parentId = root.id,
                 ),
             )

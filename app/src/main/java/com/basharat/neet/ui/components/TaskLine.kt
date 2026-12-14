@@ -1,0 +1,129 @@
+package com.basharat.neet.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.Text
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.theme.MochiTheme
+
+/** Where the divider under a [TaskLine] starts (at the title, like Mochi's own rows). */
+fun taskLineDividerInset(leadingSize: Dp = MochiListDefaults.LeadingSize): Dp =
+    MochiListDefaults.RowPadding + leadingSize + MochiListDefaults.LeadingGap
+
+/**
+ * A task row with Mochi's list geometry (padding, leading slot, gap, 52 dp minimum) whose title WRAPS up to three
+ * lines (Mochi's MochiListRow keeps titles on one line, which truncated tasks at the owner's large font).
+ * The whole row lights on press ([RowHighlight]).
+ */
+@Composable
+fun TaskLine(
+    title: String,
+    done: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingSize: Dp = MochiListDefaults.LeadingSize,
+    leading: @Composable () -> Unit,
+    value: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val cs = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    val highlight = MochiListDefaults.colors().highlight
+    val press = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = MochiListDefaults.RowMinHeight)
+            .clickable(interactionSource = press, indication = remember(highlight) { RowHighlight(highlight) }, onClick = onClick)
+            .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(leadingSize), contentAlignment = Alignment.Center) { leading() }
+        Spacer(Modifier.width(MochiListDefaults.LeadingGap))
+        Text(
+            text = title,
+            style = styles.body,
+            color = if (done) cs.onSurfaceVariant else cs.onSurface,
+            maxLines = 3,
+            modifier = Modifier.weight(1f),
+        )
+        if (value != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(value, style = styles.body, color = cs.onSurfaceVariant, maxLines = 1)
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
+    }
+}
+
+/**
+ * Full-row press highlight (iOS cell selection): a flat overlay in Mochi's row highlight colour. It waits 60 ms
+ * (a finger that came to scroll never flashes the row), comes in fast and fades out slowly. Draw phase only.
+ */
+class RowHighlight(private val color: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource, color)
+    override fun equals(other: Any?): Boolean = other is RowHighlight && other.color == color
+    override fun hashCode(): Int = color.hashCode()
+
+    private class Node(private val source: InteractionSource, private val color: Color) : Modifier.Node(), DrawModifierNode {
+        private val alpha = Animatable(0f)
+
+        override fun onAttach() {
+            coroutineScope.launch {
+                var job: kotlinx.coroutines.Job? = null
+                source.interactions.collect { i ->
+                    when (i) {
+                        is PressInteraction.Press -> {
+                            job?.cancel()
+                            job = launch {
+                                delay(60)
+                                alpha.animateTo(1f, tween(70))
+                            }
+                        }
+                        is PressInteraction.Release, is PressInteraction.Cancel -> {
+                            val shown = alpha.value > 0f || job?.isActive == true
+                            job?.cancel()
+                            job = launch {
+                                // A quick tap still shows a short flash, like iOS.
+                                if (shown && alpha.value < 0.6f && i is PressInteraction.Release) alpha.animateTo(1f, tween(60))
+                                alpha.animateTo(0f, tween(320))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun ContentDrawScope.draw() {
+            val a = alpha.value
+            if (a > 0f) drawRect(color, alpha = a)
+            drawContent()
+        }
+    }
+}

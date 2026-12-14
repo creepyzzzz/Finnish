@@ -21,14 +21,16 @@ data class ChapterEntity(
     val sortOrder: Int,
 )
 
-/** A progress column (Read, Notes, PYQs...). One shared set for all subjects, ordered by [position]. */
-@Entity(tableName = "progress_column")
+/**
+ * A progress column (NCERT read, Notes, PYQs...). **Per subject** since v0.3.0: each subject has its own set,
+ * ordered by [position], renamed / added / deleted / reordered independently.
+ */
+@Entity(tableName = "progress_column", indices = [Index("subject", "position")])
 data class ColumnEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val subject: Subject,
     val name: String,
     val position: Int,
-    /** Lucide icon for the chapter page; null = generic. */
-    val icon: String?,
 )
 
 /** A ticked cell. A row exists = ticked; deleting the row un-ticks it. Deleting a chapter or column removes it. */
@@ -48,8 +50,9 @@ data class CellTickEntity(
 )
 
 /**
- * A to-do. [dueEpochDay] is LocalDate.toEpochDay(); [completedAt] null means open.
- * [parentId] != null makes it a subtask of that task (one level only). Deleting a parent deletes its subtasks.
+ * A general daily to-do (never tied to a subject or chapter since v0.3.0). [dueEpochDay] is LocalDate.toEpochDay();
+ * [completedAt] null means open. [parentId] != null makes it a subtask of that task (one level only).
+ * Deleting a parent deletes its subtasks.
  */
 @Entity(
     tableName = "task",
@@ -65,8 +68,6 @@ data class TaskEntity(
     val completedAt: Long?,
     val createdAt: Long,
     val orderKey: Double,
-    val subject: Subject?,
-    val chapterId: String?,
     val parentId: Long? = null,
 )
 

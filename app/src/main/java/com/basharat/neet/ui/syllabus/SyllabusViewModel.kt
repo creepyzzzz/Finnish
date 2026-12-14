@@ -19,9 +19,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** One editable progress column (shared by every subject). */
+/** One editable progress column of one subject. */
 @Immutable
-data class ColumnUi(val id: Long, val name: String, val icon: String?)
+data class ColumnUi(val id: Long, val name: String)
 
 /** One chapter row. Flat and immutable, so ticking one cell recomposes one row. */
 @Immutable
@@ -31,7 +31,7 @@ data class ChapterRowUi(
     val classLevel: Int,
     val number: Int,
     val title: String,
-    /** Tick time per column, aligned with [SyllabusUiState.columns]; null = not ticked. */
+    /** Tick time per column, aligned with [SubjectUi.columns]; null = not ticked. */
     val doneAt: ImmutableList<Long?>,
 ) {
     val columnCount: Int get() = doneAt.size
@@ -48,6 +48,8 @@ data class ChapterGroupUi(val key: String, val classLevel: Int, val rows: Immuta
 @Immutable
 data class SubjectUi(
     val subject: Subject,
+    /** This subject's own columns, in order. */
+    val columns: ImmutableList<ColumnUi>,
     /** Every chapter in the student's study order. */
     val chapters: ImmutableList<ChapterRowUi>,
     val groups: ImmutableList<ChapterGroupUi>,
@@ -66,7 +68,6 @@ data class SubjectUi(
 @Immutable
 data class SyllabusUiState(
     val loaded: Boolean = false,
-    val columns: ImmutableList<ColumnUi> = persistentListOf(),
     val subjects: ImmutableList<SubjectUi> = persistentListOf(),
 ) {
     val steps: Int get() = subjects.sumOf { it.steps }
@@ -85,16 +86,16 @@ sealed interface SyllabusEvent {
 
 /** Builds the syllabus UI models from a repository snapshot. Shared with the Today dashboard. */
 internal fun buildSyllabusState(snapshot: SyllabusSnapshot): SyllabusUiState {
-    val bySubject = snapshot.chapters.groupBy { it.chapter.subject }
-    val subjects = Subject.entries.map { s ->
-        val list = bySubject[s].orEmpty().map { it.toUi() }
-        SubjectUi(subject = s, chapters = list.toImmutableList(), groups = groupRuns(s, list))
+    val subjects = snapshot.subjects.map { s ->
+        val list = s.chapters.map { it.toUi() }
+        SubjectUi(
+            subject = s.subject,
+            columns = s.columns.map { ColumnUi(it.id, it.name) }.toImmutableList(),
+            chapters = list.toImmutableList(),
+            groups = groupRuns(s.subject, list),
+        )
     }
-    return SyllabusUiState(
-        loaded = true,
-        columns = snapshot.columns.map { ColumnUi(it.id, it.name, it.icon) }.toImmutableList(),
-        subjects = subjects.toImmutableList(),
-    )
+    return SyllabusUiState(loaded = true, subjects = subjects.toImmutableList())
 }
 
 /** Splits the ordered chapters into runs of the same class, so headers follow the student's own order. */
@@ -135,7 +136,7 @@ class SyllabusViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setCell(chapter: ChapterRowUi, column: Int, done: Boolean) {
         val before = state.value
-        val col = before.columns.getOrNull(column) ?: return
+        val col = before.subject(chapter.subject)?.columns?.getOrNull(column) ?: return
         viewModelScope.launch {
             graph.syllabus.setTick(chapter.id, col.id, done)
             if (!done) return@launch
@@ -155,13 +156,6 @@ class SyllabusViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun addToToday(chapter: ChapterRowUi, onAdded: () -> Unit) {
-        viewModelScope.launch {
-            graph.tasks.add("Study ${chapter.title}", chapter.subject, chapterId = chapter.id)
-            onAdded()
-        }
-    }
-
     // Chapter order (Edit order page).
     fun saveOrder(orderedIds: List<String>) {
         viewModelScope.launch { graph.syllabus.setOrder(orderedIds) }
@@ -171,20 +165,20 @@ class SyllabusViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.syllabus.resetOrder(subject) }
     }
 
-    // Columns (Edit columns sheet).
-    fun addColumn(name: String) {
-        viewModelScope.launch { graph.syllabus.addColumn(name) }
+    // Columns (Edit columns sheet), per subject.
+    fun addColumn(subject: Subject, name: String) {
+        viewModelScope.launch { graph.syllabus.addColumn(subject, name) }
     }
 
     fun renameColumn(id: Long, name: String) {
         viewModelScope.launch { graph.syllabus.renameColumn(id, name) }
     }
 
-    fun deleteColumn(id: Long) {
-        viewModelScope.launch { graph.syllabus.deleteColumn(id) }
+    fun deleteColumn(subject: Subject, id: Long) {
+        viewModelScope.launch { graph.syllabus.deleteColumn(subject, id) }
     }
 
-    fun moveColumns(orderedIds: List<Long>) {
-        viewModelScope.launch { graph.syllabus.setColumnOrder(orderedIds) }
+    fun moveColumns(subject: Subject, orderedIds: List<Long>) {
+        viewModelScope.launch { graph.syllabus.setColumnOrder(subject, orderedIds) }
     }
 }

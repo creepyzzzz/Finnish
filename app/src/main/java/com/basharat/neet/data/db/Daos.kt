@@ -31,6 +31,10 @@ interface TaskDao {
     )
     suspend fun todayOnce(today: Long, startOfToday: Long): List<TaskEntity>
 
+    /** Completion times of top-level tasks since [sinceMillis] (the contribution graph). */
+    @Query("SELECT completedAt FROM task WHERE parentId IS NULL AND completedAt IS NOT NULL AND completedAt >= :sinceMillis")
+    fun completionsSince(sinceMillis: Long): Flow<List<Long>>
+
     @Query("SELECT COALESCE(MAX(orderKey), 0) FROM task")
     suspend fun maxOrderKey(): Double
 
@@ -71,11 +75,11 @@ interface SyllabusDao {
     @Query("SELECT * FROM cell_tick")
     fun ticks(): Flow<List<CellTickEntity>>
 
-    @Query("SELECT * FROM progress_column ORDER BY position, id")
+    @Query("SELECT * FROM progress_column ORDER BY subject, position, id")
     fun columns(): Flow<List<ColumnEntity>>
 
-    @Query("SELECT * FROM progress_column ORDER BY position, id")
-    suspend fun columnsOnce(): List<ColumnEntity>
+    @Query("SELECT * FROM progress_column WHERE subject = :subject ORDER BY position, id")
+    suspend fun columnsOf(subject: com.basharat.neet.data.Subject): List<ColumnEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun tick(tick: CellTickEntity)

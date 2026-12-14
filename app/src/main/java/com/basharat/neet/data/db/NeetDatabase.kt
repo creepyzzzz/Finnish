@@ -17,7 +17,7 @@ import com.basharat.neet.data.seed.NcertSyllabus
         TaskEntity::class,
         StudyDayEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class NeetDatabase : RoomDatabase() {
@@ -29,14 +29,14 @@ abstract class NeetDatabase : RoomDatabase() {
         fun build(context: Context): NeetDatabase =
             Room.databaseBuilder(context, NeetDatabase::class.java, "neet.db")
                 .addCallback(SeedCallback)
-                .addMigrations(Migrations.V1_TO_V2)
+                .addMigrations(*Migrations.ALL)
                 .build()
     }
 }
 
 /**
- * Fresh installs only (an update from v0.1.0 runs [Migrations.V1_TO_V2] instead): inserts the 79 NCERT chapters
- * and the six default columns inside the create transaction, so the very first query already sees them.
+ * Fresh installs only (updates run [Migrations] instead): inserts the 79 NCERT chapters
+ * and each subject's six default columns inside the create transaction, so the very first query already sees them.
  */
 private object SeedCallback : RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
@@ -51,6 +51,6 @@ private object SeedCallback : RoomDatabase.Callback() {
             }
             db.insert("chapter", SQLiteDatabase.CONFLICT_IGNORE, values)
         }
-        Migrations.insertDefaultColumns(db)
+        Migrations.insertDefaultColumnsV3(db)
     }
 }

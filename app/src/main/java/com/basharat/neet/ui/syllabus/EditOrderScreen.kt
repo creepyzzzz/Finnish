@@ -51,7 +51,8 @@ import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.icons.MochiLucideIcon
+import com.basharat.neet.ui.icons.SFIcon
+import com.basharat.neet.ui.icons.SFIcons
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListSection
@@ -263,7 +264,7 @@ private fun OrderRow(
                 .semantics { contentDescription = "Drag to move ${row.title}" },
             contentAlignment = Alignment.Center,
         ) {
-            MochiLucideIcon("grip-vertical", tint = cs.onSurfaceVariant.copy(alpha = 0.7f))
+            SFIcon(SFIcons.LineHorizontal3, tint = cs.onSurfaceVariant.copy(alpha = 0.7f), size = 20.dp)
         }
     }
 }

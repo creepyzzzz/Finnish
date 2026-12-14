@@ -15,8 +15,8 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.CheckBox
-import androidx.glance.appwidget.CheckboxDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.glance.color.ColorProvider
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -104,6 +104,16 @@ internal sealed interface WidgetRow {
     }
 }
 
+/** The app palette (ui/theme/AppTheme.kt), light / dark: iOS card, label, secondary label, indigo accent, open ring. */
+private object WidgetColors {
+    val surface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF1C1C1E))
+    val label = ColorProvider(day = Color(0xFF000000), night = Color(0xFFFFFFFF))
+    val secondary = ColorProvider(day = Color(0x993C3C43), night = Color(0x99EBEBF5))
+    val primary = ColorProvider(day = Color(0xFF5856D6), night = Color(0xFF5E5CE6))
+    val box = ColorProvider(day = Color(0x593C3C43), night = Color(0x59EBEBF5))
+    val onPrimary = ColorProvider(day = Color.White, night = Color.White)
+}
+
 @Composable
 private fun TodayWidgetContent(model: WidgetModel) {
     val context = LocalContext.current
@@ -111,9 +121,9 @@ private fun TodayWidgetContent(model: WidgetModel) {
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(GlanceTheme.colors.widgetBackground)
+            .background(WidgetColors.surface)
             .cornerRadius(R.dimen.widget_radius)
-            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -125,14 +135,14 @@ private fun TodayWidgetContent(model: WidgetModel) {
             ) {
                 Text(
                     text = context.getString(R.string.widget_title),
-                    style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 17.sp, color = GlanceTheme.colors.onSurface),
+                    style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp, color = WidgetColors.label),
                     maxLines = 1,
                 )
                 Spacer(GlanceModifier.size(8.dp))
                 if (model.total > 0) {
                     Text(
                         text = context.getString(R.string.widget_count, model.done, model.total),
-                        style = TextStyle(fontSize = 14.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                        style = TextStyle(fontSize = 14.sp, color = WidgetColors.secondary),
                         maxLines = 1,
                     )
                 }
@@ -144,12 +154,17 @@ private fun TodayWidgetContent(model: WidgetModel) {
                     .clickable(actionStartActivity<MainActivity>(actionParametersOf(QuickAddKey to true))),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_plus),
-                    contentDescription = context.getString(R.string.add_task),
-                    colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
-                    modifier = GlanceModifier.size(24.dp),
-                )
+                Box(
+                    modifier = GlanceModifier.size(34.dp).cornerRadius(17.dp).background(WidgetColors.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_plus),
+                        contentDescription = context.getString(R.string.add_task),
+                        colorFilter = ColorFilter.tint(WidgetColors.onPrimary),
+                        modifier = GlanceModifier.size(20.dp),
+                    )
+                }
             }
         }
         Spacer(GlanceModifier.height(4.dp))
@@ -160,7 +175,7 @@ private fun TodayWidgetContent(model: WidgetModel) {
             ) {
                 Text(
                     text = context.getString(if (model.total == 0) R.string.widget_empty else R.string.widget_all_done),
-                    style = TextStyle(fontSize = 15.sp, color = GlanceTheme.colors.onSurfaceVariant),
+                    style = TextStyle(fontSize = 15.sp, color = WidgetColors.secondary),
                     maxLines = 2,
                 )
             }
@@ -178,20 +193,31 @@ private fun TodayWidgetContent(model: WidgetModel) {
     }
 }
 
+/** An open task: the iOS round check and its title. Tapping the row ticks it (ToggleTaskAction). */
 @Composable
 private fun TaskCheck(task: TaskEntity, indent: Boolean) {
-    CheckBox(
-        checked = false,
-        onCheckedChange = actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
-        text = task.title,
-        maxLines = 2,
-        style = TextStyle(fontSize = 15.sp, color = GlanceTheme.colors.onSurface),
-        colors = CheckboxDefaults.colors(
-            checkedColor = GlanceTheme.colors.primary,
-            uncheckedColor = GlanceTheme.colors.outline,
-        ),
-        modifier = GlanceModifier.fillMaxWidth().padding(start = if (indent) 22.dp else 0.dp, top = 2.dp, bottom = 2.dp),
-    )
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .cornerRadius(12.dp)
+            .clickable(actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)))
+            .padding(start = if (indent) 26.dp else 2.dp, top = 7.dp, bottom = 7.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            provider = ImageProvider(R.drawable.ic_widget_circle),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(WidgetColors.box),
+            modifier = GlanceModifier.size(if (indent) 20.dp else 22.dp),
+        )
+        Spacer(GlanceModifier.size(12.dp))
+        Text(
+            text = task.title,
+            style = TextStyle(fontSize = 15.sp, color = WidgetColors.label),
+            maxLines = 2,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+    }
 }
 
 /** A task list's title with its progress; tapping it opens the app. Its open subtasks follow, indented. */
@@ -206,14 +232,14 @@ private fun ListHeader(row: WidgetRow.Header) {
     ) {
         Text(
             text = row.task.title,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = GlanceTheme.colors.onSurface),
+            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = WidgetColors.label),
             maxLines = 2,
             modifier = GlanceModifier.defaultWeight(),
         )
         Spacer(GlanceModifier.size(8.dp))
         Text(
             text = "${row.done}/${row.total}",
-            style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
+            style = TextStyle(fontSize = 13.sp, color = WidgetColors.secondary),
             maxLines = 1,
         )
     }

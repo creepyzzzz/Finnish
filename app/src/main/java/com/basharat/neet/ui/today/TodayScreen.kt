@@ -3,11 +3,8 @@ package com.basharat.neet.ui.today
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,12 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -44,9 +41,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,37 +56,31 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.basharat.neet.data.Subject
 import com.basharat.neet.ui.common.todayViewModel
+import com.basharat.neet.ui.components.Burst
+import com.basharat.neet.ui.components.LocalConfetti
+import com.basharat.neet.ui.components.RoundCheck
+import com.basharat.neet.ui.components.TaskLine
+import com.basharat.neet.ui.components.taskLineDividerInset
+import com.basharat.neet.ui.icons.SFIcon
+import com.basharat.neet.ui.icons.SFIcons
+import com.basharat.neet.ui.theme.LocalAppColors
 import com.basharat.neet.ui.theme.LocalPageVeil
-import com.basharat.neet.ui.theme.subjectColor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiBarIconButton
-import ui.feice.mochi.basic.MochiButton
-import ui.feice.mochi.basic.MochiButtonStyle
-import ui.feice.mochi.basic.MochiCheckbox
-import ui.feice.mochi.basic.MochiCheckboxDefaults
-import ui.feice.mochi.basic.MochiChip
-import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiKeyboardToolbar
-import ui.feice.mochi.basic.MochiProgressBar
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.content.MochiBlurText
-import ui.feice.mochi.effect.content.MochiCounterText
-import ui.feice.mochi.effect.content.MochiDrawIcon
-import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.haptic.MochiFeedbackKind
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.icons.rememberMochiLucideIcon
+import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
-import ui.feice.mochi.list.MochiListLeadingStyle
-import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.MochiSwipeRow
 import ui.feice.mochi.list.mochiListSection
@@ -93,24 +88,30 @@ import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.sound.MochiSoundCue
 import ui.feice.mochi.theme.MochiTheme
-import ui.feice.mochi.theme.emphasized
 
-/** No inline field open. */
+/** No inline subtask field open. Any other value = adding a subtask to that task id. */
 private const val NoTarget = -1L
 
-/** The "New task" row at the end of today's list. Any other value = adding a subtask to that task id. */
-private const val RootTarget = 0L
-
-/** Subtask rows: a 40 dp leading slot puts their checkbox 16 dp to the right of the list's ring. */
+/** Subtask rows: a 40 dp leading slot puts their check 16 dp to the right of the list's ring. */
 private val SubtaskLeading = 40.dp
 private val SubtaskTextInset = MochiListDefaults.RowPadding + SubtaskLeading + MochiListDefaults.LeadingGap
 
+/** Where a row's round check sits, so a tick's confetti starts from it. Plain holder: no recomposition. */
+@Stable
+internal class CheckAnchor {
+    var coords: LayoutCoordinates? = null
+    fun center(): Offset {
+        val c = coords ?: return Offset.Unspecified
+        if (!c.isAttached) return Offset.Unspecified
+        return c.localToRoot(Offset(c.size.width / 2f, c.size.height / 2f))
+    }
+}
+
 /*
- * Today tab.
- * Main job: see and finish today's tasks. Focal point: the task list, under a quiet type-led dashboard
- * (syllabus %, the four subjects, today's count, study streak).
- * Tasks can be plain, or lists with subtasks (Google Tasks style): the list shows a progress ring and n/m,
- * expands and collapses, takes new subtasks inline, and completes itself when its last subtask is ticked.
+ * Today tab. Main job: see and finish today's general tasks. Focal point: the task list, under one quiet card
+ * (today's "3 of 5 done" and the recent-days graph). No syllabus here.
+ * Tasks can be plain, or lists with subtasks: the list shows a ring and n/m, expands and collapses, takes new
+ * subtasks inline, and completes itself when its last subtask is ticked. Ticks throw tiered confetti.
  */
 @Composable
 fun TodayScreen(
@@ -118,67 +119,47 @@ fun TodayScreen(
     quickAddRequest: Int,
     handledRequest: Int,
     onQuickAddHandled: (Int) -> Unit,
-    onOpenSubject: (Subject) -> Unit,
 ) {
     val vm = todayViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    val haptic = MochiTheme.haptic
     val feedback = MochiTheme.feedback
     val focusManager = LocalFocusManager.current
+    val confetti = LocalConfetti.current
+    val sheet = rememberMochiSheetState(listOf(MochiSheetDetent.Medium))
 
     var addTarget by rememberSaveable { mutableLongStateOf(NoTarget) }
     var draft by rememberSaveable { mutableStateOf("") }
-    var draftSubject by rememberSaveable { mutableStateOf<Subject?>(null) }
     val listState = rememberLazyListState()
-    val editingRoot = addTarget == RootTarget
     val editing = addTarget != NoTarget
 
-    // Starting quick add from the bar button or the widget: bring the inline row on screen so it can take focus.
-    // Index = title header (1) + dashboard (1) + "From earlier" rows and its button + today's open rows.
-    LaunchedEffect(editingRoot) {
-        if (!editingRoot) return@LaunchedEffect
-        val s = vm.state.value
-        val index = 2 + (if (s.earlier.isNotEmpty()) s.earlier.size + 1 else 0) + s.open.size
-        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-            listState.animateScrollToItem(index, scrollOffset = -240)
-        }
-    }
-
-    // Widget "+" (or any quick-add intent): open the inline row once per request.
+    // Widget "+" (or any quick-add intent): open the sheet once per request.
     LaunchedEffect(quickAddRequest) {
         if (quickAddRequest > handledRequest) {
-            draft = ""
-            addTarget = RootTarget
+            sheet.show()
             onQuickAddHandled(quickAddRequest)
         }
     }
 
-    // One-shot events from the ViewModel: completion and delete toasts (tap = undo), the all-done moment.
+    // One-shot events from the ViewModel: completion and delete toasts (tap = undo).
     val currentToast by rememberUpdatedState(toast)
     LaunchedEffect(vm) {
         vm.eventFlow.collect { e ->
             when (e) {
-                is TodayEvent.Completed -> if (e.allDone) {
-                    haptic.success()
-                    currentToast.show(
-                        title = "All done for today",
-                        subtitle = "Tap to undo the last one",
-                        icon = { tint -> MochiLucideIcon("circle-check", tint = tint) },
-                        feedback = MochiFeedbackKind.None,
-                        onClick = e.undo,
-                    )
-                } else {
-                    currentToast.show(
-                        title = e.title,
-                        subtitle = if (e.isList) "List done. Tap to undo" else "Done. Tap to undo",
-                        feedback = MochiFeedbackKind.None,
-                        onClick = e.undo,
-                    )
-                }
+                is TodayEvent.Completed -> currentToast.show(
+                    title = if (e.allDone) "All done for today" else e.title,
+                    subtitle = when {
+                        e.allDone -> "Tap to undo the last one"
+                        e.isList -> "List done. Tap to undo"
+                        else -> "Done. Tap to undo"
+                    },
+                    icon = if (e.allDone) ({ tint -> SFIcon(SFIcons.ChecklistFill, tint = tint) }) else null,
+                    feedback = MochiFeedbackKind.None, // the tick already played its haptic
+                    onClick = e.undo,
+                )
                 is TodayEvent.Deleted -> currentToast.show(
                     title = if (e.task.subtasks.isNotEmpty()) "List deleted" else "Task deleted",
                     subtitle = "Tap to undo",
-                    icon = { tint -> MochiLucideIcon("trash-2", tint = tint) },
+                    icon = { tint -> SFIcon(SFIcons.Trash, tint = tint) },
                     feedback = MochiFeedbackKind.None,
                     onClick = { vm.restore(e.task) },
                 )
@@ -186,10 +167,28 @@ fun TodayScreen(
         }
     }
 
+    /** Confetti size for completing top-level task [id]: the last one of the day is the big one. */
+    fun burstFor(id: Long): Burst {
+        val s = vm.state.value
+        val all = s.earlier + s.open + s.done
+        return if (all.isNotEmpty() && all.all { it.id == id || it.done }) Burst.Strong else Burst.Normal
+    }
+
+    fun tickTask(task: TaskUi, at: Offset, linger: Boolean = true) {
+        confetti?.burst(at, burstFor(task.id))
+        vm.setDone(task, true, linger = linger)
+    }
+
+    fun tickSub(task: TaskUi, sub: SubtaskUi, at: Offset) {
+        val completesList = !task.done && task.subtasks.all { it.id == sub.id || it.done }
+        confetti?.burst(at, if (completesList) burstFor(task.id) else Burst.Small)
+        vm.setSubtaskDone(task, sub, true)
+    }
+
     fun save(): Boolean {
         val text = draft.trim()
         if (text.isEmpty()) return false
-        if (addTarget == RootTarget) vm.add(text, draftSubject) else if (addTarget > 0) vm.addSubtask(addTarget, text)
+        if (addTarget > 0) vm.addSubtask(addTarget, text)
         feedback.perform(MochiSoundCue.Settle)
         draft = ""
         return true
@@ -198,27 +197,20 @@ fun TodayScreen(
     fun finishEditing() {
         save()
         addTarget = NoTarget
-        draftSubject = null
         focusManager.clearFocus()
     }
 
     fun startSubtask(task: TaskUi) {
-        if (addTarget == RootTarget && draft.isNotBlank()) save()
         draft = ""
         vm.expand(task.id)
         addTarget = task.id
     }
 
     /** The inline "new subtask" field, handed only to the task being edited so other rows don't recompose. */
-    val subtaskEditor: @Composable (TaskUi) -> Unit = { task ->
+    val subtaskEditor: @Composable (TaskUi) -> Unit = { _ ->
         QuickAddRow(
-            editing = true,
             value = draft,
-            subject = task.subject,
-            placeholder = "New subtask",
-            indent = true,
             onValueChange = { draft = it },
-            onStart = {},
             onReturn = { if (!save()) finishEditing() },
             onFocusLost = { if (draft.isBlank()) addTarget = NoTarget },
         )
@@ -232,17 +224,25 @@ fun TodayScreen(
                 task = task,
                 editor = editor,
                 onToggleExpand = { vm.toggleExpanded(task) },
-                onDoneAll = if (swipeDone && !task.done) ({ vm.setDone(task, true, linger = false) }) else null,
+                onDoneAll = if (swipeDone && !task.done) ({ at -> tickTask(task, at, linger = false) }) else null,
                 onDelete = { vm.delete(task.id) },
                 onStartSubtask = { startSubtask(task) },
-                onToggleSub = { sub, done -> vm.setSubtaskDone(task, sub, done) },
+                onTickSub = { sub, at -> tickSub(task, sub, at) },
+                onUntickSub = { sub ->
+                    feedback.toggle(false)
+                    vm.setSubtaskDone(task, sub, false)
+                },
                 onDeleteSub = { sub -> vm.delete(sub.id) },
             )
         } else {
             TaskRow(
                 task = task,
-                onToggle = { vm.setDone(task, it) },
-                onSwipeDone = if (swipeDone) ({ vm.setDone(task, true, linger = false) }) else null,
+                onTick = { at -> tickTask(task, at) },
+                onUntick = {
+                    feedback.toggle(false)
+                    vm.setDone(task, false)
+                },
+                onSwipeDone = if (swipeDone) ({ at -> tickTask(task, at, linger = false) }) else null,
                 onDelete = { vm.delete(task.id) },
                 onAddSubtask = if (!task.done) ({ startSubtask(task) }) else null,
             )
@@ -258,17 +258,14 @@ fun TodayScreen(
                 background = LocalPageVeil.current,
                 actions = {
                     MochiBarIconButton(
-                        onClick = {
-                            draft = ""
-                            addTarget = RootTarget
-                        },
-                        modifier = Modifier.semantics { contentDescription = "Add task" },
+                        onClick = { sheet.show() },
+                        modifier = Modifier.semantics { contentDescription = "New task" },
                         navId = "today.primary",
                         contentKey = "plus",
-                    ) { MochiLucideIcon("plus") }
+                    ) { SFIcon(SFIcons.Plus) }
                 },
             ) {
-                item(key = "stage", contentType = "stage") { Dashboard(state, onOpenSubject) }
+                item(key = "progress", contentType = "progress") { ProgressCard(state) }
 
                 if (state.earlier.isNotEmpty()) {
                     mochiListSection("earlier", header = "From earlier") {
@@ -281,56 +278,11 @@ fun TodayScreen(
                     }
                 }
 
-                if (state.loaded && state.open.isEmpty() && state.earlier.isEmpty() && state.done.isEmpty() && !editingRoot) {
-                    item(key = "empty", contentType = "empty") {
-                        MochiEmptyState(
-                            title = "Nothing planned for today",
-                            message = "Add what you want to study. Swipe a task left to give it subtasks.",
-                            icon = { MochiLucideIcon("list-todo", size = 48.dp) },
-                            action = {
-                                MochiButton(
-                                    onClick = {
-                                        draft = ""
-                                        addTarget = RootTarget
-                                    },
-                                    style = MochiButtonStyle.Tonal,
-                                ) { Text("Add task") }
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-                        )
+                mochiListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
+                    rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
+                        Item(task, swipeDone = true)
                     }
-                } else {
-                    mochiListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
-                        rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
-                            Item(task, swipeDone = true)
-                        }
-                        row(key = "add", contentType = "add") {
-                            QuickAddRow(
-                                editing = editingRoot,
-                                value = if (editingRoot) draft else "",
-                                subject = draftSubject,
-                                placeholder = "New task",
-                                indent = false,
-                                onValueChange = { draft = it },
-                                onStart = {
-                                    if (addTarget > 0 && draft.isNotBlank()) save()
-                                    draft = ""
-                                    addTarget = RootTarget
-                                },
-                                onReturn = {
-                                    // Return saves and keeps the row focused for the next task.
-                                    // Return on an empty row closes quick add.
-                                    if (!save()) finishEditing()
-                                },
-                                onFocusLost = {
-                                    if (draft.isBlank() && addTarget == RootTarget) {
-                                        addTarget = NoTarget
-                                        draftSubject = null
-                                    }
-                                },
-                            )
-                        }
-                    }
+                    row(key = "add", contentType = "add") { NewTaskRow(onClick = { sheet.show() }) }
                 }
 
                 if (state.done.isNotEmpty()) {
@@ -341,7 +293,7 @@ fun TodayScreen(
                     }
                 }
 
-                // Room for the keyboard toolbar while typing.
+                // Room for the keyboard toolbar while typing a subtask.
                 if (editing) item(key = "kb-space", contentType = "space") { Spacer(Modifier.height(64.dp)) }
             }
         }
@@ -351,219 +303,101 @@ fun TodayScreen(
                 onDone = { finishEditing() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                if (editingRoot) {
-                    SubjectChips(
-                        selected = draftSubject,
-                        onSelect = { draftSubject = if (draftSubject == it) null else it },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    val parent = (state.earlier + state.open + state.done).firstOrNull { it.id == addTarget }
-                    Text(
-                        text = parent?.let { "Subtask of “${it.title}”" } ?: "Subtask",
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 8.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/*
- * The dashboard: unboxed and type-led. One big number (the whole syllabus), four compact subject readouts in
- * their colours (tap one to open it in Syllabus), today's count, and the study streak. Values roll; nothing
- * animates in from zero.
- */
-@Composable
-private fun Dashboard(state: TodayUiState, onOpenSubject: (Subject) -> Unit) {
-    val cs = MochiTheme.colorScheme
-    val styles = MochiTheme.textStyles
-    val pct = (state.syllabusProgress * 100).roundToInt()
-    val check = rememberMochiLucideIcon("circle-check")
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            MochiCounterText(
-                value = pct.toLong(),
-                style = styles.displaySmall.emphasized(),
-                color = cs.onSurface,
-                format = { "$it%" },
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "of the syllabus",
-                style = styles.body,
-                color = cs.onSurfaceVariant,
-                maxLines = 2,
-                modifier = Modifier.weight(1f).padding(bottom = 6.dp),
-            )
-            Streak(state.streak, Modifier.padding(bottom = 6.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            state.subjects.forEach { s ->
-                SubjectReadout(s, onClick = { onOpenSubject(s.subject) }, modifier = Modifier.weight(1f))
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MochiBlurText(
-                text = when {
-                    !state.loaded -> " "
-                    state.isEmpty -> "No tasks yet today"
-                    state.allDone -> "All ${state.total} done today"
-                    else -> "${state.doneCount} of ${state.total} done today"
-                },
-                style = styles.body.emphasized(),
-                maxLines = 2,
-                modifier = Modifier.weight(1f),
-            )
-            if (check != null) {
-                MochiDrawIcon(icon = check, drawn = state.allDone, tint = cs.primary, size = 28.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Streak(days: Int, modifier: Modifier = Modifier) {
-    val cs = MochiTheme.colorScheme
-    val orange = subjectColor(Subject.CHEMISTRY) // iOS orange
-    Row(
-        modifier.semantics(mergeDescendants = true) { contentDescription = "Study streak $days days" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MochiLucideIcon("flame", tint = if (days > 0) orange else cs.onSurfaceVariant.copy(alpha = 0.6f), size = 18.dp)
-        Spacer(Modifier.width(4.dp))
-        MochiCounterText(
-            value = days.toLong(),
-            style = MochiTheme.textStyles.subhead.emphasized(),
-            color = if (days > 0) cs.onSurface else cs.onSurfaceVariant,
-            format = { if (it == 1L) "1 day" else "$it days" },
-        )
-    }
-}
-
-@Composable
-private fun SubjectReadout(s: SubjectProgressUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val cs = MochiTheme.colorScheme
-    val color = subjectColor(s.subject)
-    Column(
-        modifier
-            .mochiPressDeform()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = "Open ${s.subject.title}",
-                onClick = onClick,
-            )
-            .heightIn(min = 44.dp),
-    ) {
-        Text(
-            text = s.subject.short,
-            style = MochiTheme.textStyles.footnote,
-            color = cs.onSurfaceVariant,
-            maxLines = 1,
-            minFontScale = 0.7f,
-        )
-        MochiCounterText(
-            value = (s.progress * 100).roundToInt().toLong(),
-            style = MochiTheme.textStyles.subhead.emphasized(),
-            color = cs.onSurface,
-            format = { "$it%" },
-        )
-        Spacer(Modifier.height(6.dp))
-        MochiProgressBar(progress = s.progress, color = color, height = 4.dp, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
-private fun TaskRow(
-    task: TaskUi,
-    onToggle: (Boolean) -> Unit,
-    onSwipeDone: (() -> Unit)?,
-    onDelete: () -> Unit,
-    onAddSubtask: (() -> Unit)?,
-) {
-    val cs = MochiTheme.colorScheme
-    val feedback = MochiTheme.feedback
-    val tint = task.subject?.let { subjectColor(it) } ?: cs.primary
-    MochiSwipeRow(
-        actions = trailingActions(onDelete, removes = true, onAddSubtask = onAddSubtask),
-        leadingActions = if (onSwipeDone != null && !task.done) doneAction(tint, onSwipeDone, "Done") else emptyList(),
-    ) {
-        MochiListRow(
-            title = task.title,
-            onClick = {
-                val next = !task.done
-                feedback.toggle(next)
-                onToggle(next)
-            },
-            value = task.subject?.short,
-            leading = {
-                MochiCheckbox(
-                    checked = task.done,
-                    onCheckedChange = null, // the whole row owns the tap
-                    colors = MochiCheckboxDefaults.colors(checked = tint),
+                val parent = (state.earlier + state.open + state.done).firstOrNull { it.id == addTarget }
+                Text(
+                    text = parent?.let { "Subtask of “${it.title}”" } ?: "Subtask",
+                    style = MochiTheme.textStyles.footnote,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
-            },
-            colors = if (task.done) MochiListDefaults.colors(content = cs.onSurfaceVariant) else MochiListDefaults.colors(),
-        )
+            }
+        }
     }
+
+    AddTaskSheet(state = sheet, onAdd = { title, subs -> vm.add(title, subs) })
 }
 
+/** Quiet swipe actions: grey capsules with a coloured glyph, so Delete never shouts from every row. */
 @Composable
 private fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask: (() -> Unit)?): List<MochiSwipeAction> {
-    val cs = MochiTheme.colorScheme
+    val app = LocalAppColors.current
+    val red = LocalIosPalette.current.red
     val delete = MochiSwipeAction(
         label = "Delete",
-        color = cs.error,
+        color = app.quietAction,
+        contentColor = red,
         onClick = onDelete,
         removesRow = removes,
-        icon = { t -> MochiLucideIcon("trash-2", tint = t) },
+        icon = { t -> SFIcon(SFIcons.TrashFill, tint = t, size = 20.dp) },
     )
     if (onAddSubtask == null) return listOf(delete)
     val sub = MochiSwipeAction(
         label = "Subtask",
-        color = cs.primary,
+        color = app.quietAction,
+        contentColor = MochiTheme.colorScheme.primary,
         onClick = onAddSubtask,
-        icon = { t -> MochiLucideIcon("list-plus", tint = t) },
+        icon = { t -> SFIcon(SFIcons.ListIndent, tint = t, size = 20.dp) },
     )
     return listOf(delete, sub)
 }
 
-private fun doneAction(tint: androidx.compose.ui.graphics.Color, onDone: () -> Unit, label: String) = listOf(
+@Composable
+private fun doneAction(onDone: () -> Unit, label: String) = listOf(
     MochiSwipeAction(
         label = label,
-        color = tint,
+        color = MochiTheme.colorScheme.primary,
         onClick = onDone,
         removesRow = true,
-        icon = { t -> MochiLucideIcon("check", tint = t) },
+        icon = { t -> SFIcon(SFIcons.Checkmark, tint = t, size = 20.dp) },
     ),
 )
 
+@Composable
+private fun TaskRow(
+    task: TaskUi,
+    onTick: (Offset) -> Unit,
+    onUntick: () -> Unit,
+    onSwipeDone: ((Offset) -> Unit)?,
+    onDelete: () -> Unit,
+    onAddSubtask: (() -> Unit)?,
+) {
+    val cs = MochiTheme.colorScheme
+    val anchor = remember { CheckAnchor() }
+    MochiSwipeRow(
+        actions = trailingActions(onDelete, removes = true, onAddSubtask = onAddSubtask),
+        leadingActions = if (onSwipeDone != null && !task.done) doneAction({ onSwipeDone(anchor.center()) }, "Done") else emptyList(),
+        dividerInset = taskLineDividerInset(),
+    ) {
+        TaskLine(
+            title = task.title,
+            done = task.done,
+            onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
+            leading = { RoundCheck(checked = task.done, modifier = Modifier.onPlaced { anchor.coords = it }) },
+        )
+    }
+}
+
 /**
- * A task list inside one card segment: the header row (progress ring, title, n/m, chevron), then its subtasks
- * and an "Add subtask" row as sibling rows with normal dividers. Expanding and collapsing animates their height
- * and fade together, so the card grows and shrinks smoothly.
+ * A task list inside one card segment: the header row (ring, title, n/m, chevron), then its subtasks and an
+ * "Add subtask" row as sibling rows. Expanding and collapsing animates their height and fade together.
  */
 @Composable
 private fun TaskGroup(
     task: TaskUi,
     editor: (@Composable () -> Unit)?,
     onToggleExpand: () -> Unit,
-    onDoneAll: (() -> Unit)?,
+    onDoneAll: ((Offset) -> Unit)?,
     onDelete: () -> Unit,
     onStartSubtask: () -> Unit,
-    onToggleSub: (SubtaskUi, Boolean) -> Unit,
+    onTickSub: (SubtaskUi, Offset) -> Unit,
+    onUntickSub: (SubtaskUi) -> Unit,
     onDeleteSub: (SubtaskUi) -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
     val feedback = MochiTheme.feedback
-    val tint = task.subject?.let { subjectColor(it) } ?: cs.primary
+    val tint = cs.primary
     val show = task.expanded || editor != null
     val reduce = mochiReduceMotion()
     val reveal = remember(task.id) { Animatable(if (show) 1f else 0f) }
@@ -574,35 +408,43 @@ private fun TaskGroup(
     val mounted by remember(reveal) { derivedStateOf { reveal.value > 0.001f } }
     val total = task.subtasks.size
     val doneSubs = task.subtasksDone
+    val anchor = remember { CheckAnchor() }
 
     MochiSwipeRow(
         actions = trailingActions(onDelete, removes = !task.isList, onAddSubtask = if (!task.done) onStartSubtask else null),
-        leadingActions = if (onDoneAll != null) doneAction(tint, onDoneAll, "Done all") else emptyList(),
+        leadingActions = if (onDoneAll != null) doneAction({ onDoneAll(anchor.center()) }, "Done all") else emptyList(),
+        dividerInset = taskLineDividerInset(),
     ) {
-        MochiListRow(
+        TaskLine(
             title = task.title,
+            done = task.done,
             onClick = {
                 feedback.perform(MochiSoundCue.Selection)
                 onToggleExpand()
             },
             value = if (total > 0) "$doneSubs/$total" else null,
             leading = {
-                MochiProgressRing(
-                    progress = if (total == 0) 0f else doneSubs / total.toFloat(),
-                    size = 22.dp,
-                    strokeWidth = 2.5.dp,
-                    color = tint,
-                )
+                Box(Modifier.onPlaced { anchor.coords = it }) {
+                    if (task.done) {
+                        RoundCheck(checked = true, color = tint)
+                    } else {
+                        MochiProgressRing(
+                            progress = if (total == 0) 0f else doneSubs / total.toFloat(),
+                            size = 22.dp,
+                            strokeWidth = 2.5.dp,
+                            color = tint,
+                        )
+                    }
+                }
             },
             trailing = {
-                MochiLucideIcon(
-                    "chevron-right",
+                SFIcon(
+                    SFIcons.ChevronRight,
                     tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
-                    size = 18.dp,
+                    size = 16.dp,
                     modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
                 )
             },
-            colors = if (task.done) MochiListDefaults.colors(content = cs.onSurfaceVariant) else MochiListDefaults.colors(),
         )
     }
     if (mounted || show) {
@@ -613,26 +455,15 @@ private fun TaskGroup(
                     sub = sub,
                     tint = tint,
                     modifier = revealModifier,
-                    onToggle = { onToggleSub(sub, it) },
+                    onTick = { at -> onTickSub(sub, at) },
+                    onUntick = { onUntickSub(sub) },
                     onDelete = { onDeleteSub(sub) },
                 )
             }
         }
         when {
             editor != null -> Box(revealModifier) { editor() }
-            !task.done -> Box(revealModifier) {
-                QuickAddRow(
-                    editing = false,
-                    value = "",
-                    subject = task.subject,
-                    placeholder = "Add subtask",
-                    indent = true,
-                    onValueChange = {},
-                    onStart = onStartSubtask,
-                    onReturn = {},
-                    onFocusLost = {},
-                )
-            }
+            !task.done -> Box(revealModifier) { AddSubtaskRow(onClick = onStartSubtask) }
         }
     }
 }
@@ -649,60 +480,100 @@ private fun Modifier.reveal(fraction: () -> Float): Modifier = this
 @Composable
 private fun SubtaskRow(
     sub: SubtaskUi,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
     modifier: Modifier,
-    onToggle: (Boolean) -> Unit,
+    onTick: (Offset) -> Unit,
+    onUntick: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
-    val feedback = MochiTheme.feedback
+    val app = LocalAppColors.current
+    val red = LocalIosPalette.current.red
+    val anchor = remember { CheckAnchor() }
     MochiSwipeRow(
         actions = listOf(
             MochiSwipeAction(
                 label = "Delete",
-                color = cs.error,
+                color = app.quietAction,
+                contentColor = red,
                 onClick = onDelete,
                 removesRow = true,
-                icon = { t -> MochiLucideIcon("trash-2", tint = t) },
+                icon = { t -> SFIcon(SFIcons.TrashFill, tint = t, size = 20.dp) },
             ),
         ),
         modifier = modifier,
         dividerInset = SubtaskTextInset,
     ) {
-        MochiListRow(
+        TaskLine(
             title = sub.title,
-            onClick = {
-                val next = !sub.done
-                feedback.toggle(next)
-                onToggle(next)
-            },
-            leadingStyle = MochiListLeadingStyle.Tile,
+            done = sub.done,
+            onClick = { if (sub.done) onUntick() else onTick(anchor.center()) },
             leadingSize = SubtaskLeading,
             leading = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                    MochiCheckbox(
+                    RoundCheck(
                         checked = sub.done,
-                        onCheckedChange = null,
-                        colors = MochiCheckboxDefaults.colors(checked = tint),
+                        color = tint,
+                        size = 20.dp,
+                        modifier = Modifier.onPlaced { anchor.coords = it },
                     )
                 }
             },
-            colors = if (sub.done) MochiListDefaults.colors(content = cs.onSurfaceVariant) else MochiListDefaults.colors(),
         )
     }
 }
 
-/** An inline add row like Reminders: a "+" label until tapped, then a text field. Used for tasks and subtasks. */
+/** "New task" at the end of today's list (Reminders style). Opens the sheet. */
+@Composable
+private fun NewTaskRow(onClick: () -> Unit) {
+    val cs = MochiTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MochiListDefaults.RowMinHeight)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "New task",
+                onClick = onClick,
+            )
+            .padding(horizontal = MochiListDefaults.RowPadding, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SFIcon(SFIcons.PlusCircleFill, tint = cs.primary, size = 24.dp)
+        Spacer(Modifier.width(16.dp))
+        Text("New task", style = MochiTheme.textStyles.body, color = cs.primary, maxLines = 1)
+    }
+}
+
+/** "Add subtask" under an open list; starts the inline subtask field. */
+@Composable
+private fun AddSubtaskRow(onClick: () -> Unit) {
+    val cs = MochiTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(start = MochiListDefaults.RowPadding + 16.dp, end = MochiListDefaults.RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { SFIcon(SFIcons.Plus, tint = cs.primary, size = 20.dp) }
+        Spacer(Modifier.width(MochiListDefaults.LeadingGap))
+        Text("Add subtask", style = MochiTheme.textStyles.body, color = cs.primary, maxLines = 1)
+    }
+}
+
+/** The inline subtask field. Return saves and keeps the field focused for the next one; Return on empty closes it. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun QuickAddRow(
-    editing: Boolean,
     value: String,
-    subject: Subject?,
-    placeholder: String,
-    indent: Boolean,
     onValueChange: (String) -> Unit,
-    onStart: () -> Unit,
     onReturn: () -> Unit,
     onFocusLost: () -> Unit,
 ) {
@@ -713,87 +584,51 @@ private fun QuickAddRow(
     var focused by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
 
-    LaunchedEffect(editing) { if (editing) focus.requestFocus() }
-    // Keep the row above the keyboard as it slides up.
-    LaunchedEffect(editing, imeVisible) {
-        if (editing) {
-            delay(60)
-            bring.bringIntoView()
-        }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(imeVisible) {
+        delay(60)
+        bring.bringIntoView()
     }
 
-    val tint = subject?.let { subjectColor(it) } ?: cs.primary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = MochiListDefaults.RowMinHeight)
             .bringIntoViewRequester(bring)
-            .then(
-                if (editing) {
-                    Modifier
-                } else {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onStart,
-                    )
-                },
-            )
-            .padding(start = MochiListDefaults.RowPadding + if (indent) 16.dp else 0.dp, end = MochiListDefaults.RowPadding)
+            .padding(start = MochiListDefaults.RowPadding + 16.dp, end = MochiListDefaults.RowPadding)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-            if (editing) {
-                MochiCheckbox(checked = false, onCheckedChange = null, colors = MochiCheckboxDefaults.colors(checked = tint))
-            } else {
-                MochiLucideIcon("plus", tint = cs.primary)
-            }
-        }
-        Spacer(Modifier.width(if (indent) MochiListDefaults.LeadingGap else 16.dp))
-        if (editing) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focus)
-                    .onFocusChanged {
-                        if (focused && !it.isFocused) onFocusLost()
-                        focused = it.isFocused
-                    },
-                textStyle = styles.body.copy(color = cs.onSurface),
-                cursorBrush = SolidColor(cs.primary),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Next,
-                ),
-                keyboardActions = KeyboardActions(onNext = { onReturn() }, onDone = { onReturn() }),
-                decorationBox = { inner ->
-                    Box {
-                        if (value.isEmpty()) {
-                            Text(placeholder, style = styles.body, color = cs.onSurfaceVariant, maxLines = 1)
-                        }
-                        inner()
-                    }
+        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { RoundCheck(checked = false, size = 20.dp) }
+        Spacer(Modifier.width(MochiListDefaults.LeadingGap))
+        BasicTextField(
+            value = value,
+            onValueChange = { v ->
+                if (v.contains('\n')) {
+                    onValueChange(v.replace("\n", ""))
+                    onReturn()
+                } else {
+                    onValueChange(v)
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focus)
+                .onFocusChanged {
+                    if (focused && !it.isFocused) onFocusLost()
+                    focused = it.isFocused
                 },
-            )
-        } else {
-            Text(placeholder, style = styles.body, color = cs.primary, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun SubjectChips(selected: Subject?, onSelect: (Subject) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Subject.entries.forEach { s ->
-            MochiChip(label = s.short, selected = selected == s, onClick = { onSelect(s) })
-        }
+            textStyle = styles.body.copy(color = cs.onSurface),
+            cursorBrush = SolidColor(cs.primary),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { onReturn() }, onDone = { onReturn() }),
+            decorationBox = { inner ->
+                Box {
+                    if (value.isEmpty()) Text("New subtask", style = styles.body, color = cs.onSurfaceVariant, maxLines = 1)
+                    inner()
+                }
+            },
+        )
     }
 }
