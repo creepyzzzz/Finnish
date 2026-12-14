@@ -109,6 +109,8 @@ fun NeetTabScaffold(
             scrollBehavior.expand()
         }
     }
+    // Turning the setting off while shrunk: open the bar again.
+    androidx.compose.runtime.LaunchedEffect(collapseOnScroll) { if (!collapseOnScroll) scrollBehavior.expand() }
     val pages = remember(items.size) { List(items.size) { it } }
     val link = remember(state) { TabBarLink(state.selectedIndex) }
     val currentOnAdd by rememberUpdatedState(onAdd)
@@ -158,7 +160,11 @@ fun NeetTabScaffold(
                     .onSizeChanged { barPx = it.height }
                     .mochiHideWhenCovered()
                     .padding(horizontal = 20.dp, vertical = BarVerticalPadding),
-                scrollBehavior = if (collapseOnScroll) scrollBehavior else null,
+                // Always the same instance, even with the setting off: MochiTabBar captures it once in a
+                // remember { derivedStateOf } (showCollapsed). Passing null first and the behaviour later left that
+                // check stuck at "expanded", so the pill shrank while its tab labels stayed drawn at full width and the
+                // + slid over them (v0.4.0 bug). With the setting off the list simply never feeds it scroll.
+                scrollBehavior = scrollBehavior,
                 onReselect = { index ->
                     scrollBehavior.expand()
                     scope.launch { registry.actions[index]?.invoke() }

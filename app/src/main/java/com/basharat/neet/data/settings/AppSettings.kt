@@ -38,7 +38,8 @@ enum class TabLabels(val label: String) { All("Icons and labels"), Selected("Sel
 
 enum class Speed(val label: String, val factor: Float) { Relaxed("Relaxed", 0.8f), Normal("Normal", 1f), Brisk("Brisk", 1.3f) }
 
-enum class GridCell(val label: String, val width: Int) { Narrow("Narrow", 44), Regular("Regular", 50), Wide("Wide", 58) }
+/** Since v0.5.0 the syllabus tick size (circle dp); constant names kept for storage. `width` is unused legacy. */
+enum class GridCell(val label: String, val width: Int, val tick: Int) { Narrow("Small", 44, 24), Regular("Regular", 50, 26), Wide("Large", 58, 28) }
 
 enum class NameColumn(val label: String, val fraction: Float) { Narrow("Narrow", 0.36f), Regular("Regular", 0.42f), Wide("Wide", 0.5f) }
 
@@ -83,6 +84,7 @@ data class AppSettings(
     val reduceMotion: Boolean = false,
     val confetti: Boolean = true,
     val confettiAmount: Int = 100,
+    val progressFish: Boolean = true,
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
     val tabLabels: TabLabels = TabLabels.All,
@@ -153,6 +155,7 @@ private fun Preferences.toSettings(): AppSettings {
         reduceMotion = bool("reduceMotion", d.reduceMotion),
         confetti = bool("confetti", d.confetti),
         confettiAmount = int("confettiAmount", d.confettiAmount).coerceIn(25, 200),
+        progressFish = bool("progressFish", d.progressFish),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
         tabLabels = enum("tabLabels", d.tabLabels),
@@ -190,6 +193,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[booleanPreferencesKey("reduceMotion")] = reduceMotion
     p[booleanPreferencesKey("confetti")] = confetti
     p[intPreferencesKey("confettiAmount")] = confettiAmount
+    p[booleanPreferencesKey("progressFish")] = progressFish
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
     p[stringPreferencesKey("tabLabels")] = tabLabels.name

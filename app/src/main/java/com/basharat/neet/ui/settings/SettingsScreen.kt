@@ -50,7 +50,6 @@ import com.basharat.neet.data.settings.GridCell
 import com.basharat.neet.data.settings.IconStyle
 import com.basharat.neet.data.settings.MenuStyle
 import com.basharat.neet.data.settings.MenuTrigger
-import com.basharat.neet.data.settings.NameColumn
 import com.basharat.neet.data.settings.RowDensity
 import com.basharat.neet.data.settings.SettingsController
 import com.basharat.neet.data.settings.Speed
@@ -266,6 +265,9 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
+                        mochiListSection("fish", header = "Syllabus progress", footer = "Little fish swim in the liquid progress bar on Syllabus. With Reduce motion on the liquid stays still and the fish hide.") {
+                            row(key = "fish") { SwitchRow("Fish in progress bar", SFIcons.DropFill, ios.cyan, s.progressFish) { v -> c.set { it.copy(progressFish = v) } } }
+                        }
                         mochiListSection("confetti", header = "Confetti") {
                             row(key = "on") { SwitchRow("Confetti on ticks", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
                             row(key = "amount") {
@@ -318,13 +320,8 @@ fun SettingsSubPage(page: SettingsPage) {
                     SettingsPage.Syllabus -> {
                         mochiListSection("grid", header = "Grid") {
                             row(key = "cell") {
-                                SegmentRow("Column width", SFIcons.Columns, ios.green, GridCell.entries.map { it.label }, s.gridCell.ordinal) { i ->
+                                SegmentRow("Tick size", SFIcons.Circle, ios.green, GridCell.entries.map { it.label }, s.gridCell.ordinal) { i ->
                                     c.set { it.copy(gridCell = GridCell.entries[i]) }
-                                }
-                            }
-                            row(key = "names") {
-                                SegmentRow("Chapter names", SFIcons.ListBullet, ios.teal, NameColumn.entries.map { it.label }, s.nameColumn.ordinal) { i ->
-                                    c.set { it.copy(nameColumn = NameColumn.entries[i]) }
                                 }
                             }
                             row(key = "headers") { SwitchRow("Class 11 and 12 headers", SFIcons.Book, ios.orange, s.classHeaders) { v -> c.set { it.copy(classHeaders = v) } } }

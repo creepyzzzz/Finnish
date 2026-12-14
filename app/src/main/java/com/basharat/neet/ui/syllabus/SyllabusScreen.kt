@@ -28,6 +28,16 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import ui.feice.mochi.shape.MochiCapsule
+import com.basharat.neet.ui.components.LiquidProgressBar
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -104,17 +114,6 @@ import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
-/** Share of the row width the pinned chapter-name column takes (more at large font, where names hyphenate). */
-internal const val NameColumnFraction = 0.42f
-internal const val NameColumnFractionLarge = 0.5f
-
-/** Width of one tick column. Keeps a 44 dp touch target with breathing room at large display size. */
-internal val CellWidth: Dp
-    @Composable @ReadOnlyComposable get() = LocalSettings.current.gridCell.width.dp
-
-/** End padding inside the scrolling cell strip, so the last column isn't flush with the card edge. */
-private val StripEndPadding = 6.dp
-
 private val SubjectNames = Subject.entries.map { it.title }.toImmutableList()
 
 private const val GridHeaderKey = "grid-header"
@@ -148,7 +147,14 @@ fun SyllabusScreen(
         )
     }
     val settings = LocalSettings.current
-    val nameFraction = settings.nameColumn.fraction.let { if (LocalDensity.current.fontScale > 1.15f) maxOf(it, NameColumnFractionLarge - 0.04f) else it }
+    // Width of the tick strip, measured once on the in-list header (changes only with the screen width / font).
+    var stripPx by remember { mutableIntStateOf(0) }
+    val minCellPx = with(LocalDensity.current) { MinCell.toPx() }
+    val strip = remember(hScroll, columns.size, stripPx, minCellPx) {
+        Strip(hScroll, scrolls = stripPx > 0 && columns.size * minCellPx > stripPx)
+    }
+    val tick = settings.gridCell.tick.dp
+    val explain: (String) -> Unit = remember(toast) { { name -> toast.show(title = name, feedback = MochiFeedbackKind.None) } }
 
     SyllabusCelebrations(vm, toast)
 
@@ -206,13 +212,13 @@ fun SyllabusScreen(
                     modifier = Modifier.fillMaxWidth().barBlur(),
                 )
             }
-            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, percent = settings.syllabusPercent) } }
+            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, percent = settings.syllabusPercent, fish = settings.progressFish) } }
             if (ui != null && columns.isNotEmpty()) {
                 item(key = GridHeaderKey, contentType = "grid-header") {
-                    Box(Modifier.barBlur()) { GridHeader(columns = columns, scroll = hScroll, nameFraction = nameFraction) }
+                    Box(Modifier.barBlur()) { GridHeader(columns = columns, strip = strip, onStripWidth = { if (it != stripPx) stripPx = it }, onExplain = explain) }
                 }
                 ui.groups.forEach { group ->
-                    chapterSection(group = group, columns = columns, scroll = hScroll, nameFraction = nameFraction, nav = nav, vm = vm, headers = settings.classHeaders)
+                    chapterSection(group = group, columns = columns, strip = strip, tick = tick, nav = nav, vm = vm, headers = settings.classHeaders)
                 }
                 item(key = "grid-footer", contentType = "footer") {
                     Text(
@@ -231,11 +237,9 @@ fun SyllabusScreen(
             PinnedHeader(
                 visible = pinned,
                 subject = subject,
-                steps = ui.steps,
-                total = ui.totalSteps,
                 columns = columns,
-                scroll = hScroll,
-                nameFraction = nameFraction,
+                strip = strip,
+                onExplain = explain,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(top = pinTop + 2.dp, start = 16.dp, end = 16.dp),
@@ -249,8 +253,8 @@ fun SyllabusScreen(
 private fun LazyListScope.chapterSection(
     group: ChapterGroupUi,
     columns: ImmutableList<ColumnUi>,
-    scroll: ScrollState,
-    nameFraction: Float,
+    strip: Strip,
+    tick: Dp,
     nav: MochiNavigator,
     vm: SyllabusViewModel,
     headers: Boolean,
@@ -261,8 +265,8 @@ private fun LazyListScope.chapterSection(
             Box(Modifier.barBlur()) { GridRow(
                 row = row,
                 columns = columns,
-                scroll = scroll,
-                nameFraction = nameFraction,
+                strip = strip,
+                tick = tick,
                 first = index == 0,
                 last = index == last,
                 onOpen = { nav.push(Routes.chapter(row.id), from = Routes.chapterSource(row.id)) },
@@ -296,20 +300,14 @@ internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState)
 }
 
 /**
- * Minimal readout for the selected subject: "12 / 168" in light Display figures, "4 of 28 chapters", and a
- * 2 dp line in the subject colour that grows on a spring. No card, no ring.
+ * Readout for the selected subject: "12 / 168" in light Display figures, "4 of 28 chapters", and the liquid
+ * progress bar (subject colour, fish) underneath. No card, no ring.
  */
 @Composable
-private fun SubjectSummary(subject: Subject, ui: SubjectUi?, percent: Boolean) {
+private fun SubjectSummary(subject: Subject, ui: SubjectUi?, percent: Boolean, fish: Boolean) {
     val color = subjectColor(subject)
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
-    val reduce = mochiReduceMotion()
-    val progress by animateFloatAsState(
-        ui?.progress ?: 0f,
-        if (reduce) snap() else spring(dampingRatio = 0.9f, stiffness = 220f),
-        label = "subjectLine",
-    )
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, start = 4.dp, end = 4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             MochiCounterText(
@@ -324,78 +322,127 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?, percent: Boolean) {
                 maxLines = 1,
                 modifier = Modifier.padding(bottom = 3.dp),
             )
+            Spacer(Modifier.width(12.dp))
             Spacer(Modifier.weight(1f))
             MochiBlurText(
                 text = if (ui == null) " " else "${ui.chaptersDone} of ${ui.chapters.size} chapters" + if (percent) " · ${(ui.progress * 100).toInt()}%" else "",
                 style = styles.subhead,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
+                minFontScale = 0.8f,
                 modifier = Modifier.padding(bottom = 5.dp),
             )
         }
         Spacer(Modifier.height(10.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .drawWithContent {
-                    drawRect(color.copy(alpha = 0.16f))
-                    drawRect(color, size = Size(size.width * progress.coerceIn(0f, 1f), size.height))
-                },
+        LiquidProgressBar(
+            progress = ui?.progress,
+            color = color,
+            key = subject,
+            label = "${subject.title} progress",
+            fish = fish,
         )
-    }
-}
-
-/** Column names above the grid (unboxed). Same geometry as a row: name column, then the shared scroll strip. */
-@Composable
-private fun GridHeader(columns: ImmutableList<ColumnUi>, scroll: ScrollState, nameFraction: Float) {
-    val cs = MochiTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
-        Text(
-            text = "Chapter",
-            style = MochiTheme.textStyles.footnote,
-            color = cs.onSurfaceVariant,
-            maxLines = 1,
-            minFontScale = 0.7f,
-            modifier = Modifier.fillMaxWidth(nameFraction).padding(start = MochiListDefaults.RowPadding, bottom = 2.dp),
-        )
-        ColumnLabels(columns, scroll, Modifier.weight(1f))
-    }
-}
-
-/** The column names in the shared horizontal scroll strip. Two lines, shrinking a little before they would clip. */
-@Composable
-private fun ColumnLabels(columns: ImmutableList<ColumnUi>, scroll: ScrollState, modifier: Modifier = Modifier) {
-    val cs = MochiTheme.colorScheme
-    Row(modifier.horizontalScroll(scroll).padding(end = StripEndPadding), verticalAlignment = Alignment.Bottom) {
-        columns.forEach { c ->
-            Text(
-                text = c.name,
-                style = MochiTheme.textStyles.labelSmall.copy(textAlign = TextAlign.Center),
-                color = cs.onSurfaceVariant,
-                maxLines = 2,
-                minFontScale = 0.7f,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(CellWidth).padding(horizontal = 2.dp, vertical = 2.dp),
-            )
-        }
     }
 }
 
 /**
- * The header pinned under the top bar while the grid scrolls: a slim card with the subject and its count on
- * the left (over the chapter names) and the column names on the right, scrolling with the grid. It fades and
- * drops in on a spring instead of popping, and stays out of composition while hidden.
+ * The syllabus row layout (v0.5.0): the chapter name runs the full card width on top (number, name up to two
+ * balanced lines, never hyphenated, "3/6" on the right) and the subject's ticks sit in one row underneath, under
+ * the name. At the owner's large display size a phone is ~350 dp wide, so a name column plus six 44 dp cells side by
+ * side cannot fit (v0.4.0 squeezed names into 3 hyphenated lines and cut the 4th circle). Stacked, all six ticks
+ * fit with no sideways scrolling; only a subject with many custom columns (cells would get under [MinCell]) falls
+ * back to one shared horizontal scroll with edge fades and whole cells.
+ */
+private val MinCell = 40.dp
+private val ScrollCell = 44.dp
+private val StripEnd = 8.dp
+
+/** Space before the ticks = the row's start padding + the chapter number, so ticks line up under the name. */
+@Composable
+@ReadOnlyComposable
+private fun tickInset(): Dp = MochiListDefaults.RowPadding + numberWidth()
+
+@Composable
+@ReadOnlyComposable
+private fun numberWidth(): Dp = with(LocalDensity.current) { (13.sp * 2.2f).toDp() }
+
+private val Tabular = "tnum"
+
+/** Short single-line column label ("NCERT read" -> "NCERT", "Revision 1" -> "Rev 1"); the full name is a long-press away. */
+internal fun shortColumnLabel(name: String): String {
+    val n = name.trim()
+    val lower = n.lowercase()
+    Regex("^(revision|rev\\.?|revise)\\s*(\\d+)$").find(lower)?.let { return "Rev ${it.groupValues[2]}" }
+    return when (lower) {
+        "ncert read", "ncert", "read", "ncert reading" -> "NCERT"
+        "pyqs", "pyq", "past papers" -> "PYQ"
+        "mock test", "mock tests", "mock" -> "Mock"
+        else -> when {
+            n.length <= 6 -> n
+            n.substringBefore(' ').length in 2..6 -> n.substringBefore(' ')
+            else -> n.take(5) + "…"
+        }
+    }
+}
+
+/** Header strip geometry shared by the in-list header, the pinned header and every row. */
+@Immutable
+private class Strip(val scroll: ScrollState, val scrolls: Boolean)
+
+/** Column labels above the ticks (unboxed). Long-press a label for its full name. */
+@Composable
+private fun GridHeader(columns: ImmutableList<ColumnUi>, strip: Strip, onStripWidth: (Int) -> Unit, onExplain: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp, start = tickInset(), end = StripEnd)) {
+        Box(Modifier.weight(1f).onSizeChanged { onStripWidth(it.width) }) {
+            ColumnLabels(columns, strip, onExplain)
+        }
+    }
+}
+
+@Composable
+private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExplain: (String) -> Unit) {
+    val cs = MochiTheme.colorScheme
+    val style = MochiTheme.textStyles.footnote.copy(
+        textAlign = TextAlign.Center,
+        fontWeight = FontWeight.Medium,
+        hyphens = Hyphens.None,
+        fontFeatureSettings = Tabular,
+    )
+    @Composable
+    fun Label(c: ColumnUi, m: Modifier) {
+        Text(
+            text = shortColumnLabel(c.name),
+            style = style,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            minFontScale = 0.72f,
+            overflow = TextOverflow.Clip,
+            modifier = m
+                .pointerInput(c.name) { detectTapGestures(onLongPress = { onExplain(c.name) }, onTap = { onExplain(c.name) }) }
+                .semantics { contentDescription = c.name }
+                .padding(horizontal = 1.dp, vertical = 4.dp),
+        )
+    }
+    if (strip.scrolls) {
+        Box(Modifier.fillMaxWidth().edgeFades(strip.scroll, LocalPageVeil.current)) {
+            Row(Modifier.horizontalScroll(strip.scroll)) { columns.forEach { Label(it, Modifier.width(ScrollCell)) } }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth()) { columns.forEach { Label(it, Modifier.weight(1f)) } }
+    }
+}
+
+/**
+ * The labels pinned under the top bar while the chapters scroll: a slim card with the subject's colour dot and
+ * the same labels at the same x as the ticks. It fades and drops in on a spring and stays out of composition hidden.
  */
 @Composable
 private fun PinnedHeader(
     visible: Boolean,
     subject: Subject,
-    steps: Int,
-    total: Int,
     columns: ImmutableList<ColumnUi>,
-    scroll: ScrollState,
-    nameFraction: Float,
+    strip: Strip,
+    onExplain: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reduce = mochiReduceMotion()
@@ -405,8 +452,8 @@ private fun PinnedHeader(
         label = "pinned",
     )
     if (shown <= 0.001f && !visible) return
-    val cs = MochiTheme.colorScheme
     val card = MochiListDefaults.colors().container
+    val dot = subjectColor(subject)
     Row(
         modifier
             .fillMaxWidth()
@@ -418,45 +465,28 @@ private fun PinnedHeader(
                 shadowElevation = 2.dp.toPx() * shown
             }
             .background(card)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth(nameFraction).padding(start = MochiListDefaults.RowPadding, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = subject.short,
-                style = MochiTheme.textStyles.subhead.copy(fontWeight = FontWeight.SemiBold),
-                color = cs.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "$steps/$total",
-                style = AppType.rounded(12.sp),
-                color = subjectColor(subject),
-                maxLines = 1,
-            )
+        Box(Modifier.width(tickInset()), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(8.dp).background(dot, MochiCapsule).semantics { contentDescription = subject.title })
         }
-        ColumnLabels(columns, scroll, Modifier.weight(1f))
+        Box(Modifier.weight(1f).padding(end = StripEnd)) { ColumnLabels(columns, strip, onExplain) }
     }
 }
 
 private val PinnedShape = MochiRoundedRectangle(14.dp)
 
 /**
- * One chapter row of the grid. Left: number, title and the row count (tap opens the chapter page, which grows
- * out of this row; pressing lights the WHOLE row). Right: one round check per column in the shared strip.
+ * One chapter: number, name (two lines max, balanced, never hyphenated) and "3/6" on top, the ticks underneath.
+ * Tapping the name opens the chapter page, which grows out of this row; pressing lights the WHOLE row.
  */
 @Composable
 private fun GridRow(
     row: ChapterRowUi,
     columns: ImmutableList<ColumnUi>,
-    scroll: ScrollState,
-    nameFraction: Float,
+    strip: Strip,
+    tick: Dp,
     first: Boolean,
     last: Boolean,
     onOpen: () -> Unit,
@@ -468,7 +498,7 @@ private fun GridRow(
     val card = MochiListDefaults.colors().container
     val highlight = MochiListDefaults.colors().highlight
     val press = remember { MutableInteractionSource() }
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .mochiNavSource(
@@ -477,60 +507,60 @@ private fun GridRow(
                 color = MochiDefaults.groupedContainer(),
             )
             .indication(press, remember(highlight) { RowHighlight(highlight) }),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(nameFraction)
-                .heightIn(min = 60.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 36.dp)
                 .clickable(
                     interactionSource = press,
                     indication = null,
                     onClickLabel = "Open chapter",
                     onClick = onOpen,
                 )
-                .padding(start = MochiListDefaults.RowPadding, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.Center,
+                .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = 10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row {
-                Text(
-                    text = row.number.toString(),
-                    style = AppType.rounded(13.sp),
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.widthIn(min = 18.dp).padding(top = 1.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = row.title,
-                    style = styles.subhead,
-                    color = cs.onSurface,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(2.dp))
+            Text(
+                text = row.number.toString(),
+                style = AppType.rounded(13.sp).copy(fontFeatureSettings = Tabular),
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.width(numberWidth()).padding(top = 2.dp),
+            )
+            Text(
+                text = row.title,
+                style = styles.body.copy(hyphens = Hyphens.None, lineBreak = LineBreak.Heading),
+                color = cs.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
                 text = "${row.doneCount}/${row.columnCount}",
-                style = AppType.rounded(11.sp),
+                style = AppType.rounded(13.sp).copy(fontFeatureSettings = Tabular),
                 color = if (row.complete) color else cs.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.padding(start = 22.dp),
+                softWrap = false,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Box(Modifier.weight(1f).edgeFades(scroll, card)) {
-            Row(
-                Modifier.horizontalScroll(scroll).padding(end = StripEndPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                columns.forEachIndexed { i, c ->
-                    StageCircle(
-                        checked = row.isDone(i),
-                        color = color,
-                        label = "${c.name}, ${row.title}",
-                        onToggle = { onToggle(i, it) },
-                        modifier = Modifier.width(CellWidth),
-                    )
+        Box(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd, bottom = 4.dp)) {
+            if (strip.scrolls) {
+                Box(Modifier.fillMaxWidth().edgeFades(strip.scroll, card)) {
+                    Row(Modifier.horizontalScroll(strip.scroll), verticalAlignment = Alignment.CenterVertically) {
+                        columns.forEachIndexed { i, c ->
+                            StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.width(ScrollCell), tick)
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    columns.forEachIndexed { i, c ->
+                        StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.weight(1f), tick)
+                    }
                 }
             }
         }
@@ -559,7 +589,7 @@ private fun Modifier.edgeFades(scroll: ScrollState, card: Color, width: Dp = 18.
     }
 }
 
-/** A 48 dp touch target around a 24 dp Reminders-style round check. Haptic on tap, squash on press. */
+/** A 44 dp touch target around a small (24-28 dp, "Tick size" setting) Reminders-style round check. */
 @Composable
 internal fun StageCircle(
     checked: Boolean,
@@ -567,11 +597,12 @@ internal fun StageCircle(
     label: String,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    size: Dp = 26.dp,
 ) {
     val feedback = MochiTheme.feedback
     Box(
         modifier = modifier
-            .height(48.dp)
+            .height(44.dp)
             .mochiPressDeform()
             .toggleable(
                 value = checked,
@@ -586,6 +617,6 @@ internal fun StageCircle(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        RoundCheck(checked = checked, color = color, size = 24.dp)
+        RoundCheck(checked = checked, color = color, size = size)
     }
 }

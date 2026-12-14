@@ -76,6 +76,7 @@ import ui.feice.mochi.basic.MochiKeyboardToolbar
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.theme.emphasized
 import ui.feice.mochi.haptic.MochiFeedbackKind
 import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.list.MochiListButton
@@ -276,11 +277,17 @@ fun TodayScreen(
                     }
                 }
 
-                mochiListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
-                    rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
-                        Item(task, swipeDone = true)
+                if (state.open.isNotEmpty()) {
+                    mochiListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
+                        rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
+                            Item(task, swipeDone = true)
+                        }
                     }
-                    row(key = "add", contentType = "add") { Box(Modifier.barBlur()) { NewTaskRow(onClick = { sheet?.show() }) } }
+                } else if (state.earlier.isEmpty()) {
+                    // No "New task" row since v0.5.0: the tab bar + (and the widget +) is the only way to add.
+                    item(key = "empty", contentType = "empty") {
+                        TodayEmpty(allDone = state.done.isNotEmpty(), modifier = Modifier.barBlur())
+                    }
                 }
 
                 if (state.done.isNotEmpty() && settings.showCompleted) {
@@ -521,26 +528,27 @@ private fun SubtaskRow(
     }
 }
 
-/** "New task" at the end of today's list (Reminders style). Opens the sheet. */
+/** Today with nothing open: a calm line, no button (the tab bar + adds). */
 @Composable
-private fun NewTaskRow(onClick: () -> Unit) {
+private fun TodayEmpty(allDone: Boolean, modifier: Modifier = Modifier) {
     val cs = MochiTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = MochiListDefaults.RowMinHeight)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = "New task",
-                onClick = onClick,
-            )
-            .padding(horizontal = MochiListDefaults.RowPadding, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SFIcon(SFIcons.PlusCircleFill, tint = cs.primary, size = 24.dp)
-        Spacer(Modifier.width(16.dp))
-        Text("New task", style = MochiTheme.textStyles.body, color = cs.primary, maxLines = 1)
+        Text(
+            if (allDone) "All done for today" else "A clean slate",
+            style = MochiTheme.textStyles.body.emphasized().copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            color = cs.onSurface,
+            maxLines = 2,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (allDone) "Enjoy the break." else "Tap + below to plan your day.",
+            style = MochiTheme.textStyles.subhead.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            color = cs.onSurfaceVariant,
+            maxLines = 2,
+        )
     }
 }
 
