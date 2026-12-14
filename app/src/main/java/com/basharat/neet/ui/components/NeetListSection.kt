@@ -1,0 +1,195 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
+// Adapted from Mochi Compose's MochiLazyListSection.kt / MochiList.kt (Apache-2.0, (c) mochi-compose contributors):
+// the same grouped cards, but the corner radius follows the app's "Cards" corner setting instead of Mochi's fixed 26 dp.
+
+package com.basharat.neet.ui.components
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.basharat.neet.ui.theme.LocalSettings
+import com.kyant.capsule.ContinuousRoundedRectangle
+import ui.feice.mochi.list.ListCardImpl
+import ui.feice.mochi.list.LocalMochiListItemSpacing
+import ui.feice.mochi.list.MochiListColors
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.list.MochiListSectionFooter
+import ui.feice.mochi.list.MochiListSectionHeader
+import ui.feice.mochi.list.MochiListSectionScope
+import ui.feice.mochi.list.SectionRowType
+import ui.feice.mochi.list.SectionSegmentLink
+import ui.feice.mochi.shape.MochiContinuity
+
+/** The card corner from Settings > Shapes > Cards (8..32 dp; 22 by default). Every grouped card reads this. */
+@Composable
+@ReadOnlyComposable
+fun cardCorner(): Dp = LocalSettings.current.cardRadius.dp
+
+private class CornerShapes(r: Dp) {
+    val both: Shape = ContinuousRoundedRectangle(r, r, r, r, MochiContinuity)
+    val top: Shape = ContinuousRoundedRectangle(r, r, 0.dp, 0.dp, MochiContinuity)
+    val bottom: Shape = ContinuousRoundedRectangle(0.dp, 0.dp, r, r, MochiContinuity)
+}
+
+private val shapeCache = HashMap<Int, CornerShapes>()
+
+private fun shapesFor(r: Dp): CornerShapes = shapeCache.getOrPut((r.value * 10).toInt()) { CornerShapes(r) }
+
+/** Card shape with the settings corner on all four sides (non-lazy cards, previews, the pinned header). */
+@Composable
+@ReadOnlyComposable
+fun cardShape(): Shape = shapesFor(cardCorner()).both
+
+/** Drop-in for Mochi's `mochiListSection`, with the corner from settings. */
+fun LazyListScope.neetListSection(
+    key: Any,
+    header: String? = null,
+    footer: String? = null,
+    colors: MochiListColors? = null,
+    content: MochiListSectionScope.() -> Unit,
+) {
+    val rows = Rows().apply(content)
+    val total = rows.total
+    if (total == 0) {
+        if (header != null || footer != null) {
+            item(key = "mochi-section:$key") {
+                val c = colors ?: MochiListDefaults.colors()
+                Column(Modifier.fillMaxWidth()) {
+                    if (header != null) MochiListSectionHeader(header, color = c.secondary)
+                    if (footer != null) MochiListSectionFooter(footer, color = c.secondary)
+                }
+            }
+        }
+        return
+    }
+    rows.intervals.forEach { iv ->
+        items(
+            count = iv.count,
+            key = { i -> "mochi-section:$key:" + (iv.key?.invoke(i)?.toString() ?: "#${iv.start + i}") },
+            contentType = { i -> SectionRowType(iv.contentType(i)) },
+        ) { i ->
+            val index = iv.start + i
+            Segment(key, index, index == 0, index == total - 1, header.takeIf { index == 0 }, footer.takeIf { index == total - 1 }, colors) {
+                iv.content(i)
+            }
+        }
+    }
+}
+
+/** Drop-in for Mochi's `MochiListCard` with the settings corner. */
+@Composable
+fun NeetListCard(
+    modifier: Modifier = Modifier,
+    colors: MochiListColors = MochiListDefaults.colors(),
+    showDividers: Boolean = true,
+    animateHeight: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    ListCardImpl(colors, showDividers, animateHeight, cardShape(), modifier, content = content)
+}
+
+/** Drop-in for Mochi's `MochiListSection` with the settings corner. */
+@Composable
+fun NeetListSection(
+    modifier: Modifier = Modifier,
+    header: String? = null,
+    footer: String? = null,
+    colors: MochiListColors = MochiListDefaults.colors(),
+    animateHeight: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
+        if (header != null) MochiListSectionHeader(header, color = colors.secondary)
+        NeetListCard(colors = colors, animateHeight = animateHeight, content = content)
+        if (footer != null) MochiListSectionFooter(footer, color = colors.secondary)
+    }
+}
+
+private class Interval(
+    val start: Int,
+    val count: Int,
+    val key: ((Int) -> Any)?,
+    val contentType: (Int) -> Any?,
+    val content: @Composable (Int) -> Unit,
+)
+
+private class Rows : MochiListSectionScope {
+    val intervals = ArrayList<Interval>()
+    var total = 0
+
+    override fun row(key: Any?, contentType: Any?, content: @Composable () -> Unit) {
+        rows(1, if (key != null) { _ -> key } else null, { contentType }) { content() }
+    }
+
+    override fun rows(count: Int, key: ((Int) -> Any)?, contentType: (Int) -> Any?, content: @Composable (Int) -> Unit) {
+        if (count <= 0) return
+        intervals += Interval(total, count, key, contentType, content)
+        total += count
+    }
+}
+
+@Composable
+private fun Segment(
+    section: Any,
+    index: Int,
+    first: Boolean,
+    last: Boolean,
+    header: String?,
+    footer: String?,
+    colors: MochiListColors?,
+    content: @Composable () -> Unit,
+) {
+    val c = colors ?: MochiListDefaults.colors()
+    val shapes = shapesFor(cardCorner())
+    val shape = when {
+        first && last -> shapes.both
+        first -> shapes.top
+        last -> shapes.bottom
+        else -> RectangleShape
+    }
+    val spacing = if (last) 0.dp else LocalMochiListItemSpacing.current
+    val link = if (first && last) {
+        null
+    } else {
+        remember(section, index) { SectionSegmentLink(section, index, !last) }.also {
+            it.hasNext = !last
+            DisposableEffect(it) { onDispose { it.release() } }
+        }
+    }
+    val cardModifier = if (last) Modifier else Modifier.coverSpacing(spacing)
+    Column(Modifier.fillMaxWidth()) {
+        if (header != null) MochiListSectionHeader(header, color = c.secondary)
+        ListCardImpl(
+            modifier = cardModifier,
+            colors = c,
+            showDividers = true,
+            animateHeight = false,
+            shape = shape,
+            topEdge = first,
+            bottomEdge = last,
+            staticDividers = true,
+            link = link,
+            content = content,
+        )
+        if (footer != null) MochiListSectionFooter(footer, color = c.secondary)
+    }
+}
+
+private fun Modifier.coverSpacing(spacing: Dp): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val spacingPx = spacing.roundToPx().coerceAtLeast(0)
+    val cut = spacingPx.coerceAtMost(p.height)
+    val shiftDown = (spacingPx - p.height).coerceAtLeast(0)
+    layout(p.width, p.height - cut) { p.place(0, shiftDown) }
+}

@@ -25,6 +25,10 @@ import com.basharat.neet.data.settings.TabLabels
 import com.basharat.neet.data.settings.ThemeMode
 import com.basharat.neet.ui.common.Routes
 import com.basharat.neet.ui.components.ConfettiOverlay
+import com.basharat.neet.ui.components.AnimatedTabIcon
+import com.basharat.neet.ui.components.DriveTabIconMotion
+import com.basharat.neet.ui.components.TabIconKind
+import com.basharat.neet.ui.components.TabIconMotion
 import com.basharat.neet.ui.components.ConfettiState
 import com.basharat.neet.ui.components.LocalConfetti
 import com.basharat.neet.ui.icons.SFIcon
@@ -63,19 +67,22 @@ import ui.feice.mochi.sound.MochiSoundSpec
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.ProvideMochiIcons
 
-/** Tabs: the selected tab shows the filled symbol, like iOS ("Filled" icon style fills them all). */
-private fun appTabs(filled: Boolean) = persistentListOf(
+/**
+ * Tabs: the selected tab shows the filled symbol, like iOS ("Filled" icon style fills them all), and plays its
+ * micro-animation when it becomes selected (tick writes in, book swings open, gear turns; see TabIconMotion).
+ */
+private fun appTabs(filled: Boolean, motion: TabIconMotion) = persistentListOf(
     MochiTabItem(
         label = "Today",
-        selectedIcon = { tint -> SFIcon(SFIcons.ChecklistFill, tint = tint, size = 24.dp) },
+        selectedIcon = { tint -> AnimatedTabIcon(TabIconKind.Today, SFIcons.ChecklistFill, tint, motion, 0) },
     ) { tint -> SFIcon(if (filled) SFIcons.ChecklistFill else SFIcons.Checklist, tint = tint, size = 24.dp) },
     MochiTabItem(
         label = "Syllabus",
-        selectedIcon = { tint -> SFIcon(SFIcons.BookFill, tint = tint, size = 24.dp) },
+        selectedIcon = { tint -> AnimatedTabIcon(TabIconKind.Syllabus, SFIcons.BookFill, tint, motion, 1) },
     ) { tint -> SFIcon(if (filled) SFIcons.BookFill else SFIcons.Book, tint = tint, size = 24.dp) },
     MochiTabItem(
         label = "Settings",
-        selectedIcon = { tint -> SFIcon(SFIcons.GearFill, tint = tint, size = 24.dp) },
+        selectedIcon = { tint -> AnimatedTabIcon(TabIconKind.Settings, SFIcons.GearFill, tint, motion, 2) },
     ) { tint -> SFIcon(if (filled) SFIcons.GearFill else SFIcons.Gear, tint = tint, size = 24.dp) },
 )
 
@@ -130,7 +137,9 @@ fun NeetApp(quickAddRequests: Int) {
                     }
                 }
                 val filled = settings.icons == IconStyle.Filled
-                val items = remember(filled) { appTabs(filled) }
+                val iconMotion = remember { TabIconMotion(3) }
+                DriveTabIconMotion(iconMotion, tabs.selectedIndex, settings.speed.factor)
+                val items = remember(filled) { appTabs(filled, iconMotion) }
                 val behavior = remember(settings.tabLabels) {
                     MochiTabBarDefaults.behavior(
                         height = if (settings.tabLabels == TabLabels.All) 60.dp else 54.dp,

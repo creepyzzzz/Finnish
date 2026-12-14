@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.5.0 (versionCode 5).
+Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.6.0 (versionCode 6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -31,7 +31,7 @@ Read this file before changing anything. Keep changes small and only do what was
 
 | Library | Version | Note |
 |---|---|---|
-| Mochi Compose (`mochi-compose`, `mochi-ios`; `mochi-icons`/Lucide dropped in v0.3.0) | JitPack `com.github.feice11.mochi-compose:*:b22d6a5` (main, 12 Dec 2026) | Move to `io.github.feice11:*:0.4.0` when it is on Maven Central. Pre-1.0: read CHANGELOG "Breaking" before bumping. |
+| Mochi Compose (`mochi-compose`, `mochi-ios`; `mochi-icons`/Lucide dropped in v0.3.0) | JitPack `com.github.feice11.mochi-compose:*:b22d6a5` (main, 12 Dec 2026). Re-checked 14 Dec 2026 for v0.6.0: newest main is `034002c` (docs/README sponsor change only; every source file identical to b22d6a5; `main` is the only branch), so the pin stays b22d6a5 (already built on JitPack). | Move to `io.github.feice11:*:0.4.0` when it is on Maven Central. Pre-1.0: read CHANGELOG "Breaking" before bumping. |
 | Compose BOM | 2025.04.01 | Mochi's BOM. Mochi's own dependency (Kyant Capsule 2.1.3) pulls Compose UI/foundation up to 1.10.x; that is expected. |
 | Room | 2.8.5 (KSP) | Schema JSON exported to `app/schemas/`. |
 | Glance | 1.2.0 | Do not move to 1.3 alphas (needs AGP 9.2+ and compileSdk 37). |
@@ -191,7 +191,7 @@ app/src/main/java/com/basharat/neet/
   plays the confetti burst's haptic instead (unticks play `toggle(false)`). `haptic.success()` = milestones only
   (chapter / subject / syllabus complete, the Strong burst).
   Sounds are off (`LocalMochiSoundSpec provides MochiSoundSpec.Off` in `NeetApp`).
-- Design: flat and type-led, iOS native. No glow, gloss, liquid glass, gradients, or idle animation (one owner-requested exception since v0.5.0: the Syllabus liquid progress bar with its fish, see below). Motion the owner
+- Design: flat and type-led, iOS native. No glow, gloss, gradients, or idle animation (owner-requested exceptions: the Syllabus liquid progress bar with its fish since v0.5.0, and the optional Liquid Glass Style since v0.6.0, see below). Default Style is Solid. Motion the owner
   asked for: confetti on ticks, the graph's one-time entrance wave (once per process), today's cell filling and
   pulsing on a tick, springs on progress lines. Everything honours `mochiReduceMotion()`. One focal point per screen,
   at most one card layer. Scaffolds get `background = LocalPageVeil.current` (opaque grouped colour; the progressive
@@ -291,3 +291,57 @@ app/src/main/java/com/basharat/neet/
 
 Compilation is not verification. The owner tests on an OPPO K13 (Android 15, large font, large display size,
 120 Hz). Report separately: build result, and what still needs checking on the phone (gestures, transitions, widget).
+
+## v0.6.0 additions
+
+- **Style** (Settings > Appearance, `AppSettings.style: SurfaceStyle` Solid | Glass | Thick | Frosted | Tinted, plus
+  `glassAdaptive`): `glassFor()` in AppTheme maps it to Mochi's `MochiGlass` (Regular / Thick / Frosted style, Tinted =
+  Regular with the accent at 22 %, `adaptive` = Mochi's light/dark flip) and `mochiGlassMaterials(glass, scrollEdge)`
+  (bars, bar buttons, sheets = the glass; menus and alerts = Thick, Frosted keeps Frosted: Mochi's rule). Applied by Mochi
+  itself to every floating surface: tab bar pill and its + (NeetTabScaffold passes `material` + a bottom-strip
+  `rememberMochiBackdrop` / `mochiBottomBackdropSource`, same as MochiTabScaffold), top-bar buttons (···, back), the
+  ··· menu and list pickers, MochiSheet (Edit columns), dialogs. Fallbacks are Mochi's: AGSL glass on Android 13+,
+  system blur + colour matrix on 12, opaque `fallbackColor` on 11 and below. Our gooey add sheet has no live
+  refraction: with glass it uses Mochi's glass fallback face at >= 97 % opacity (it does not blur what is behind).
+  Content cards stay solid (Mochi: glass cannot sample content that contains itself). Live switch, persisted.
+- **Card corners everywhere**: `ui/components/NeetListSection.kt` = Mochi's `mochiListSection` / `MochiListCard` /
+  `MochiListSection` re-implemented on Mochi's internal `ListCardImpl` (INVISIBLE_REFERENCE; re-check `ListCardImpl`,
+  `SectionSegmentLink`, `SectionRowType` when bumping Mochi) with the corner from Settings > Shapes > Cards
+  (`cardCorner()` / `cardShape()`). Never use Mochi's list section/card directly again (their 26 dp corner is a
+  constant). Also: Edit order rows, the chapter row's nav-morph source corner, ProgressCard, Settings preview.
+  Known gap: Mochi's pressed-row highlight inside the first/last row is drawn with its own 26 dp corner.
+- **Gooey swipe actions**: `ui/components/GooSwipeRow.kt` = Mochi's MochiSwipeRow (Apache-2.0, header kept) with the
+  capsules drawn as a metaball chain (`drawMochiMetaball`): the capsule nearest the row is pulled out of the row's edge
+  through a neck that pinches off just before fully open (haptic LiquidPinchOff; LiquidCoalesce when it rejoins), and
+  on a full swipe the first capsule swallows its neighbours through necks and splits back. Reduce motion = plain
+  capsules. Gestures, full swipe, rubber band, one-open-row and a11y actions are Mochi's, untouched. Used by Today
+  tasks/lists/subtasks and Edit columns. Delete capsule = quiet grey tinted 14 % red, Subtask 12 % accent, Done = accent.
+- **Tab icon motion** (`ui/components/TabIconMotion.kt`): one spring (damping 0.52, stiffness 240 x speed^2) per tab,
+  restarted on select, read only in the draw phase so every copy Mochi's bar draws (settled, cross-fade, collapsed
+  circle) plays the same frame: Today = checklist wipes in (reading order, RTL aware) with a pop, Syllabus = book swings
+  open in 3D (rotationY 80 -> 0), Settings = gear turns a quarter. On top of Mochi's own select bounce. Reduce motion snaps.
+- **Fish** (LiquidProgressBar): bar 30 dp. Six fish, species per subject from 8 home-aquarium species drawn in code
+  (no external art, so no licence): neon tetra, guppy, betta, clownfish, angelfish, goldfish, zebra danio, black molly.
+  Each fish is built every frame in fish-length units: body contour with a travelling wave (bigger toward the tail),
+  forked / round / fan / veil tail beating behind the wave, dorsal/anal fins trailing it, fluttering pectoral fin,
+  species pattern clipped to the body, eye, soft contact shadow; speed surges and darts, tail beat follows speed,
+  depth drifts slowly (lower = slightly smaller and softer), the odd bubble from a mouth. All prior rules kept.
+- **Syllabus header** (v0.6.0): the first "Class 11" heading comes before the column labels (labels sit right on the
+  card); later class headings stay section headers. The pinned labels have no card and no dot: they sit on the blur
+  (Syllabus passes `ProvideBarBlur(extraBand = 40.dp)`) under a light veil that fades out. Tick strips and labels in
+  scrolling mode use Mochi's `mochiScrollFadeMask(scroll, 20.dp, vertical = false)` (a real alpha mask; it only shows
+  on a side that has more to scroll, so 6 equal columns that fit are never faded).
+- **Haptics** (Mochi `MochiTheme.feedback`, all governed by the Haptics switch and Strength via `MochiHapticSpec`):
+  Mochi controls already fire their own (tab bar select tick, segmented, slider micro ticks and ends, stepper,
+  switches, menu open / slide-over items, sheet detents, Mochi reorder, swipe threshold, overscroll edges, toasts).
+  Added: gooey sheet open (Rise 0.8) / close (Settle 0.6), swipe goo pinch-off / coalesce (0.5). Ticks: on = ToggleOn
+  via the confetti tier, off = ToggleOff (lighter); milestones = success.
+- **Mochi blur re-check (v0.6.0)**: Mochi's blur code is unchanged since b22d6a5 (newest main 034002c is docs only).
+  Test build: `am start ... --es edgeStyle GradientBlur` now also switches OUR BarBlur off (DebugEdgeStyle), so Mochi's
+  GradientBlur is seen alone. On the Limrun emulator (API 35, x86_64) chapter titles and tick rings under the bar stayed
+  sharp with only Mochi's veil, so BarBlur stays (`--es edgeStyle none` restores ours). Re-test on a real API 33+ GPU
+  before switching.
+- **Swipe capsule content**: icon over label only when both fit the capsule's height; on one-line rows at large text the
+  label is dropped (still the a11y label) and the icon is centred (v0.5.0 cut the label off at the bottom).
+- Mochi analysis, adopted vs suggested, and the settings coverage table: `research/mochi-v6-analysis.md` (project
+  workspace).

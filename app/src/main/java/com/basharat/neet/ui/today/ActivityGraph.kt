@@ -84,7 +84,7 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
     val app = LocalAppColors.current
     var selected by remember { mutableIntStateOf(-1) }
     val settings = LocalSettings.current
-    val shape = remember(settings.cardRadius) { MochiRoundedRectangle(settings.cardRadius.dp) }
+    val shape = com.basharat.neet.ui.components.cardShape()
     Column(
         modifier
             .fillMaxWidth()

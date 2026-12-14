@@ -46,6 +46,13 @@ object DemoSeed {
             syl.chaptersOf(Subject.PHYSICS).take(6).forEachIndexed { ci, ch ->
                 cols.take(6 - ci).forEach { c -> syl.tick(CellTickEntity(ch.id, c.id, now - ci * 86_400_000L)) }
             }
+            // Other subjects at different levels so the fish bar can be checked (about 55 %, 100 %, 30 %).
+            listOf(Subject.CHEMISTRY to 0.55f, Subject.BOTANY to 1f, Subject.ZOOLOGY to 0.3f).forEach { (subject, share) ->
+                val sc = syl.columnsOf(subject)
+                val chapters = syl.chaptersOf(subject)
+                val cells = chapters.flatMap { ch -> sc.map { c -> ch.id to c.id } }
+                cells.take((cells.size * share).toInt()).forEach { (ch, c) -> syl.tick(CellTickEntity(ch, c, now)) }
+            }
         }
         graph.widgetSync.request()
     }

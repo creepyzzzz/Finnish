@@ -82,8 +82,8 @@ import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.MochiSwipeRow
-import ui.feice.mochi.list.mochiListSection
+import com.basharat.neet.ui.components.GooSwipeRow
+import com.basharat.neet.ui.components.neetListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import com.basharat.neet.ui.TabReselect
@@ -267,7 +267,7 @@ fun TodayScreen(
                 item(key = "progress", contentType = "progress") { ProgressCard(state, Modifier.barBlur()) }
 
                 if (state.earlier.isNotEmpty()) {
-                    mochiListSection("earlier", header = "From earlier") {
+                    neetListSection("earlier", header = "From earlier") {
                         rows(state.earlier, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = true)
                         }
@@ -278,7 +278,7 @@ fun TodayScreen(
                 }
 
                 if (state.open.isNotEmpty()) {
-                    mochiListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
+                    neetListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
                         rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = true)
                         }
@@ -291,7 +291,7 @@ fun TodayScreen(
                 }
 
                 if (state.done.isNotEmpty() && settings.showCompleted) {
-                    mochiListSection("done", header = "Done") {
+                    neetListSection("done", header = "Done") {
                         rows(state.done, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = false)
                         }
@@ -324,14 +324,14 @@ fun TodayScreen(
 
 }
 
-/** Quiet swipe actions: grey capsules with a coloured glyph, so Delete never shouts from every row. */
+/** Quiet swipe actions: grey capsules faintly tinted with their glyph colour (red Delete, accent Subtask), so Delete never shouts. */
 @Composable
 private fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask: (() -> Unit)?): List<MochiSwipeAction> {
     val app = LocalAppColors.current
     val red = LocalIosPalette.current.red
     val delete = MochiSwipeAction(
         label = "Delete",
-        color = app.quietAction,
+        color = androidx.compose.ui.graphics.lerp(app.quietAction, red, 0.14f),
         contentColor = red,
         onClick = onDelete,
         removesRow = removes,
@@ -340,7 +340,7 @@ private fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask
     if (onAddSubtask == null) return listOf(delete)
     val sub = MochiSwipeAction(
         label = "Subtask",
-        color = app.quietAction,
+        color = androidx.compose.ui.graphics.lerp(app.quietAction, MochiTheme.colorScheme.primary, 0.12f),
         contentColor = MochiTheme.colorScheme.primary,
         onClick = onAddSubtask,
         icon = { t -> SFIcon(SFIcons.ListIndent, tint = t, size = 20.dp) },
@@ -370,7 +370,7 @@ private fun TaskRow(
 ) {
     val cs = MochiTheme.colorScheme
     val anchor = remember { CheckAnchor() }
-    MochiSwipeRow(
+    GooSwipeRow(
         actions = trailingActions(onDelete, removes = true, onAddSubtask = onAddSubtask),
         leadingActions = if (onSwipeDone != null && !task.done) doneAction({ onSwipeDone(anchor.center()) }, "Done") else emptyList(),
         dividerInset = taskLineDividerInset(),
@@ -415,7 +415,7 @@ private fun TaskGroup(
     val doneSubs = task.subtasksDone
     val anchor = remember { CheckAnchor() }
 
-    MochiSwipeRow(
+    GooSwipeRow(
         actions = trailingActions(onDelete, removes = !task.isList, onAddSubtask = if (!task.done) onStartSubtask else null),
         leadingActions = if (onDoneAll != null) doneAction({ onDoneAll(anchor.center()) }, "Done all") else emptyList(),
         dividerInset = taskLineDividerInset(),
@@ -495,11 +495,11 @@ private fun SubtaskRow(
     val app = LocalAppColors.current
     val red = LocalIosPalette.current.red
     val anchor = remember { CheckAnchor() }
-    MochiSwipeRow(
+    GooSwipeRow(
         actions = listOf(
             MochiSwipeAction(
                 label = "Delete",
-                color = app.quietAction,
+                color = androidx.compose.ui.graphics.lerp(app.quietAction, red, 0.14f),
                 contentColor = red,
                 onClick = onDelete,
                 removesRow = true,

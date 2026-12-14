@@ -43,6 +43,7 @@ import ui.feice.mochi.navigation.LocalMochiBottomBarInset
 import ui.feice.mochi.navigation.MochiTabPageTransition
 import ui.feice.mochi.navigation.MochiTabScaffoldState
 import ui.feice.mochi.navigation.mochiHideWhenCovered
+import ui.feice.mochi.effect.glass.mochiBottomBackdropSource
 
 /**
  * Where the tab bar's round + button is on screen (window px). Read by the gooey add sheet as its origin.
@@ -80,7 +81,7 @@ fun TabReselect(action: suspend () -> Unit) {
  *
  * Same page machinery as Mochi's scaffold: MochiTabPageTransition (depth transition, kept state per tab) and the
  * TabBarLink clock shared by pages and the pill (internal to Mochi, reached with an INVISIBLE_REFERENCE suppression;
- * re-check these three names when bumping Mochi). Solid bars only (the app never uses glass), so no bar backdrop.
+ * re-check these three names when bumping Mochi). With Style = Liquid Glass the bar samples the pages through a bottom-strip backdrop (v0.6.0).
  */
 @Composable
 fun NeetTabScaffold(
@@ -97,11 +98,20 @@ fun NeetTabScaffold(
     content: @Composable (index: Int) -> Unit,
 ) {
     val scrollBehavior = rememberMochiTabBarScrollBehavior()
+    // Style = Liquid Glass: the pill and its + are Mochi glass sampling the page under them (same wiring as
+    // MochiTabScaffold: a bottom-strip backdrop recorded from the pages). Solid: no backdrop, Mochi's solid pill.
+    val barGlass = ui.feice.mochi.theme.LocalMochiMaterials.current.bar
+    val backdrop = if (barGlass != null) ui.feice.mochi.effect.glass.rememberMochiBackdrop(background) else null
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val estimatedBarPx = navBottomPx + with(density) { (behavior.height + BarVerticalPadding * 2).roundToPx() }
     var barPx by remember { mutableIntStateOf(estimatedBarPx) }
+    val captureMinPx = with(density) { 136.dp.roundToPx() }
+    val capturePadPx = with(density) { 48.dp.roundToPx() }
+    val captureHeight: () -> Int = remember(navBottomPx, captureMinPx, capturePadPx) {
+        { maxOf(barPx, captureMinPx + navBottomPx) + capturePadPx }
+    }
     val registry = remember { TabReselectRegistry() }
     val select: (Int) -> Unit = remember(state, scrollBehavior) {
         { index ->
@@ -135,6 +145,7 @@ fun NeetTabScaffold(
                 targetState = state.selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (backdrop != null) Modifier.mochiBottomBackdropSource(backdrop, captureHeight) else Modifier)
                     .then(if (collapseOnScroll) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier),
                 pages = null, // swipe rows and the grid own horizontal drags
                 onPageChange = select,
@@ -152,8 +163,8 @@ fun NeetTabScaffold(
                 items = items,
                 colors = colors,
                 behavior = behavior,
-                material = null,
-                backdrop = null,
+                material = barGlass,
+                backdrop = backdrop,
                 search = search,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

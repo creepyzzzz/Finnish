@@ -45,7 +45,7 @@ import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.list.MochiListCard
+import com.basharat.neet.ui.components.NeetListCard
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListSectionFooter
 import ui.feice.mochi.theme.MochiTheme
@@ -137,7 +137,7 @@ internal fun AddTaskContent(
             ) { SFIcon(SFIcons.Checkmark, size = 18.dp) }
         }
         Column(Modifier.animateContentSize(spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = IntSize(1, 1)))) {
-            MochiListCard {
+            NeetListCard {
                 SheetField(
                     value = title,
                     onValueChange = { title = it.take(MaxTitle) },

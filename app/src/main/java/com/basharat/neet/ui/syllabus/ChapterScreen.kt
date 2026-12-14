@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,7 +39,7 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.mochiListSection
+import com.basharat.neet.ui.components.neetListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
@@ -123,7 +124,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                 }
             }
 
-            mochiListSection("stages", header = "Progress") {
+            neetListSection("stages", header = "Progress") {
                 rows(columns.withIndex().toList(), key = { it.value.id }, contentType = { "stage" }) { (index, column) ->
                     val done = chapter.isDone(index)
                     val at = chapter.doneAt.getOrNull(index)
@@ -136,7 +137,8 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                             feedback.toggle(!done)
                             vm.setCell(chapter, index, !done)
                         },
-                        modifier = com.basharat.neet.ui.components.BarBlurModifier,
+                        modifier = com.basharat.neet.ui.components.BarBlurModifier
+                            .heightIn(min = com.basharat.neet.ui.theme.LocalSettings.current.rows.minHeight.dp),
                     )
                 }
             }

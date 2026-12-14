@@ -46,14 +46,14 @@ import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.haptic.MochiFeedbackKind
 import ui.feice.mochi.list.MochiListButton
-import ui.feice.mochi.list.MochiListCard
+import com.basharat.neet.ui.components.NeetListCard
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
+import com.basharat.neet.ui.components.NeetListSection
 import ui.feice.mochi.list.MochiListSectionFooter
 import ui.feice.mochi.list.MochiListSectionHeader
 import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.MochiSwipeRow
+import com.basharat.neet.ui.components.GooSwipeRow
 import ui.feice.mochi.list.mochiReorderable
 import ui.feice.mochi.list.rememberMochiReorderState
 import ui.feice.mochi.theme.MochiTheme
@@ -103,7 +103,7 @@ fun ColumnsSheet(
         ) {
             Column {
                 MochiListSectionHeader("Only for ${subject.title}")
-                MochiListCard(showDividers = !reorder.isDragging) {
+                NeetListCard(showDividers = !reorder.isDragging) {
                     items.forEachIndexed { index, c ->
                         key(c.id) {
                             val actions = if (items.size > 1) {
@@ -119,7 +119,7 @@ fun ColumnsSheet(
                             } else {
                                 emptyList()
                             }
-                            MochiSwipeRow(
+                            GooSwipeRow(
                                 actions = actions,
                                 modifier = Modifier.mochiReorderable(
                                     state = reorder,
@@ -150,7 +150,7 @@ fun ColumnsSheet(
                 MochiListSectionFooter("Tap to rename. Hold and drag to reorder. Swipe left to delete.")
             }
             if (canAdd) {
-                MochiListSection {
+                NeetListSection {
                     MochiListButton(
                         text = "Add column",
                         onClick = {

@@ -102,7 +102,14 @@ fun GooeyAddSheet(
     val scope = rememberCoroutineScope()
     if (state.open) composed = true
 
+    val feedback = MochiTheme.feedback
+    val wasOpen = remember { booleanArrayOf(false) }
     LaunchedEffect(state.open) {
+        // Haptics: a soft rise as the blob leaves the +, a lighter settle as it melts back (none on first composition).
+        if (state.open != wasOpen[0]) {
+            feedback.perform(if (state.open) ui.feice.mochi.sound.MochiSoundCue.Rise else ui.feice.mochi.sound.MochiSoundCue.Settle, scale = if (state.open) 0.8f else 0.6f)
+            wasOpen[0] = state.open
+        }
         if (state.open) drag.snapTo(0f)
         val target = if (state.open) 1f else 0f
         fun s(damping: Float, stiffness: Float): AnimationSpec<Float> =
@@ -125,8 +132,12 @@ fun GooeyAddSheet(
     if (!composed) return
 
     val dark = MochiTheme.colorScheme.isDark
-    val buttonColor = MochiTabBarDefaults.colors().container
-    val sheetColor = MochiDefaults.sheetBackground()
+    // Style = Liquid Glass: the blob starts as the glass +'s own resting colour and lands as Mochi's translucent glass
+    // fallback face (the morph is ours and draws no live refraction); Solid: the solid pill colour -> sheet colour.
+    val glass = MochiTheme.materials.sheetGlass
+    val buttonColor = glass?.fallbackColor(dark) ?: MochiTabBarDefaults.colors().container
+    // Nearly opaque: the sheet does not blur what is behind it, so a see-through face would let text show through.
+    val sheetColor = glass?.fallbackColor(dark)?.let { it.copy(alpha = max(it.alpha, 0.97f)) } ?: MochiDefaults.sheetBackground()
     val glyphColor = MochiTheme.colorScheme.onSurface
     val renderer = rememberMochiMetaballRenderer()
     val ime = WindowInsets.ime

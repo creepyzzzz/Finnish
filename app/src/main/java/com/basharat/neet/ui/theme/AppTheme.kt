@@ -107,6 +107,24 @@ private fun scrollEdgeFor(s: AppSettings): MochiScrollEdge = when {
     else -> MochiScrollEdge.of(MochiTopBarStyle.SolidFade)
 }
 
+/**
+ * Settings > Appearance > Style -> Mochi's Liquid Glass ([ui.feice.mochi.theme.MochiGlass]) or null for solid.
+ * Mochi draws it with AGSL on Android 13+, system blur + colour matrix on Android 12, and its opaque fallback colour
+ * on Android 11 and below, so every style has a safe fallback without extra code here.
+ */
+fun glassFor(s: AppSettings, accent: Color): ui.feice.mochi.theme.MochiGlass? {
+    val adaptive = s.glassAdaptive
+    return when (s.style) {
+        com.basharat.neet.data.settings.SurfaceStyle.Solid -> null
+        com.basharat.neet.data.settings.SurfaceStyle.Glass -> ui.feice.mochi.theme.MochiGlass(adaptive = adaptive)
+        com.basharat.neet.data.settings.SurfaceStyle.Thick ->
+            ui.feice.mochi.theme.MochiGlass(style = ui.feice.mochi.theme.MochiGlassStyle.Thick, adaptive = adaptive)
+        com.basharat.neet.data.settings.SurfaceStyle.Frosted ->
+            ui.feice.mochi.theme.MochiGlass(style = ui.feice.mochi.theme.MochiGlassStyle.Frosted, adaptive = adaptive)
+        com.basharat.neet.data.settings.SurfaceStyle.Tinted -> ui.feice.mochi.theme.MochiGlass(tint = accent.copy(alpha = 0.22f), adaptive = adaptive)
+    }
+}
+
 private fun scaled(base: Float, damping: Float, speed: Float) =
     androidx.compose.animation.core.spring<Float>(dampingRatio = damping, stiffness = base * speed * speed)
 
@@ -120,7 +138,7 @@ private fun motionFor(speed: Float): MochiMotionScheme = if (speed == 1f) defaul
     slowEffects = scaled(800f, 1f, speed),
 )
 
-/** MochiIosTheme with the app's accent, SF type and the top-bar blur, all following [settings]. Solid bars, no liquid glass. */
+/** MochiIosTheme with the app's accent, SF type, the top-bar blur and the Style (solid or Liquid Glass), all following [settings]. */
 @Composable
 fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @Composable () -> Unit) {
     val base = if (isDark) DarkColors else LightColors
@@ -128,8 +146,15 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
     val app = if (settings.accent == 0) base else base.copy(accent = Color(if (isDark) choice.third else choice.second))
     val palette: IosPalette = IosPalette.of(isDark).copy(tint = app.accent, indigo = app.accent)
     val scheme = iosColorScheme(isDark).copy(primary = app.accent, tertiary = app.accent)
-    val materials = androidx.compose.runtime.remember(settings.blur, settings.progressiveBlur, settings.blurStrength, DebugEdgeStyle.value) {
-        DebugEdgeStyle.value?.let { MochiMaterials(scrollEdge = MochiScrollEdge.of(it)) } ?: MochiMaterials(scrollEdge = scrollEdgeFor(settings))
+    val materials = androidx.compose.runtime.remember(
+        settings.blur, settings.progressiveBlur, settings.blurStrength, settings.style, settings.glassAdaptive, app.accent, DebugEdgeStyle.value,
+    ) {
+        val edge = DebugEdgeStyle.value?.let { MochiScrollEdge.of(it) } ?: scrollEdgeFor(settings)
+        glassFor(settings, app.accent)?.let { glass ->
+            // Bars, bar buttons and sheets use the chosen glass; menus and alerts the more solid Thick glass, as iOS
+            // does (Frosted keeps Frosted everywhere, Mochi's own rule in mochiGlassMaterials).
+            ui.feice.mochi.theme.mochiGlassMaterials(glass, scrollEdge = edge)
+        } ?: MochiMaterials(scrollEdge = edge)
     }
     val haptics = androidx.compose.runtime.remember(settings.haptics, settings.hapticStrength) {
         if (!settings.haptics) {

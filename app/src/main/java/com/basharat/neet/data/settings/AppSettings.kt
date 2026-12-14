@@ -43,6 +43,14 @@ enum class GridCell(val label: String, val width: Int, val tick: Int) { Narrow("
 
 enum class NameColumn(val label: String, val fraction: Float) { Narrow("Narrow", 0.36f), Regular("Regular", 0.42f), Wide("Wide", 0.5f) }
 
+/**
+ * Look of everything that floats over content (tab bar and its +, top-bar buttons, menus, sheets, dialogs, toasts):
+ * Mochi's iOS solid surfaces or Mochi's Liquid Glass in one of its styles (v0.6.0). Stored by name.
+ */
+enum class SurfaceStyle(val label: String) {
+    Solid("Solid"), Glass("Liquid Glass"), Thick("Thick glass"), Frosted("Frosted glass"), Tinted("Tinted glass")
+}
+
 enum class MenuStyle(val label: String) { Wrap("Grow from button"), Detach("Drop below button") }
 
 enum class MenuTrigger(val label: String) { Press("Press"), LongPress("Long press") }
@@ -68,6 +76,8 @@ val AccentChoices: List<Triple<String, Long, Long>> = listOf(
 @Immutable
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.System,
+    val style: SurfaceStyle = SurfaceStyle.Solid,
+    val glassAdaptive: Boolean = true,
     val accent: Int = 0,
     val size: UiSize = UiSize.Regular,
     val textScale: Int = 100,
@@ -139,6 +149,8 @@ private fun Preferences.toSettings(): AppSettings {
     val d = AppSettings()
     return AppSettings(
         theme = enum("theme", d.theme),
+        style = enum("style", d.style),
+        glassAdaptive = bool("glassAdaptive", d.glassAdaptive),
         accent = int("accent", d.accent).coerceIn(0, AccentChoices.lastIndex),
         size = enum("size", d.size),
         textScale = int("textScale", d.textScale).coerceIn(80, 130),
@@ -177,6 +189,8 @@ private fun Preferences.toSettings(): AppSettings {
 
 private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePreferences) {
     p[stringPreferencesKey("theme")] = theme.name
+    p[stringPreferencesKey("style")] = style.name
+    p[booleanPreferencesKey("glassAdaptive")] = glassAdaptive
     p[intPreferencesKey("accent")] = accent
     p[stringPreferencesKey("size")] = size.name
     p[intPreferencesKey("textScale")] = textScale

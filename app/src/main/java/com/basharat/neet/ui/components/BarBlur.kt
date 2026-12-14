@@ -199,15 +199,19 @@ private class BarBlurNode :
     }
 }
 
-/** Provides the bar-blur band for a page with a Mochi title bar (status bar + 50 dp bar), or null when the setting is off. */
+/**
+ * Provides the bar-blur band for a page with a Mochi title bar (status bar + 50 dp bar), or null when the setting is off.
+ * [extraBand] extends it below the bar (Syllabus: the pinned column labels sit on the blur, v0.6.0).
+ */
 @androidx.compose.runtime.Composable
-fun ProvideBarBlur(content: @androidx.compose.runtime.Composable () -> Unit) {
+fun ProvideBarBlur(extraBand: androidx.compose.ui.unit.Dp = 0.dp, content: @androidx.compose.runtime.Composable () -> Unit) {
     val s = com.basharat.neet.ui.theme.LocalSettings.current
     val status = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val spec = if (s.ownProgressiveBlur()) {
+    // Test build: a forced Mochi top-bar style (DebugEdgeStyle) turns ours off so Mochi's own blur can be judged alone.
+    val spec = if (s.ownProgressiveBlur() && com.basharat.neet.ui.theme.DebugEdgeStyle.value == null) {
         BarBlurSpec(
-            bandBottom = status + ui.feice.mochi.navigation.MochiTitleBarDefaults.Height + 4.dp,
-            ramp = 44.dp,
+            bandBottom = status + ui.feice.mochi.navigation.MochiTitleBarDefaults.Height + 4.dp + extraBand,
+            ramp = 44.dp + extraBand * 0.5f,
             radius = s.blurRadius(),
         )
     } else {

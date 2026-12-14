@@ -55,6 +55,7 @@ import com.basharat.neet.data.settings.SettingsController
 import com.basharat.neet.data.settings.Speed
 import com.basharat.neet.data.settings.TabLabels
 import com.basharat.neet.data.settings.ThemeMode
+import com.basharat.neet.data.settings.SurfaceStyle
 import com.basharat.neet.data.settings.UiSize
 import com.basharat.neet.data.settings.WeekStart
 import com.basharat.neet.data.settings.WeightStyle
@@ -89,7 +90,7 @@ import ui.feice.mochi.list.MochiListLeadingStyle
 import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.list.MochiListRow
 import ui.feice.mochi.list.MochiListSectionScope
-import ui.feice.mochi.list.mochiListSection
+import com.basharat.neet.ui.components.neetListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
@@ -122,7 +123,21 @@ fun SettingsScreen(nav: MochiNavigator) {
     ProvideBarBlur {
         MochiLazyLargeTitleScaffold(title = "Settings", listState = listState, background = LocalPageVeil.current) {
             item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-            mochiListSection("look", header = "Appearance") {
+            neetListSection(
+                "look",
+                header = "Appearance",
+                footer = if (s.style == SurfaceStyle.Solid) null else glassFooter(),
+            ) {
+                row(key = "style") {
+                    PickerRow("Style", SFIcons.Drop, ios.cyan, SurfaceStyle.entries.map { it.label }, s.style.ordinal) { i ->
+                        c.set { it.copy(style = SurfaceStyle.entries[i]) }
+                    }
+                }
+                if (s.style != SurfaceStyle.Solid) {
+                    row(key = "adaptive") {
+                        SwitchRow("Glass adapts to what's behind", SFIcons.Appearance, ios.gray, s.glassAdaptive) { v -> c.set { it.copy(glassAdaptive = v) } }
+                    }
+                }
                 row(key = "theme") {
                     SegmentRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
                         c.set { it.copy(theme = ThemeMode.entries[i]) }
@@ -135,7 +150,7 @@ fun SettingsScreen(nav: MochiNavigator) {
                     }
                 }
             }
-            mochiListSection("pages") {
+            neetListSection("pages") {
                 row(key = "text") { PageRow(SettingsPage.Text, SFIcons.Textformat, ios.blue, s.size.label, nav) }
                 row(key = "shapes") { PageRow(SettingsPage.Shapes, SFIcons.SquareOnCircle, ios.teal, "${s.cardRadius} pt", nav) }
                 row(key = "effects") {
@@ -143,12 +158,12 @@ fun SettingsScreen(nav: MochiNavigator) {
                 }
                 row(key = "motion") { PageRow(SettingsPage.Motion, SFIcons.Waveform, ios.pink, s.speed.label, nav) }
             }
-            mochiListSection("screens", header = "Screens") {
+            neetListSection("screens", header = "Screens") {
                 row(key = "today") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.orange, null, nav) }
                 row(key = "syllabus") { PageRow(SettingsPage.Syllabus, SFIcons.BookFill, ios.green, null, nav) }
                 row(key = "tabbar") { PageRow(SettingsPage.TabBar, SFIcons.RectangleDock, ios.gray, null, nav) }
             }
-            mochiListSection(
+            neetListSection(
                 "reset",
                 footer = "NEET Tracker ${BuildConfig.VERSION_NAME}. Settings are saved on this phone and never touch your tasks or syllabus.",
             ) {
@@ -185,7 +200,7 @@ fun SettingsSubPage(page: SettingsPage) {
                 when (page) {
                     SettingsPage.Text -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-                        mochiListSection("size", header = "Size", footer = "Regular is the compact iOS size. Large uses your phone's display size as is.") {
+                        neetListSection("size", header = "Size", footer = "Regular is the compact iOS size. Large uses your phone's display size as is.") {
                             row(key = "ui") {
                                 SegmentRow("Interface size", SFIcons.Resize, ios.blue, UiSize.entries.map { it.label }, s.size.ordinal) { i ->
                                     c.set { it.copy(size = UiSize.entries[i]) }
@@ -197,7 +212,7 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
-                        mochiListSection("text", header = "Text", footer = "Off: a large system text size is softened so screens stay tidy. On: follow it fully.") {
+                        neetListSection("text", header = "Text", footer = "Off: a large system text size is softened so screens stay tidy. On: follow it fully.") {
                             row(key = "scale") {
                                 StepperRow("Text size", SFIcons.Textformat, ios.indigo, "${s.textScale}%", s.textScale, 80..130, 5) { v ->
                                     c.set { it.copy(textScale = v) }
@@ -215,7 +230,7 @@ fun SettingsSubPage(page: SettingsPage) {
                     }
                     SettingsPage.Shapes -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-                        mochiListSection("corners", header = "Corners") {
+                        neetListSection("corners", header = "Corners") {
                             row(key = "card") {
                                 SliderRow("Cards", SFIcons.SquareOnCircle, ios.teal, "${s.cardRadius} pt", s.cardRadius.toFloat(), 8f..32f, 11) { v ->
                                     c.set { it.copy(cardRadius = v.toInt()) }
@@ -227,7 +242,7 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
-                        mochiListSection("cells", header = "Day cells") {
+                        neetListSection("cells", header = "Day cells") {
                             row(key = "shape") {
                                 SegmentRow("Cell shape", SFIcons.Grid, ios.orange, CellShape.entries.map { it.label }, s.cellShape.ordinal) { i ->
                                     c.set { it.copy(cellShape = CellShape.entries[i]) }
@@ -236,7 +251,7 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.Effects -> {
-                        mochiListSection(
+                        neetListSection(
                             "blur",
                             header = "Top bar",
                             footer = "Progressive blur gets stronger toward the top of the screen, like iOS. Frosted blurs the whole bar evenly. Needs Android 12 or later.",
@@ -253,7 +268,7 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
-                        mochiListSection("menus", header = "Menus", footer = "Press the ··· and slide onto an option; let go to pick it.") {
+                        neetListSection("menus", header = "Menus", footer = "Press the ··· and slide onto an option; let go to pick it.") {
                             row(key = "style") {
                                 PickerRow("Menus open", SFIcons.EllipsisCircle, ios.gray, MenuStyle.entries.map { it.label }, s.menuStyle.ordinal) { i ->
                                     c.set { it.copy(menuStyle = MenuStyle.entries[i]) }
@@ -265,10 +280,10 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
-                        mochiListSection("fish", header = "Syllabus progress", footer = "Little fish swim in the liquid progress bar on Syllabus. With Reduce motion on the liquid stays still and the fish hide.") {
+                        neetListSection("fish", header = "Syllabus progress", footer = "Little fish swim in the liquid progress bar on Syllabus. With Reduce motion on the liquid stays still and the fish hide.") {
                             row(key = "fish") { SwitchRow("Fish in progress bar", SFIcons.DropFill, ios.cyan, s.progressFish) { v -> c.set { it.copy(progressFish = v) } } }
                         }
-                        mochiListSection("confetti", header = "Confetti") {
+                        neetListSection("confetti", header = "Confetti") {
                             row(key = "on") { SwitchRow("Confetti on ticks", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
                             row(key = "amount") {
                                 SliderRow("Amount", SFIcons.Burst, ios.orange, "${s.confettiAmount}%", s.confettiAmount.toFloat(), 25f..200f, 0, enabled = s.confetti) { v ->
@@ -278,7 +293,7 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.Motion -> {
-                        mochiListSection("motion", header = "Animation", footer = "Reduce motion makes every transition a quick fade or an instant change.") {
+                        neetListSection("motion", header = "Animation", footer = "Reduce motion makes every transition a quick fade or an instant change.") {
                             row(key = "speed") {
                                 SegmentRow("Speed", SFIcons.Speedometer, ios.pink, Speed.entries.map { it.label }, s.speed.ordinal) { i ->
                                     c.set { it.copy(speed = Speed.entries[i]) }
@@ -286,7 +301,7 @@ fun SettingsSubPage(page: SettingsPage) {
                             }
                             row(key = "reduce") { SwitchRow("Reduce motion", SFIcons.Circle, ios.gray, s.reduceMotion) { v -> c.set { it.copy(reduceMotion = v) } } }
                         }
-                        mochiListSection("haptics", header = "Haptics") {
+                        neetListSection("haptics", header = "Haptics") {
                             row(key = "on") { SwitchRow("Haptics", SFIcons.Waveform, ios.red, s.haptics) { v -> c.set { it.copy(haptics = v) } } }
                             row(key = "strength") {
                                 SliderRow("Strength", SFIcons.Waveform, ios.orange, "${s.hapticStrength}%", s.hapticStrength.toFloat(), 20f..150f, 0, enabled = s.haptics) { v ->
@@ -297,12 +312,12 @@ fun SettingsSubPage(page: SettingsPage) {
                     }
                     SettingsPage.Today -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-                        mochiListSection("show", header = "Show") {
+                        neetListSection("show", header = "Show") {
                             row(key = "streak") { SwitchRow("Study streak", SFIcons.FlameFill, ios.orange, s.showStreak) { v -> c.set { it.copy(showStreak = v) } } }
                             row(key = "graph") { SwitchRow("Activity graph", SFIcons.Grid, ios.green, s.showGraph) { v -> c.set { it.copy(showGraph = v) } } }
                             row(key = "done") { SwitchRow("Completed tasks", SFIcons.ChecklistFill, ios.indigo, s.showCompleted) { v -> c.set { it.copy(showCompleted = v) } } }
                         }
-                        mochiListSection("graph", header = "Activity graph") {
+                        neetListSection("graph", header = "Activity graph") {
                             row(key = "weeks") {
                                 val options = WeekOptions
                                 val index = options.indexOf(s.graphWeeks).coerceAtLeast(0)
@@ -318,7 +333,7 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.Syllabus -> {
-                        mochiListSection("grid", header = "Grid") {
+                        neetListSection("grid", header = "Grid") {
                             row(key = "cell") {
                                 SegmentRow("Tick size", SFIcons.Circle, ios.green, GridCell.entries.map { it.label }, s.gridCell.ordinal) { i ->
                                     c.set { it.copy(gridCell = GridCell.entries[i]) }
@@ -329,7 +344,7 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.TabBar -> {
-                        mochiListSection("bar", header = "Tab bar", footer = "Shrinking tucks the bar into a small circle while you scroll down.") {
+                        neetListSection("bar", header = "Tab bar", footer = "Shrinking tucks the bar into a small circle while you scroll down.") {
                             row(key = "labels") {
                                 PickerRow("Labels", SFIcons.RectangleDock, ios.gray, TabLabels.entries.map { it.label }, s.tabLabels.ordinal) { i ->
                                     c.set { it.copy(tabLabels = TabLabels.entries[i]) }
@@ -342,6 +357,14 @@ fun SettingsSubPage(page: SettingsPage) {
             }
         }
     }
+}
+
+/** What the chosen glass does on this phone (Mochi's Liquid Glass needs Android 13 for the full effect). */
+private fun glassFooter(): String = when {
+    android.os.Build.VERSION.SDK_INT >= 33 ->
+        "Tab bar, + button, top-bar buttons, menus, sheets and alerts float as Liquid Glass. Adapting flips the glass light or dark to suit what is under it."
+    android.os.Build.VERSION.SDK_INT >= 31 -> "This Android version shows a simpler frosted glass (no refraction)."
+    else -> "This Android version can't draw glass, so floating surfaces stay solid."
 }
 
 private val WeekOptions = listOf(0, 8, 12, 16, 20, 26)
@@ -503,7 +526,7 @@ private fun PreviewCard(modifier: Modifier = Modifier) {
     val s = LocalSettings.current
     val cs = MochiTheme.colorScheme
     val app = LocalAppColors.current
-    val shape = remember(s.cardRadius) { MochiRoundedRectangle(s.cardRadius.dp) }
+    val shape = com.basharat.neet.ui.components.cardShape()
     Column(
         modifier
             .fillMaxWidth()

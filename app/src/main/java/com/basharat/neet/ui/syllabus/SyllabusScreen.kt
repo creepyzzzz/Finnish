@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -104,7 +105,10 @@ import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.haptic.MochiFeedbackKind
 import ui.feice.mochi.list.MochiListDefaults
-import ui.feice.mochi.list.mochiListSection
+import ui.feice.mochi.list.MochiListSectionHeader
+import ui.feice.mochi.list.LocalMochiListItemSpacing
+import ui.feice.mochi.effect.mask.mochiScrollFadeMask
+import com.basharat.neet.ui.components.neetListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiNavigator
@@ -179,7 +183,7 @@ fun SyllabusScreen(
 
     TabReselect { listState.animateScrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
-        ProvideBarBlur {
+        ProvideBarBlur(extraBand = PinnedHeight) {
         MochiLazyLargeTitleScaffold(
             title = "Syllabus",
             listState = listState,
@@ -214,11 +218,19 @@ fun SyllabusScreen(
             }
             item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, percent = settings.syllabusPercent, fish = settings.progressFish) } }
             if (ui != null && columns.isNotEmpty()) {
+                // The first class heading ("Class 11") comes first, then the column labels right above the ticks they
+                // name (v0.5.0 put the labels above the heading, which read as labels for the heading).
+                val firstHeading = ui.groups.firstOrNull()?.takeIf { settings.classHeaders }?.let { "Class ${it.classLevel}" }
                 item(key = GridHeaderKey, contentType = "grid-header") {
-                    Box(Modifier.barBlur()) { GridHeader(columns = columns, strip = strip, onStripWidth = { if (it != stripPx) stripPx = it }, onExplain = explain) }
+                    // Sit the labels right on top of the card: drawn one list gap lower than laid out.
+                    val gap = LocalMochiListItemSpacing.current
+                    Column(Modifier.barBlur().graphicsLayer { translationY = (gap - 2.dp).toPx().coerceAtLeast(0f) }) {
+                        if (firstHeading != null) MochiListSectionHeader(firstHeading)
+                        GridHeader(columns = columns, strip = strip, onStripWidth = { if (it != stripPx) stripPx = it }, onExplain = explain)
+                    }
                 }
-                ui.groups.forEach { group ->
-                    chapterSection(group = group, columns = columns, strip = strip, tick = tick, nav = nav, vm = vm, headers = settings.classHeaders)
+                ui.groups.forEachIndexed { gi, group ->
+                    chapterSection(group = group, columns = columns, strip = strip, tick = tick, nav = nav, vm = vm, headers = settings.classHeaders && gi > 0)
                 }
                 item(key = "grid-footer", contentType = "footer") {
                     Text(
@@ -236,13 +248,12 @@ fun SyllabusScreen(
         if (ui != null && columns.isNotEmpty()) {
             PinnedHeader(
                 visible = pinned,
-                subject = subject,
                 columns = columns,
                 strip = strip,
                 onExplain = explain,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = pinTop + 2.dp, start = 16.dp, end = 16.dp),
+                    .padding(top = pinTop),
             )
         }
     }
@@ -260,7 +271,7 @@ private fun LazyListScope.chapterSection(
     headers: Boolean,
 ) {
     val last = group.rows.lastIndex
-    mochiListSection(group.key, header = if (headers) "Class ${group.classLevel}" else null) {
+    neetListSection(group.key, header = if (headers) "Class ${group.classLevel}" else null) {
         rows(group.rows.withIndex().toList(), key = { it.value.id }, contentType = { "chapter" }) { (index, row) ->
             Box(Modifier.barBlur()) { GridRow(
                 row = row,
@@ -424,7 +435,7 @@ private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExpla
         )
     }
     if (strip.scrolls) {
-        Box(Modifier.fillMaxWidth().edgeFades(strip.scroll, LocalPageVeil.current)) {
+        Box(Modifier.fillMaxWidth().mochiScrollFadeMask(strip.scroll, FadeExtent, vertical = false)) {
             Row(Modifier.horizontalScroll(strip.scroll)) { columns.forEach { Label(it, Modifier.width(ScrollCell)) } }
         }
     } else {
@@ -433,13 +444,14 @@ private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExpla
 }
 
 /**
- * The labels pinned under the top bar while the chapters scroll: a slim card with the subject's colour dot and
- * the same labels at the same x as the ticks. It fades and drops in on a spring and stays out of composition hidden.
+ * The column labels pinned under the top bar while the chapters scroll (v0.6.0 redesign): no card, no dot. They sit
+ * on the progressive blur (the band is extended by [PinnedHeight] on this page) under a light veil that fades out, with the labels at
+ * exactly the x of the tick columns (same start inset, same end padding, same equal cells or the same shared scroll).
+ * It fades and drops in on a spring and leaves composition when hidden.
  */
 @Composable
 private fun PinnedHeader(
     visible: Boolean,
-    subject: Subject,
     columns: ImmutableList<ColumnUi>,
     strip: Strip,
     onExplain: (String) -> Unit,
@@ -452,30 +464,33 @@ private fun PinnedHeader(
         label = "pinned",
     )
     if (shown <= 0.001f && !visible) return
-    val card = MochiListDefaults.colors().container
-    val dot = subjectColor(subject)
-    Row(
+    val veil = LocalPageVeil.current
+    Box(
         modifier
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = shown
                 translationY = (1f - shown) * -6.dp.toPx()
-                shape = PinnedShape
-                clip = true
-                shadowElevation = 2.dp.toPx() * shown
             }
-            .background(card)
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .drawBehind {
+                // The rows under it are already blurred (the Syllabus blur band reaches this far); a light veil of the
+                // page colour that thins out downward keeps the labels legible and ends without an edge.
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to veil.copy(alpha = 0.3f),
+                        0.3f to veil.copy(alpha = 0.86f),
+                        0.72f to veil.copy(alpha = 0.86f),
+                        1f to veil.copy(alpha = 0f),
+                    ),
+                )
+            }
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
     ) {
-        Box(Modifier.width(tickInset()), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(8.dp).background(dot, MochiCapsule).semantics { contentDescription = subject.title })
+        Row(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd)) {
+            Box(Modifier.weight(1f)) { ColumnLabels(columns, strip, onExplain) }
         }
-        Box(Modifier.weight(1f).padding(end = StripEnd)) { ColumnLabels(columns, strip, onExplain) }
     }
 }
-
-private val PinnedShape = MochiRoundedRectangle(14.dp)
 
 /**
  * One chapter: number, name (two lines max, balanced, never hyphenated) and "3/6" on top, the ticks underneath.
@@ -503,7 +518,7 @@ private fun GridRow(
             .fillMaxWidth()
             .mochiNavSource(
                 key = Routes.chapterSource(row.id),
-                cornerRadius = if (first || last) MochiListDefaults.SectionCorner else 0.dp,
+                cornerRadius = if (first || last) com.basharat.neet.ui.components.cardCorner() else 0.dp,
                 color = MochiDefaults.groupedContainer(),
             )
             .indication(press, remember(highlight) { RowHighlight(highlight) }),
@@ -518,7 +533,7 @@ private fun GridRow(
                     onClickLabel = "Open chapter",
                     onClick = onOpen,
                 )
-                .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = 10.dp),
+                .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = (LocalSettings.current.rows.vPad + 2).dp),
             verticalAlignment = Alignment.Top,
         ) {
             Text(
@@ -547,9 +562,9 @@ private fun GridRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd, bottom = 4.dp)) {
+        Box(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd, bottom = (LocalSettings.current.rows.vPad / 2).dp)) {
             if (strip.scrolls) {
-                Box(Modifier.fillMaxWidth().edgeFades(strip.scroll, card)) {
+                Box(Modifier.fillMaxWidth().mochiScrollFadeMask(strip.scroll, FadeExtent, vertical = false)) {
                     Row(Modifier.horizontalScroll(strip.scroll), verticalAlignment = Alignment.CenterVertically) {
                         columns.forEachIndexed { i, c ->
                             StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.width(ScrollCell), tick)
@@ -567,27 +582,11 @@ private fun GridRow(
     }
 }
 
-/**
- * Soft fades in the card colour at the strip's edges while there is more to scroll that way.
- * Draw-only; reads the scroll in the draw phase.
- */
-private fun Modifier.edgeFades(scroll: ScrollState, card: Color, width: Dp = 18.dp): Modifier = drawWithContent {
-    drawContent()
-    val w = width.toPx()
-    if (scroll.value < scroll.maxValue) {
-        drawRect(
-            brush = Brush.horizontalGradient(listOf(card.copy(alpha = 0f), card), startX = size.width - w, endX = size.width),
-            topLeft = Offset(size.width - w, 0f),
-            size = Size(w, size.height),
-        )
-    }
-    if (scroll.value > 0) {
-        drawRect(
-            brush = Brush.horizontalGradient(listOf(card, card.copy(alpha = 0f)), startX = 0f, endX = w),
-            size = Size(w, size.height),
-        )
-    }
-}
+/** Mochi's scroll fade mask on the tick strips (a real alpha mask, so it works on cards, the page and the blur). */
+private val FadeExtent = 20.dp
+
+/** How far the pinned labels reach below the top bar (the Syllabus blur band is extended by this). */
+private val PinnedHeight = 40.dp
 
 /** A 44 dp touch target around a small (24-28 dp, "Tick size" setting) Reminders-style round check. */
 @Composable

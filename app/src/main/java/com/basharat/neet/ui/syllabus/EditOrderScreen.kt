@@ -55,7 +55,7 @@ import com.basharat.neet.ui.icons.SFIcon
 import com.basharat.neet.ui.icons.SFIcons
 import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
-import ui.feice.mochi.list.MochiListSection
+import com.basharat.neet.ui.components.NeetListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiTitleBar
 import ui.feice.mochi.navigation.MochiTitleBarDefaults
@@ -66,10 +66,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import ui.feice.mochi.theme.MochiTheme
 
-private val RowCorner = MochiListDefaults.SectionCorner
-private val ShapeBoth = MochiRoundedRectangle(RowCorner)
-private val ShapeTop = ContinuousRoundedRectangle(RowCorner, RowCorner, 0.dp, 0.dp, MochiContinuity)
-private val ShapeBottom = ContinuousRoundedRectangle(0.dp, 0.dp, RowCorner, RowCorner, MochiContinuity)
 private val ShapeLifted = MochiRoundedRectangle(16.dp)
 
 /*
@@ -158,7 +154,7 @@ fun EditOrderScreen(subject: Subject) {
                 }
                 item(key = "reset", contentType = "reset") {
                     Column(Modifier.padding(top = 28.dp)) {
-                        MochiListSection(footer = "Class 11 by NCERT chapter number, then Class 12.") {
+                        NeetListSection(footer = "Class 11 by NCERT chapter number, then Class 12.") {
                             MochiListButton(text = "Reset to NCERT order", onClick = { confirmReset = true })
                         }
                     }
@@ -202,11 +198,12 @@ private fun OrderRow(
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     val colors = MochiListDefaults.colors()
+    val corner = com.basharat.neet.ui.components.cardCorner()
     val shape = when {
         lifted -> ShapeLifted
-        first && last -> ShapeBoth
-        first -> ShapeTop
-        last -> ShapeBottom
+        first && last -> MochiRoundedRectangle(corner)
+        first -> ContinuousRoundedRectangle(corner, corner, 0.dp, 0.dp, MochiContinuity)
+        last -> ContinuousRoundedRectangle(0.dp, 0.dp, corner, corner, MochiContinuity)
         else -> RectangleShape
     }
     val divider = colors.divider
