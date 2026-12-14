@@ -75,6 +75,7 @@ import com.basharat.neet.ui.icons.SFIcon
 import com.basharat.neet.ui.icons.SFIcons
 import com.basharat.neet.ui.theme.AppType
 import com.basharat.neet.ui.theme.LocalPageVeil
+import com.basharat.neet.ui.theme.ownProgressiveBlur
 import com.basharat.neet.ui.theme.subjectColor
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -181,9 +182,26 @@ fun SyllabusScreen(
         }
     }
 
+    // The pinned labels' show animation and measured height feed the top-bar blur, so the blur reaches under them
+    // only while they are shown (v0.7.0; v0.6.0 always extended it by a fixed 40 dp).
+    val reduce = mochiReduceMotion()
+    val pinShown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(pinned, reduce) {
+        if (reduce) pinShown.snapTo(if (pinned) 1f else 0f) else pinShown.animateTo(if (pinned) 1f else 0f, spring(dampingRatio = 1f, stiffness = 700f))
+    }
+    val pinHeight = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val blurExtra = remember(pinShown, pinHeight) {
+        com.basharat.neet.ui.components.BarBlurExtra(
+            progress = { pinShown.value },
+            heightPx = { pinHeight.floatValue },
+            tail = PinnedBlurTail,
+            ramp = PinnedBlurRamp,
+        )
+    }
+
     TabReselect { listState.animateScrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
-        ProvideBarBlur(extraBand = PinnedHeight) {
+        ProvideBarBlur(extra = blurExtra) {
         MochiLazyLargeTitleScaffold(
             title = "Syllabus",
             listState = listState,
@@ -191,7 +209,7 @@ fun SyllabusScreen(
             actions = {
                 // Mochi's own iOS 26 menu (its "Select list" demo): the ··· morphs into the menu on a spring, and
                 // pressing it and sliding onto an option selects it on release.
-                MochiIconDropdown(
+                com.basharat.neet.ui.components.NeetBarIconDropdown(
                     expanded = menu,
                     onExpandedChange = { menu = it },
                     items = menuItems,
@@ -204,7 +222,6 @@ fun SyllabusScreen(
                         itemLayout = MochiItemLayout.Ios,
                         align = MochiAlign.End,
                     ),
-                    size = 44.dp,
                 ) { SFIcon(SFIcons.Ellipsis) }
             },
         ) {
@@ -248,6 +265,9 @@ fun SyllabusScreen(
         if (ui != null && columns.isNotEmpty()) {
             PinnedHeader(
                 visible = pinned,
+                shown = { pinShown.value },
+                onHeight = { pinHeight.floatValue = it.toFloat() },
+                barTop = pinTop,
                 columns = columns,
                 strip = strip,
                 onExplain = explain,
@@ -410,11 +430,16 @@ private fun GridHeader(columns: ImmutableList<ColumnUi>, strip: Strip, onStripWi
 }
 
 @Composable
-private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExplain: (String) -> Unit) {
+private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExplain: (String) -> Unit, vibrant: Boolean = false) {
     val cs = MochiTheme.colorScheme
-    val style = MochiTheme.textStyles.footnote.copy(
+    val footnote = MochiTheme.textStyles.footnote
+    // Pinned on the blur (v0.7.0): iOS-vibrancy-like labels, the primary label colour at high opacity and two weight
+    // steps above the footnote weight (so the Font weight setting still applies). In the list: secondary, Medium.
+    val weight = if (vibrant) FontWeight(((footnote.fontWeight ?: FontWeight.Normal).weight + 200).coerceAtMost(900)) else FontWeight.Medium
+    val labelColor = if (vibrant) cs.onSurface.copy(alpha = if (cs.isDark) 0.92f else 0.84f) else cs.onSurfaceVariant
+    val style = footnote.copy(
         textAlign = TextAlign.Center,
-        fontWeight = FontWeight.Medium,
+        fontWeight = weight,
         hyphens = Hyphens.None,
         fontFeatureSettings = Tabular,
     )
@@ -423,7 +448,7 @@ private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExpla
         Text(
             text = shortColumnLabel(c.name),
             style = style,
-            color = cs.onSurfaceVariant,
+            color = labelColor,
             maxLines = 1,
             softWrap = false,
             minFontScale = 0.72f,
@@ -444,50 +469,65 @@ private fun ColumnLabels(columns: ImmutableList<ColumnUi>, strip: Strip, onExpla
 }
 
 /**
- * The column labels pinned under the top bar while the chapters scroll (v0.6.0 redesign): no card, no dot. They sit
- * on the progressive blur (the band is extended by [PinnedHeight] on this page) under a light veil that fades out, with the labels at
- * exactly the x of the tick columns (same start inset, same end padding, same equal cells or the same shared scroll).
- * It fades and drops in on a spring and leaves composition when hidden.
+ * The column labels pinned under the top bar while the chapters scroll: no card, no dot. v0.7.0: they are part of the
+ * top bar's progressive blur. The Syllabus blur band follows this strip's show animation and measured height
+ * ([BarBlurExtra]), so the same blur continues from the bar under the labels at full strength and fades out in the
+ * strip's lower padding (no solid band, no seam, nothing sharp ghosting through). The veil here only continues the
+ * bar's own translucent veil (the value it has at the bar's lower edge, thinning to nothing), and the labels are drawn
+ * with vibrant (high-contrast, heavier) colour to stay legible on the blur. With the blur off (or Android 11 and below)
+ * the bar is a solid fade, so the strip continues it with a solid page-colour veil instead.
+ * Labels sit at exactly the x of the tick columns (same start inset, same end padding, same equal cells or the same
+ * shared scroll). It fades and drops in on a spring and leaves composition when hidden.
  */
 @Composable
 private fun PinnedHeader(
     visible: Boolean,
+    shown: () -> Float,
+    onHeight: (Int) -> Unit,
+    barTop: Dp,
     columns: ImmutableList<ColumnUi>,
     strip: Strip,
     onExplain: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reduce = mochiReduceMotion()
-    val shown by animateFloatAsState(
-        if (visible) 1f else 0f,
-        if (reduce) snap() else spring(dampingRatio = 1f, stiffness = 700f),
-        label = "pinned",
-    )
-    if (shown <= 0.001f && !visible) return
+    if (shown() <= 0.001f && !visible) return
     val veil = LocalPageVeil.current
+    // Same condition as ProvideBarBlur (this strip is drawn outside it, so LocalBarBlur is not visible here).
+    val blurred = LocalSettings.current.ownProgressiveBlur() && com.basharat.neet.ui.theme.DebugEdgeStyle.value == null
+    val dark = MochiTheme.colorScheme.isDark
+    val density = LocalDensity.current
+    // Alpha of Mochi's TranslucentFade veil (AppTheme: fill 0.5 light / 0.45 dark, 10 dp extent) at the bar's lower edge.
+    val barEdgeVeil = remember(barTop, dark, density) {
+        with(density) {
+            val e = 10.dp.toPx()
+            (if (dark) 0.45f else 0.5f) * e / (barTop.toPx() + e)
+        }
+    }
     Box(
         modifier
             .fillMaxWidth()
+            .onSizeChanged { onHeight(it.height) }
             .graphicsLayer {
-                alpha = shown
-                translationY = (1f - shown) * -6.dp.toPx()
+                val k = shown()
+                alpha = k
+                translationY = (1f - k) * -6.dp.toPx()
             }
             .drawBehind {
-                // The rows under it are already blurred (the Syllabus blur band reaches this far); a light veil of the
-                // page colour that thins out downward keeps the labels legible and ends without an edge.
-                drawRect(
+                val brush = if (blurred) {
+                    Brush.verticalGradient(0f to veil.copy(alpha = barEdgeVeil), 1f to veil.copy(alpha = 0f))
+                } else {
                     Brush.verticalGradient(
-                        0f to veil.copy(alpha = 0.3f),
-                        0.3f to veil.copy(alpha = 0.86f),
-                        0.72f to veil.copy(alpha = 0.86f),
+                        0f to veil,
+                        0.62f to veil.copy(alpha = 0.92f),
                         1f to veil.copy(alpha = 0f),
-                    ),
-                )
+                    )
+                }
+                drawRect(brush)
             }
-            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd)) {
-            Box(Modifier.weight(1f)) { ColumnLabels(columns, strip, onExplain) }
+            Box(Modifier.weight(1f)) { ColumnLabels(columns, strip, onExplain, vibrant = true) }
         }
     }
 }
@@ -582,11 +622,17 @@ private fun GridRow(
     }
 }
 
-/** Mochi's scroll fade mask on the tick strips (a real alpha mask, so it works on cards, the page and the blur). */
-private val FadeExtent = 20.dp
+/**
+ * Mochi's scroll fade mask on the tick strips and labels (a real alpha mask, so it works on cards, the page and the
+ * blur). 14 dp since v0.7.0 (20 dp before: the owner found the side fades a little wide).
+ */
+private val FadeExtent = 14.dp
 
-/** How far the pinned labels reach below the top bar (the Syllabus blur band is extended by this). */
-private val PinnedHeight = 40.dp
+/** The Syllabus blur band reaches this far past the pinned labels' bottom edge (v0.7.0). */
+private val PinnedBlurTail = 6.dp
+
+/** Length of the blur's fade-out while the labels are pinned (shorter than the bar's 44 dp so the labels sit on full blur). */
+private val PinnedBlurRamp = 30.dp
 
 /** A 44 dp touch target around a small (24-28 dp, "Tick size" setting) Reminders-style round check. */
 @Composable

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Mochi's MochiSwipeRow (iOS 26 separate capsules, rubber band, full swipe, one open row at a time, a11y actions)
-// with one change: the action capsules are drawn as a gooey metaball chain (Mochi's drawMochiMetaball) instead of
+// with one change: the action capsules are drawn as a gooey chain (capsules joined by metaball necks, v0.7.0 plain paths) instead of
 // separate flat capsules. See GooActions below. Gesture handling is Mochi's, untouched.
 
 package com.basharat.neet.ui.components
@@ -17,10 +17,6 @@ import ui.feice.mochi.list.MochiSwipeAction
 import ui.feice.mochi.list.SwipeRowGroup
 import ui.feice.mochi.list.swipeActionRect
 import androidx.compose.ui.draw.drawBehind
-import ui.feice.mochi.effect.metaball.MochiBlob
-import ui.feice.mochi.effect.metaball.MochiMetaballColors
-import ui.feice.mochi.effect.metaball.MochiMetaballFrame
-import ui.feice.mochi.effect.metaball.drawMochiMetaball
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -78,6 +74,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import ui.feice.mochi.basic.Text
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
@@ -610,6 +609,73 @@ private fun smoothstepGoo(e0: Float, e1: Float, x: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+/** Centre of the end circle of capsule [r] (radius [radius]) that faces [toward]. */
+private fun facingCentre(r: Rect, radius: Float, toward: Rect): Offset {
+    val y = r.center.y
+    return if (toward.center.x >= r.center.x) Offset(r.right - radius, y) else Offset(r.left + radius, y)
+}
+
+/**
+ * Metaball neck (the classic two-circle bridge) from the circle at [ca] (radius [ra]) to the facing end of capsule [b],
+ * filled with a gradient from [colorA] to [colorB]. [reach] = how far apart (gap between the circles) the neck still
+ * holds; it thins smoothly to nothing as the gap grows to [reach], so it pinches off instead of snapping. Plain path
+ * drawing: same result on every GPU.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.gooNeck(
+    path: androidx.compose.ui.graphics.Path,
+    ca: Offset,
+    ra: Float,
+    b: Rect,
+    colorA: Color,
+    colorB: Color,
+    reach: Float,
+) {
+    val rb = min(b.width, b.height) / 2f
+    if (ra < 0.5f || rb < 0.5f || reach <= 0.5f) return
+    val cb = if (b.center.x >= ca.x) Offset(b.left + rb, b.center.y) else Offset(b.right - rb, b.center.y)
+    val dx = cb.x - ca.x
+    val dy = cb.y - ca.y
+    val d = kotlin.math.sqrt(dx * dx + dy * dy)
+    if (d <= abs(ra - rb) + 0.5f) return // one circle inside the other: no neck needed
+    val gap = d - ra - rb
+    if (gap >= reach) return
+    val v = 0.5f * (1f - smoothstepGoo(0f, reach, gap.coerceAtLeast(0f)))
+    if (v <= 0.01f) return
+    val pi = Math.PI.toFloat()
+    val overlap = d < ra + rb
+    val u1 = if (overlap) kotlin.math.acos(((ra * ra + d * d - rb * rb) / (2f * ra * d)).coerceIn(-1f, 1f)) else 0f
+    val u2 = if (overlap) kotlin.math.acos(((rb * rb + d * d - ra * ra) / (2f * rb * d)).coerceIn(-1f, 1f)) else 0f
+    val between = kotlin.math.atan2(dy, dx)
+    val maxSpread = kotlin.math.acos(((ra - rb) / d).coerceIn(-1f, 1f))
+    val a1 = between + u1 + (maxSpread - u1) * v
+    val a2 = between - u1 - (maxSpread - u1) * v
+    val a3 = between + pi - u2 - (pi - u2 - maxSpread) * v
+    val a4 = between - pi + u2 + (pi - u2 - maxSpread) * v
+    fun at(c: Offset, r: Float, ang: Float) = Offset(c.x + r * kotlin.math.cos(ang), c.y + r * kotlin.math.sin(ang))
+    val p1 = at(ca, ra, a1)
+    val p2 = at(ca, ra, a2)
+    val p3 = at(cb, rb, a3)
+    val p4 = at(cb, rb, a4)
+    val p13 = (p1 - p3).getDistance()
+    val d2 = min(v * 2.4f, p13 / (ra + rb)) * min(1f, d * 2f / (ra + rb))
+    val h1 = at(p1, ra * d2, a1 - pi / 2f)
+    val h2 = at(p2, ra * d2, a2 + pi / 2f)
+    val h3 = at(p3, rb * d2, a3 + pi / 2f)
+    val h4 = at(p4, rb * d2, a4 - pi / 2f)
+    path.rewind()
+    path.moveTo(p1.x, p1.y)
+    path.cubicTo(h1.x, h1.y, h3.x, h3.y, p3.x, p3.y)
+    path.lineTo(p4.x, p4.y)
+    path.cubicTo(h4.x, h4.y, h2.x, h2.y, p2.x, p2.y)
+    path.close()
+    val brush = if (colorA == colorB) {
+        androidx.compose.ui.graphics.SolidColor(colorA)
+    } else {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colorA, colorB), startX = ca.x, endX = cb.x)
+    }
+    drawPath(path, brush)
+}
+
 /** 松手时甩得比这快就按方向开合：短短一甩也能打开（只走了一小段，按位置投影会弹回去） */
 private val SwipeFlingVelocity = 250.dp
 
@@ -627,6 +693,9 @@ private val ActionGap = 8.dp
 
 /** 胶囊上、下与外侧边界使用相同内缩。 */
 private val ActionInset = 8.dp
+
+/** Least space between a swipe action's icon and its capsule's edge (v0.7.0). */
+private val IconPad = 5.dp
 
 /** 按需懒创建全滑、删除收起与触发脉动动画，静止列表行零额外 Animatable 分配 */
 @Stable
@@ -715,60 +784,48 @@ private fun SwipeActions(
 
     val reduce = ui.feice.mochi.anim.mochiReduceMotion()
     val fuseMax = with(density) { GooFuse.toPx() }
-    val renderers = remember(n) { List(n) { ui.feice.mochi.effect.metaball.MochiMetaballRenderer() } }
+    val neck = remember { androidx.compose.ui.graphics.Path() }
+    // v0.7.0: the goo is drawn with plain paths (capsules + a metaball neck, see gooNeck) instead of Mochi's metaball
+    // renderer. On the owner's phone (Android 15 GPU) the renderer's two-colour pass made the trailing (swipe-left)
+    // capsules vanish; plain paths draw the same on every GPU and on both sides.
     val goo = Modifier.drawBehind {
         if (revealed() <= 0.5f) return@drawBehind
         val frames = Array(n) { frame(it) }
         // How far the row is open on this side: 0..1 (more while over-dragging).
         val open = (revealed() / (n * slotPx).coerceAtLeast(1f)).coerceIn(0f, 1.5f)
         val t = armT().coerceIn(0f, 1f)
-        val nearest = frames[n - 1]
-        if (reduce || nearest.width <= 0f) {
-            for (i in n - 1 downTo 0) {
-                val f = frames[i]
-                if (f.width <= 0f || f.height <= 0f) continue
-                val r = min(f.width, f.height) / 2f
-                drawRoundRect(actions[i].color, f.topLeft, f.size, androidx.compose.ui.geometry.CornerRadius(r))
+        val nearestIndex = (n - 1 downTo 0).firstOrNull { frames[it].width > 0.5f && frames[it].height > 0.5f }
+        if (!reduce && nearestIndex != null) {
+            // 1. The capsule nearest the row is pulled out of the row's edge: a bump on the edge joined to it by a
+            //    neck that thins as the row opens and pinches off just before it is fully open.
+            val nearest = frames[nearestIndex]
+            val tether = 1f - smoothstepGoo(0.55f, 0.95f, open)
+            val edgeX = if (fromEnd) dimensions[0] - revealed() else revealed()
+            val rootR = nearest.height * 0.36f * tether
+            val c0 = actions[nearestIndex].color
+            if (rootR > 0.5f) {
+                val rootColor = c0.copy(alpha = c0.alpha * tether.coerceIn(0f, 1f))
+                drawCircle(rootColor, rootR, Offset(edgeX, nearest.center.y))
+                gooNeck(neck, Offset(edgeX, nearest.center.y), rootR, nearest, rootColor, c0, fuseMax * tether + rootR)
             }
-            return@drawBehind
-        }
-        // 1. The capsule nearest the row is pulled out of the row's edge: a bump on the edge joined to it by a neck
-        //    that thins as the row opens and pinches off just before it is fully open.
-        val tether = 1f - smoothstepGoo(0.55f, 0.95f, open)
-        val edgeX = if (fromEnd) dimensions[0] - revealed() else revealed()
-        val rootH = nearest.height * 0.36f * tether
-        val root = androidx.compose.ui.geometry.Rect(edgeX - rootH, nearest.center.y - rootH, edgeX + rootH, nearest.center.y + rootH)
-        val c0 = actions[n - 1].color
-        run {
-            drawMochiMetaball(
-                renderers[n - 1],
-                MochiMetaballFrame(
-                    a = MochiBlob(root, rootH),
-                    b = MochiBlob(nearest, min(nearest.width, nearest.height) / 2f),
-                    fuse = fuseMax * tether,
-                    blend = 0f,
-                ),
-                MochiMetaballColors(c0.copy(alpha = c0.alpha * tether.coerceIn(0f, 1f)), c0, Color.Transparent),
-            )
-        }
-        // 2. Neighbouring capsules: separate at rest (iOS 26); when a full swipe arms, the first one swallows the
-        //    others through metaball necks and splits back off them on the way back.
-        for (i in n - 2 downTo 0) {
-            val a = frames[i + 1]
-            val b = frames[i]
-            if (b.width <= 0f || b.height <= 0f) continue
-            run {
-                drawMochiMetaball(
-                    renderers[i],
-                    MochiMetaballFrame(
-                        a = MochiBlob(a, min(a.width, a.height) / 2f),
-                        b = MochiBlob(b, min(b.width, b.height) / 2f),
-                        fuse = fuseMax * t,
-                        blend = 1f,
-                    ),
-                    MochiMetaballColors(actions[i + 1].color, actions[i].color, Color.Transparent),
-                )
+            // 2. Neighbouring capsules: separate at rest (iOS 26); when a full swipe arms, the first one swallows the
+            //    others through necks and splits back off them on the way back.
+            if (t > 0.001f) {
+                for (i in n - 2 downTo 0) {
+                    val a = frames[i + 1]
+                    val b = frames[i]
+                    if (a.width <= 0.5f || a.height <= 0.5f || b.width <= 0.5f || b.height <= 0.5f) continue
+                    val ra = min(a.width, a.height) / 2f
+                    gooNeck(neck, facingCentre(a, ra, toward = b), ra, b, actions[i + 1].color, actions[i].color, fuseMax * t)
+                }
             }
+        }
+        // 3. The capsules themselves, the first one (the full-swipe one) on top.
+        for (i in n - 1 downTo 0) {
+            val f = frames[i]
+            if (f.width <= 0f || f.height <= 0f) continue
+            val r = min(f.width, f.height) / 2f
+            drawRoundRect(actions[i].color, f.topLeft, f.size, androidx.compose.ui.geometry.CornerRadius(r))
         }
     }
 
@@ -847,6 +904,10 @@ private fun SwipeActionButton(
             )
             .mochiPressGlow(rememberMochiGlowState(), shape)
             .clip(CircleShape)
+            .semantics {
+                contentDescription = action.label
+                role = androidx.compose.ui.semantics.Role.Button
+            }
             .pointerInput(action) { detectTapGestures { onClick() } },
     ) {
         // 文字区固定是静止时按钮的宽度：按钮窄的时候被裁掉一部分（同时淡出），拉宽时按 bias 从居中滑到贴边
@@ -869,34 +930,26 @@ private fun SwipeActionButton(
                     scaleY = 0.8f + 0.2f * f
                 },
             content = {
-            action.icon?.invoke(action.contentColor)
-            // 标题变了（比如「已读」↔「未读」）模糊替换，不瞬切
-            MochiBlurText(
-                action.label,
-                color = action.contentColor,
-                style = MochiTheme.textStyles.labelLarge,
-                maxLines = 1,
-                contentAlignment = Alignment.Center,
-            )
+                // v0.7.0: icon only (the label is the button's content description and the row's a11y action).
+                // v0.6.0 stacked icon over label, which overlapped the capsule's top and bottom on the owner's phone.
+                action.icon?.invoke(action.contentColor)
+                    ?: Text(action.label.take(1), color = action.contentColor, style = MochiTheme.textStyles.labelLarge, maxLines = 1)
             },
         ) { ms, c ->
-            // Icon over label when both fit the capsule's height; at large text sizes on a one-line row they do not,
-            // so the label is dropped (it stays the action's accessibility label) and the icon sits centred (v0.6.0).
-            val ps = ms.map { it.measure(c.copy(minWidth = 0, minHeight = 0)) }
-            val icon = if (ps.size > 1) ps[0] else null
-            val label = ps.last()
-            val avail = if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE
-            val both = icon != null && icon.height + label.height <= avail
-            val w = if (both) maxOf(icon!!.width, label.width) else (icon ?: label).width
-            val h = if (both) icon!!.height + label.height else (icon ?: label).height
+            // The icon is scaled down (never up) so it always fits inside the capsule with IconPad around it, whatever
+            // the row height, text size or interface size.
+            val p = ms.first().measure(Constraints())
+            val pad = IconPad.roundToPx()
+            val availH = if (c.hasBoundedHeight) c.maxHeight - 2 * pad else Int.MAX_VALUE
+            val availW = if (c.hasBoundedWidth) c.maxWidth - 2 * pad else Int.MAX_VALUE
+            val fit = min(1f, min(availH.toFloat() / p.height.coerceAtLeast(1), availW.toFloat() / p.width.coerceAtLeast(1)))
+                .coerceAtLeast(0.2f)
+            val w = if (c.hasBoundedWidth) min(p.width, c.maxWidth) else p.width
+            val h = if (c.hasBoundedHeight) min(p.height, c.maxHeight) else p.height
             layout(w, h) {
-                if (both) {
-                    icon!!.place((w - icon.width) / 2, 0)
-                    label.place((w - label.width) / 2, icon.height)
-                } else if (icon != null) {
-                    icon.place((w - icon.width) / 2, 0)
-                } else {
-                    label.place(0, 0)
+                p.placeWithLayer((w - p.width) / 2, (h - p.height) / 2) {
+                    scaleX = fit
+                    scaleY = fit
                 }
             }
         }

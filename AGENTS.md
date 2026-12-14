@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.6.0 (versionCode 6).
+Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.7.0 (versionCode 7).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -123,7 +123,7 @@ app/src/main/java/com/basharat/neet/
     theme/AppTheme.kt      AppTheme, palette, subjectColor, columnIcon, NeetPage / LocalPageVeil (flat)
     theme/Type.kt          SF fonts, SfTextStyles, AppType
     icons/                 SFIcons (generated), SFIcon, SFIconProvider
-    components/            RoundCheck, Confetti, LiquidProgressBar (Syllabus progress), BarBlur, TaskLine
+    components/            RoundCheck, Confetti, LiquidProgressBar (Syllabus progress), BarBlur, TaskLine, GooSwipeRow, NeetListSection, NeetBarIconDropdown
     today/                 TodayScreen (progress card, tasks + lists with subtasks, quiet swipe rows, inline subtask
                            add, keyboard toolbar), ActivityGraph (ProgressCard: summary + contribution grid),
                            AddTaskSheet (AddTaskContent, the form), GooeyAddSheet (the + -> sheet metaball morph),
@@ -328,8 +328,8 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   depth drifts slowly (lower = slightly smaller and softer), the odd bubble from a mouth. All prior rules kept.
 - **Syllabus header** (v0.6.0): the first "Class 11" heading comes before the column labels (labels sit right on the
   card); later class headings stay section headers. The pinned labels have no card and no dot: they sit on the blur
-  (Syllabus passes `ProvideBarBlur(extraBand = 40.dp)`) under a light veil that fades out. Tick strips and labels in
-  scrolling mode use Mochi's `mochiScrollFadeMask(scroll, 20.dp, vertical = false)` (a real alpha mask; it only shows
+  (v0.7.0: see below; v0.6.0 used a fixed `extraBand = 40.dp` and a 0.86 veil that read as solid). Tick strips and labels in
+  scrolling mode use Mochi's `mochiScrollFadeMask(scroll, 14.dp, vertical = false)` (20 dp before v0.7.0) (a real alpha mask; it only shows
   on a side that has more to scroll, so 6 equal columns that fit are never faded).
 - **Haptics** (Mochi `MochiTheme.feedback`, all governed by the Haptics switch and Strength via `MochiHapticSpec`):
   Mochi controls already fire their own (tab bar select tick, segmented, slider micro ticks and ends, stepper,
@@ -341,7 +341,34 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   GradientBlur is seen alone. On the Limrun emulator (API 35, x86_64) chapter titles and tick rings under the bar stayed
   sharp with only Mochi's veil, so BarBlur stays (`--es edgeStyle none` restores ours). Re-test on a real API 33+ GPU
   before switching.
-- **Swipe capsule content**: icon over label only when both fit the capsule's height; on one-line rows at large text the
-  label is dropped (still the a11y label) and the icon is centred (v0.5.0 cut the label off at the bottom).
+- **Swipe capsule content** (v0.7.0): icon only, centred, scaled down to fit the capsule with 5 dp around it at any
+  row height / text size; the label is the capsule's content description and the row's a11y action (v0.6.0 stacked
+  icon over label, which overlapped the capsule on the phone).
 - Mochi analysis, adopted vs suggested, and the settings coverage table: `research/mochi-v6-analysis.md` (project
   workspace).
+
+## v0.7.0 changes (14 Dec 2026)
+
+- **Pinned column labels are part of the top-bar blur** (SyllabusScreen `PinnedHeader`, BarBlur `BarBlurExtra`): the
+  Syllabus passes `ProvideBarBlur(extra = BarBlurExtra(progress = pinned show spring, heightPx = measured strip height,
+  tail = 6 dp, ramp = 30 dp))`. While the strip shows, the blur band reaches strip bottom + 6 dp and its ramp shortens
+  from 44 to 30 dp, so the bar's blur continues at full strength behind the labels and fades out in the strip's 14 dp
+  bottom padding; both lambdas are read in the draw phase (no recomposition). The strip's veil only continues Mochi's
+  TranslucentFade veil (its alpha at the bar edge, fill x 10 dp / (bar + 10 dp), thinning to 0); with the own blur off
+  (or Android 11-) it keeps a solid page-colour veil that continues the SolidFade bar. PinnedHeader is drawn OUTSIDE
+  ProvideBarBlur, so it decides blur on/off from `ownProgressiveBlur()` + DebugEdgeStyle, never from LocalBarBlur
+  (reading LocalBarBlur there was the round-1 bug: null -> solid veil).
+  Labels when pinned = vibrancy: `onSurface` at 84 % (light) / 92 % (dark), weight = footnote weight + 200 (so the Font
+  weight setting still applies). In-list header labels unchanged (secondary colour, Medium).
+  Known gap: Mochi's hairline row dividers are drawn by the card (ListCardImpl), outside each row's barBlur, so they stay
+  sharp under the bar and the labels. Blurring the whole segment instead was tried in v0.7.0 and REVERTED: the card
+  draws outside the item bounds (coverSpacing), so the recorded layer clipped it into hard-edged rectangles.
+- **Swipe goo is plain paths** (GooSwipeRow): capsules = drawRoundRect, necks = the classic two-circle metaball bridge
+  (`gooNeck`, cubic path, horizontal gradient between the two colours, thins to nothing as the gap reaches `reach`).
+  Mochi's `drawMochiMetaball` renderer is no longer used: on the owner's phone (Android 15 GPU) its two-colour pass made
+  the trailing (swipe-left) capsules vanish while right swipe worked; the emulator never showed it. Same tether (row edge
+  bump + neck pinching off at 55-95 % open), same full-swipe swallow (necks only while armT > 0). Gestures untouched.
+- **Top-bar ··· is glass**: `ui/components/NeetBarIconDropdown.kt` = Mochi's MochiBarIconDropdown (barGlass +
+  LocalBarControlGlass + BarFlex + barShape, INVISIBLE_REFERENCE) plus a `behavior` parameter. A bare
+  MochiIconDropdown is never glass. Other top-bar buttons checked: MochiBackButton (Chapter page, Settings sub-pages,
+  Edit order) and MochiBarIconButton (Edit columns sheet, add sheet) already use Mochi's bar glass.

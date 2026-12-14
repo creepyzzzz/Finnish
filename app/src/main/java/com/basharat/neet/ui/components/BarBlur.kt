@@ -2,6 +2,7 @@ package com.basharat.neet.ui.components
 
 import android.os.Build
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -43,7 +44,16 @@ import kotlin.math.min
  * full strength. Provided per page by [ProvideBarBlur]; null = no blur (setting off, or Android 11 and below).
  */
 @Immutable
-data class BarBlurSpec(val bandBottom: Dp, val ramp: Dp, val radius: Dp)
+data class BarBlurSpec(val bandBottom: Dp, val ramp: Dp, val radius: Dp, val extra: BarBlurExtra? = null)
+
+/**
+ * A floating strip under the bar that sits on the same blur (Syllabus pinned column labels, v0.7.0). While [progress]
+ * (0..1, the strip's show animation) is up, the band reaches [heightPx] + [tail] further down and its ramp shortens to
+ * [ramp], so the blur stays at full strength behind the strip's text and fades out in the strip's lower padding.
+ * Both lambdas are read in the draw phase only (no recomposition while the strip animates).
+ */
+@Stable
+class BarBlurExtra(val progress: () -> Float, val heightPx: () -> Float, val tail: Dp, val ramp: Dp)
 
 val LocalBarBlur = staticCompositionLocalOf<BarBlurSpec?> { null }
 
@@ -94,7 +104,7 @@ private class BarBlurNode :
         if (y == top) return
         top = y
         val spec = currentValueOf(LocalBarBlur) ?: return
-        val band = with(requireDensity()) { spec.bandBottom.toPx() }
+        val band = with(requireDensity()) { spec.bandBottom.toPx() + (spec.extra?.let { it.heightPx() + it.tail.toPx() } ?: 0f) }
         val inBand = y < band
         if (inBand || wasInBand) invalidateDraw()
         wasInBand = inBand
@@ -107,12 +117,17 @@ private class BarBlurNode :
             drawContent()
             return
         }
-        val bandBottom = spec.bandBottom.toPx() - t // local y where the blur ends
+        // Read the strip's state before any early return, so the draw keeps observing it.
+        val ex = spec.extra
+        val k = ex?.progress?.invoke()?.coerceIn(0f, 1f) ?: 0f
+        val exH = if (ex != null && k > 0f) ex.heightPx() + ex.tail.toPx() else 0f
+        val bandBottom = spec.bandBottom.toPx() + k * exH - t // local y where the blur ends
         if (bandBottom <= 0f) {
             drawContent()
             return
         }
-        val ramp = spec.ramp.toPx().coerceAtLeast(1f)
+        val baseRamp = spec.ramp.toPx()
+        val ramp = (if (ex != null) baseRamp + (ex.ramp.toPx() - baseRamp) * k else baseRamp).coerceAtLeast(1f)
         val rampTop = bandBottom - ramp
         val r = spec.radius.toPx()
         val h = size.height
@@ -201,10 +216,15 @@ private class BarBlurNode :
 
 /**
  * Provides the bar-blur band for a page with a Mochi title bar (status bar + 50 dp bar), or null when the setting is off.
- * [extraBand] extends it below the bar (Syllabus: the pinned column labels sit on the blur, v0.6.0).
+ * [extraBand] extends it below the bar by a fixed amount; [extra] extends it by a floating strip's animated height
+ * (Syllabus pinned column labels, v0.7.0; v0.6.0 used a fixed 40 dp extraBand).
  */
 @androidx.compose.runtime.Composable
-fun ProvideBarBlur(extraBand: androidx.compose.ui.unit.Dp = 0.dp, content: @androidx.compose.runtime.Composable () -> Unit) {
+fun ProvideBarBlur(
+    extraBand: androidx.compose.ui.unit.Dp = 0.dp,
+    extra: BarBlurExtra? = null,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
     val s = com.basharat.neet.ui.theme.LocalSettings.current
     val status = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // Test build: a forced Mochi top-bar style (DebugEdgeStyle) turns ours off so Mochi's own blur can be judged alone.
@@ -213,6 +233,7 @@ fun ProvideBarBlur(extraBand: androidx.compose.ui.unit.Dp = 0.dp, content: @andr
             bandBottom = status + ui.feice.mochi.navigation.MochiTitleBarDefaults.Height + 4.dp + extraBand,
             ramp = 44.dp + extraBand * 0.5f,
             radius = s.blurRadius(),
+            extra = extra,
         )
     } else {
         null
