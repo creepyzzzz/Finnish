@@ -1,10 +1,10 @@
-# NEET Tracker: notes for coding agents
+# Finnish (formerly NEET Tracker): notes for coding agents
 
 Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparing for NEET.
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "NEET Tracker". Current: v0.7.0 (versionCode 7).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.8.0 (versionCode 8).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -19,12 +19,19 @@ Read this file before changing anything. Keep changes small and only do what was
 - compileSdk 36, targetSdk 35, minSdk 26. Phone build ABI `arm64-v8a`; `-Ptest=true` adds `x86_64` for the cloud
   emulator and turns on `BuildConfig.DEMO_SEED` (FAKE screenshot data via `am start ... --ez seedDemo true`,
   `data/DemoSeed.kt`; never reachable on the phone build). Release has R8 on (`isMinifyEnabled = true`,
-  `isShrinkResources = false`) and is signed with the local **debug** key for testing.
+  `isShrinkResources = false`). Signing: see below.
 - `./gradlew :app:assembleRelease` (or `gradle` if there is no wrapper jar) -> `app/build/outputs/apk/release/app-release.apk`.
-- **Same signing key every build** (updates must install over the old APK and keep data): the debug key's SHA-256 is
-  `f26e157d93c8068b461dce5a45c40d925a23101fe671227dfcd9f9dfe6883a0d`. A copy lives outside the repo at
-  `/workspace/tools/debug.keystore`; `gradle-env.sh` restores it to `~/.android/` if missing. Bump `versionCode` each release.
-- **Never commit a keystore, `local.properties`, or proxy credentials.** Proxy settings live in `$GRADLE_USER_HOME/gradle.properties`, not in this repo.
+- **Release key (since v0.8.0)**: the old debug key was lost, so v0.8.0 needed one uninstall. The new key lives OUTSIDE
+  the repo: `<project workspace>/keys/finnish-release.jks` + `keys/keystore.properties` (storeFile, storePassword,
+  keyAlias=finnish, keyPassword). `app/build.gradle.kts` signs release with it when the Gradle property
+  `finnish.signing=<path to keystore.properties>` (set in `$GRADLE_USER_HOME/gradle.properties`) or env `FINNISH_SIGNING`
+  points at it; otherwise (CI) it falls back to the debug key, so CI APKs do NOT install over the phone build.
+  Certificate SHA-256: `2680a0312094aad932f614f9130fe0ebb38db75b8af5d05560f7df23755332bf` (check with
+  `apksigner verify --print-certs`). Every future release must use this key. Bump `versionCode` each release.
+- Local toolchain (sandbox is aarch64, 2 cores): `<project workspace>/toolchain/` (JDK 21, SDK platform 36 +
+  build-tools 36.0.0 with aarch64 aapt2 via `android.aapt2FromMavenOverride`, truststore for the TLS proxy, `env.sh`,
+  `gbuild-bg.sh` = detached Gradle build, poll `gbg.log` / `gbg.done`). A clean release build takes ~9 min.
+- **Never commit a keystore, `keystore.properties`, passwords, APKs, `local.properties`, or proxy credentials.** Proxy settings live in `$GRADLE_USER_HOME/gradle.properties`, not in this repo.
 - CI: `.github/workflows/build.yml` builds the release APK on GitHub Actions and uploads it as an artifact.
 
 ## Libraries (pinned on purpose)
@@ -97,9 +104,11 @@ app/src/main/java/com/basharat/neet/
   MainActivity.kt          edge-to-edge (mochiEnableEdgeToEdge before super.onCreate), 120 Hz request before
                            setContent, widget quick-add intent (extra "quickAdd"), arms the midnight
                            alarm, cancels v0.1.0's old WorkManager job, redraws the widget in onStart
+  LauncherActivity.kt      launcher trampoline (v0.8.0): every launcher alias targets it; starts MainActivity, finishes
   AppGraph.kt              manual DI singleton: Room db, repositories, DayClock, WidgetSync (shared with the widget)
   data/
     Model.kt               enum Subject; enum Stage (v1 -> v2 migration map only); DefaultColumns (per-subject seed)
+    AppIcons.kt            16 Tickfish launcher icons + AppIconSwitcher (activity-alias switching, v0.8.0)
     DemoSeed.kt            FAKE screenshot data, test build only (BuildConfig.DEMO_SEED)
     DayClock.kt            "today" in the device zone, re-emitted after each local midnight
     TaskRepository.kt      all task + subtask reads/writes (parent auto-complete rules); every write -> WidgetSync
@@ -372,3 +381,32 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   LocalBarControlGlass + BarFlex + barShape, INVISIBLE_REFERENCE) plus a `behavior` parameter. A bare
   MochiIconDropdown is never glass. Other top-bar buttons checked: MochiBackButton (Chapter page, Settings sub-pages,
   Edit order) and MochiBarIconButton (Edit columns sheet, add sheet) already use Mochi's bar glass.
+
+## v0.8.0 changes (14 Dec 2026)
+
+- **Name "Finnish"** (`app_name`; Settings footer). Icon = Tickfish (a checkmark that is also a fish).
+- **App icon picker** (Settings > Appearance > App Icon, `ui/settings/AppIconPage.kt`): 16 icons in 5 groups (Theme,
+  Pose, Style, Season, Mode), `data/AppIcons.kt`. Each icon = adaptive `@mipmap/ic_tf_<key>` (+ `_round`), layers
+  `@drawable/ic_tf_<key>_bg/_fg/_mono` (monochrome = Android 13 themed icons), legacy webp mipmaps for completeness.
+  The picker draws tiles from the same bg/fg layers. Setting key `appIcon` (`AppIcon.key`, never rename keys).
+- **How switching works (do not change without re-reading this)**:
+  - Manifest: `.LauncherActivity` (Theme.NoDisplay, own taskAffinity `com.basharat.neet.launcher`, noHistory,
+    excludeFromRecents) + 16 `<activity-alias android:name=".icon.<Alias>" android:targetActivity=".LauncherActivity">`
+    with MAIN/LAUNCHER filters. Only `.icon.Classic` is `enabled="true"`; MainActivity has NO launcher filter (no
+    duplicate icon) and stays exported (widget + shell intents start it by class).
+  - Why the trampoline: with aliases pointing at MainActivity the task is rooted in the alias, and disabling it (icon
+    switch) makes Android finish the task ~1 s later even with DONT_KILL_APP (measured: expo/exact issue #1586).
+    With the trampoline the task root is always MainActivity. Verified on the Limrun emulator (API 35): switching
+    keeps the same task, process and screen.
+  - `AppIconSwitcher.request()` runs every switch on one background thread, last tap wins, enables the target first
+    and disables the others only once it is enabled (never zero icons; rapid taps tested). `ensureSingle()` runs at
+    launch (AppGraph.settingsController) and repairs "none / two enabled"; the enabled alias wins over DataStore.
+  - LauncherActivity asks for the plain-colour splash (Android 13+) when the launching alias is not Classic, because
+    MainActivity's splash would show the application icon (Classic). MainActivity sets the Recents task icon to the
+    chosen icon (`applyTaskDescription`), and AppIconPage updates it on a switch.
+  - **NEVER rename or remove an alias** in a later version: Android keeps each alias's enabled state, so an update
+    that drops the chosen alias (Classic being explicitly disabled) leaves the app with no launcher icon.
+  - Reset all settings keeps the app icon (it is launcher state).
+- Launcher redraw can take a few seconds; some launchers drop a home-screen shortcut whose alias was disabled and add
+  the new one (Lawnchair on the emulator removed/re-added it). The widget is unaffected (it names its receiver).
+- Not yet checked on the OPPO K13 / ColorOS launcher: icon switch behaviour there, themed (monochrome) icons.

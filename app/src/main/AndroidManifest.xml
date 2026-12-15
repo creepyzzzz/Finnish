@@ -22,12 +22,24 @@
             android:colorMode="wideColorGamut"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Launcher trampoline (v0.8.0): no window, own task affinity, no history, not in Recents. Every launcher
+             alias below targets it; it starts MainActivity in the app's task and finishes. So the app's task is
+             always rooted in MainActivity, and disabling an alias (icon switch) never closes the open app. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.basharat.neet.launcher"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- App icon (v0.8.0): one launcher alias per Tickfish icon, exactly one enabled (Classic by default).
              Settings > App Icon switches them with PackageManager (data/AppIcons.kt). MainActivity itself has no
-             launcher filter; it stays exported so widget and shell intents can still start it by name. -->
+             launcher filter (no duplicate icon); it stays exported so widget and shell intents can still start it
+             by name. NEVER rename or remove an alias in a later version (an update could leave no launcher icon). -->
         <activity-alias
             android:name=".icon.Classic"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_tf_classic"
@@ -40,7 +52,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.White"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_white"
@@ -53,7 +65,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Midnight"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_midnight"
@@ -66,7 +78,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Graphite"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_graphite"
@@ -79,7 +91,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Mint"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_mint"
@@ -92,7 +104,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Leaping"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_leaping"
@@ -105,7 +117,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Sleeping"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_sleeping"
@@ -118,7 +130,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.HalfFull"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_half_full"
@@ -131,7 +143,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Subjects"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_subjects"
@@ -144,7 +156,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Outline"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_outline"
@@ -157,7 +169,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Winter"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_winter"
@@ -170,7 +182,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Spring"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_spring"
@@ -183,7 +195,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Summer"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_summer"
@@ -196,7 +208,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Autumn"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_autumn"
@@ -209,7 +221,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Exam"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_exam"
@@ -222,7 +234,7 @@
         </activity-alias>
         <activity-alias
             android:name=".icon.Gold"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_tf_gold"

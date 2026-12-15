@@ -28,6 +28,9 @@ class MainActivity : ComponentActivity() {
         DayChangeReceiver.scheduleMidnight(applicationContext)
         if (savedInstanceState == null) handleIntent(intent)
         setContent { NeetApp(quickAddRequests = quickAddRequests.intValue) }
+        // Recents shows the task root's icon (this activity = Classic); show the chosen launcher icon instead.
+        val icon = com.basharat.neet.data.AppIcons.byKey(AppGraph.get(applicationContext).settingsController.current.appIcon)
+        if (icon != com.basharat.neet.data.AppIcons.default) com.basharat.neet.data.AppIconSwitcher.applyTaskDescription(this, icon)
     }
 
     override fun onStart() {

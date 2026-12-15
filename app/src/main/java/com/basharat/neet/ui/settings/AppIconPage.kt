@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,8 +59,6 @@ import com.basharat.neet.ui.components.neetListSection
 import com.basharat.neet.ui.theme.LocalPageVeil
 import com.basharat.neet.ui.theme.LocalSettings
 import com.basharat.neet.ui.theme.NeetPage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.mochiBounce
@@ -83,7 +80,7 @@ fun AppIconPage() {
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+    val activity = LocalContext.current.findActivity()
     val feedback = MochiTheme.feedback
     val selected = AppIcons.byKey(s.appIcon)
     val pick: (AppIcon) -> Unit = { icon ->
@@ -91,7 +88,8 @@ fun AppIconPage() {
             feedback.perform(MochiSoundCue.ToggleOn)
             c.set { it.copy(appIcon = icon.key) }
             c.saveNow()
-            scope.launch(Dispatchers.IO) { AppIconSwitcher.apply(context, icon) }
+            AppIconSwitcher.request(context, icon)
+            activity?.let { AppIconSwitcher.applyTaskDescription(it, icon) }
         } else {
             feedback.perform(MochiSoundCue.Selection, scale = 0.6f)
         }
@@ -161,9 +159,8 @@ private fun IconHero(icon: AppIcon, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     shown.description,
-                    style = MochiTheme.textStyles.footnote,
+                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
                     color = cs.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
                     maxLines = 3,
                 )
             }
@@ -240,10 +237,19 @@ private fun IconTile(icon: AppIcon, isSelected: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Text(
             icon.name,
-            style = if (isSelected) MochiTheme.textStyles.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else MochiTheme.textStyles.footnote,
+            style = if (isSelected) {
+                MochiTheme.textStyles.footnote.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = TextAlign.Center)
+            } else {
+                MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center)
+            },
             color = if (isSelected) accent else cs.onSurface,
-            textAlign = TextAlign.Center,
             maxLines = 2,
         )
     }
+}
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

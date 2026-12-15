@@ -9,3 +9,6 @@ local.properties
 .kotlin/
 *.apk
 *.aab
+keystore.properties
+*.p12
+*.pem
