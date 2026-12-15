@@ -864,10 +864,14 @@ private class StorySim {
         p0x = fx; p0y = fy
         c1x = fx + cos(hd) * lead + nx * bulge
         c1y = fy + sin(hd) * lead + ny * bulge
-        val past = l * (0.12f + rnd.nextFloat() * 0.1f)
-        val hook = l * (0.14f + rnd.nextFloat() * 0.16f) * side
-        o2x = ux * past - nx * hook
-        o2y = uy * past - ny * hook
+        // Arrive swimming the way the icon faces (so it never spins in place at the perch): the last control point
+        // sits behind the perch along the rest heading, nudged sideways for a curl.
+        val back = l * (0.26f + rnd.nextFloat() * 0.12f)
+        val hook = l * (0.06f + rnd.nextFloat() * 0.08f) * side
+        val rx = cos(RestHeading)
+        val ry = sin(RestHeading)
+        o2x = -rx * back - ry * hook
+        o2y = -ry * back + rx * hook
         // Arc length of the planned curve (12 chords) sets the duration at a cruising ~430 dp/s.
         var len = 0f
         var lx = p0x
@@ -923,9 +927,9 @@ private class StorySim {
         fx += fvx * h
         fy += fvy * h
         val near = hypot(gx - fx, gy - fy)
-        // Hand over to the hover spring for the last stretch: it docks with the momentum it has (a soft overshoot)
-        // instead of circling the perch (seen on the emulator when steering all the way in).
-        if ((tau >= 0.8f && near < 40f * d) || tripAge > tripT + 0.8f) traveling = false
+        // Hand over to the hover spring right at the perch (the trip already arrives nose-first in the icon heading):
+        // it docks with the momentum it has (a soft overshoot) instead of circling the perch.
+        if ((tau >= 0.97f && near < 22f * d) || tripAge > tripT + 0.8f) traveling = false
     }
 
     private fun hoverStep(h: Float, gx: Float, gy: Float, d: Float) {
