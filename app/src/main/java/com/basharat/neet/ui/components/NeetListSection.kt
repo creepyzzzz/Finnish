@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.basharat.neet.ui.theme.LocalSettings
@@ -30,6 +31,19 @@ import ui.feice.mochi.list.MochiListSectionScope
 import ui.feice.mochi.list.SectionRowType
 import ui.feice.mochi.list.SectionSegmentLink
 import ui.feice.mochi.shape.MochiContinuity
+
+/**
+ * The card a row sits in (v0.11.0), so a press highlight can take the card's shape: the first row gets the card's top
+ * corners, the last its bottom corners, and nothing spills past the rounded edge. Plain holder (no state): the
+ * highlight reads it in the draw phase only.
+ */
+@androidx.compose.runtime.Stable
+class CardClip {
+    var shape: Shape = RectangleShape
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
+}
+
+val LocalCardClip = androidx.compose.runtime.staticCompositionLocalOf<CardClip?> { null }
 
 /** The card corner from Settings > Shapes > Cards (8..32 dp; 22 by default). Every grouped card reads this. */
 @Composable
@@ -96,7 +110,16 @@ fun NeetListCard(
     animateHeight: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    ListCardImpl(colors, showDividers, animateHeight, cardShape(), modifier, content = content)
+    val clip = remember { CardClip() }
+    clip.shape = cardShape()
+    ListCardImpl(
+        colors,
+        showDividers,
+        animateHeight,
+        clip.shape,
+        modifier.onPlaced { clip.coords = it },
+        content = { androidx.compose.runtime.CompositionLocalProvider(LocalCardClip provides clip, content = content) },
+    )
 }
 
 /** Drop-in for Mochi's `MochiListSection` with the settings corner. */
@@ -167,7 +190,9 @@ private fun Segment(
             DisposableEffect(it) { onDispose { it.release() } }
         }
     }
-    val cardModifier = if (last) Modifier else Modifier.coverSpacing(spacing)
+    val clip = remember { CardClip() }
+    clip.shape = shape
+    val cardModifier = (if (last) Modifier else Modifier.coverSpacing(spacing)).onPlaced { clip.coords = it }
     Column(Modifier.fillMaxWidth()) {
         if (header != null) MochiListSectionHeader(header, color = c.secondary)
         ListCardImpl(
@@ -180,7 +205,7 @@ private fun Segment(
             bottomEdge = last,
             staticDividers = true,
             link = link,
-            content = content,
+            content = { androidx.compose.runtime.CompositionLocalProvider(LocalCardClip provides clip, content = content) },
         )
         if (footer != null) MochiListSectionFooter(footer, color = c.secondary)
     }

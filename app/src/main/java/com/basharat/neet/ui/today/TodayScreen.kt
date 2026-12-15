@@ -169,6 +169,13 @@ fun TodayScreen(
                     feedback = MochiFeedbackKind.None,
                     onClick = { vm.restore(e.task) },
                 )
+                is TodayEvent.Reopened -> currentToast.show(
+                    title = e.title,
+                    subtitle = "List reopened. Tap to undo",
+                    icon = { tint -> SFIcon(SFIcons.ArrowCounterclockwise, tint = tint) },
+                    feedback = MochiFeedbackKind.None,
+                    onClick = e.undo,
+                )
             }
         }
     }
@@ -189,6 +196,12 @@ fun TodayScreen(
         val completesList = !task.done && task.subtasks.all { it.id == sub.id || it.done }
         confetti?.burst(at, if (completesList) burstFor(task.id) else Burst.Small)
         vm.setSubtaskDone(task, sub, true)
+    }
+
+    /** Swipe right on a finished task or list (v0.11.0): mark it not done, with the untick haptic. */
+    fun reopen(task: TaskUi) {
+        feedback.toggle(false)
+        vm.reopen(task)
     }
 
     fun save(): Boolean {
@@ -238,6 +251,7 @@ fun TodayScreen(
                 editor = editor,
                 onToggleExpand = { vm.toggleExpanded(task) },
                 onDoneAll = if (swipeDone && !task.done) ({ at -> tickTask(task, at, linger = false) }) else null,
+                onReopen = if (task.done) ({ reopen(task) }) else null,
                 onDelete = { vm.delete(task.id) },
                 onStartSubtask = { startSubtask(task) },
                 onTickSub = { sub, at -> tickSub(task, sub, at) },
@@ -256,6 +270,7 @@ fun TodayScreen(
                     vm.setDone(task, false)
                 },
                 onSwipeDone = if (swipeDone) ({ at -> tickTask(task, at, linger = false) }) else null,
+                onReopen = { reopen(task) },
                 onDelete = { vm.delete(task.id) },
                 onAddSubtask = if (!task.done) ({ startSubtask(task) }) else null,
             )
@@ -367,12 +382,26 @@ private fun doneAction(onDone: () -> Unit, label: String) = listOf(
     ),
 )
 
+/** Swipe right on something finished: a quiet grey capsule with an accent undo arrow (v0.11.0). */
+@Composable
+private fun undoAction(onUndo: () -> Unit, removes: Boolean) = listOf(
+    MochiSwipeAction(
+        label = "Not done",
+        color = androidx.compose.ui.graphics.lerp(LocalAppColors.current.quietAction, MochiTheme.colorScheme.primary, 0.12f),
+        contentColor = MochiTheme.colorScheme.primary,
+        onClick = onUndo,
+        removesRow = removes,
+        icon = { t -> SFIcon(SFIcons.ArrowCounterclockwise, tint = t, size = 20.dp) },
+    ),
+)
+
 @Composable
 private fun TaskRow(
     task: TaskUi,
     onTick: (Offset) -> Unit,
     onUntick: () -> Unit,
     onSwipeDone: ((Offset) -> Unit)?,
+    onReopen: () -> Unit,
     onDelete: () -> Unit,
     onAddSubtask: (() -> Unit)?,
 ) {
@@ -380,7 +409,11 @@ private fun TaskRow(
     val anchor = remember { CheckAnchor() }
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = true, onAddSubtask = onAddSubtask),
-        leadingActions = if (onSwipeDone != null && !task.done) doneAction({ onSwipeDone(anchor.center()) }, "Done") else emptyList(),
+        leadingActions = when {
+            task.done -> undoAction(onReopen, removes = true)
+            onSwipeDone != null -> doneAction({ onSwipeDone(anchor.center()) }, "Done")
+            else -> emptyList()
+        },
         dividerInset = taskLineDividerInset(),
     ) {
         TaskLine(
@@ -402,6 +435,7 @@ private fun TaskGroup(
     editor: (@Composable () -> Unit)?,
     onToggleExpand: () -> Unit,
     onDoneAll: ((Offset) -> Unit)?,
+    onReopen: (() -> Unit)?,
     onDelete: () -> Unit,
     onStartSubtask: () -> Unit,
     onTickSub: (SubtaskUi, Offset) -> Unit,
@@ -425,7 +459,11 @@ private fun TaskGroup(
 
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = !task.isList, onAddSubtask = if (!task.done) onStartSubtask else null),
-        leadingActions = if (onDoneAll != null) doneAction({ onDoneAll(anchor.center()) }, "Done all") else emptyList(),
+        leadingActions = when {
+            onReopen != null -> undoAction(onReopen, removes = true)
+            onDoneAll != null -> doneAction({ onDoneAll(anchor.center()) }, "Done all")
+            else -> emptyList()
+        },
         dividerInset = taskLineDividerInset(),
     ) {
         TaskLine(
@@ -504,6 +542,7 @@ private fun SubtaskRow(
     val red = LocalIosPalette.current.red
     val anchor = remember { CheckAnchor() }
     GooSwipeRow(
+        leadingActions = if (sub.done) undoAction(onUntick, removes = false) else emptyList(),
         actions = listOf(
             MochiSwipeAction(
                 label = "Delete",

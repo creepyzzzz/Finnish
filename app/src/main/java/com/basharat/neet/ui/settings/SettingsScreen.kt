@@ -56,6 +56,7 @@ import com.basharat.neet.data.settings.GridCell
 import com.basharat.neet.data.settings.IconStyle
 import com.basharat.neet.data.settings.MenuStyle
 import com.basharat.neet.data.settings.MenuTrigger
+import com.basharat.neet.data.settings.ProgressUi
 import com.basharat.neet.data.settings.RowDensity
 import com.basharat.neet.data.settings.SettingsController
 import com.basharat.neet.data.settings.Speed
@@ -341,6 +342,13 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "streak") { SwitchRow("Study streak", SFIcons.FlameFill, ios.orange, s.showStreak) { v -> c.set { it.copy(showStreak = v) } } }
                             row(key = "graph") { SwitchRow("Activity graph", SFIcons.Grid, ios.green, s.showGraph) { v -> c.set { it.copy(showGraph = v) } } }
                             row(key = "done") { SwitchRow("Completed tasks", SFIcons.ChecklistFill, ios.indigo, s.showCompleted) { v -> c.set { it.copy(showCompleted = v) } } }
+                        }
+                        neetListSection("progressUi", header = "Progress view", footer = "Day grid: recent weeks at a glance. Date wheel: spin through your days; each fills as far as you got.") {
+                            row(key = "ui") {
+                                SegmentRow("Show", SFIcons.CalendarToday, ios.indigo, ProgressUi.entries.map { it.label }, s.progressUi.ordinal) { i ->
+                                    c.set { it.copy(progressUi = ProgressUi.entries[i]) }
+                                }
+                            }
                         }
                         neetListSection("graph", header = "Activity graph", footer = "Each square is a day; darker means more tasks done.") {
                             row(key = "weeks") {
@@ -660,7 +668,11 @@ private fun PreviewCard(modifier: Modifier = Modifier) {
                 Text("6 days", style = AppType.rounded(14.sp, FontWeight.SemiBold), color = cs.onSurface, maxLines = 1, modifier = Modifier.padding(bottom = 2.dp))
             }
         }
-        if (s.showGraph) {
+        if (s.showGraph && s.progressUi == ProgressUi.Wheel) {
+            // v0.11.0: live, spinnable preview of the date wheel with sample days.
+            Spacer(Modifier.height(10.dp))
+            com.basharat.neet.ui.today.DayWheelPreview()
+        } else if (s.showGraph) {
             Spacer(Modifier.height(10.dp))
             val levels = remember { listOf(0f, 0.3f, 0.95f, 0.5f, 0f, 0.72f, 0.3f, 0.5f, 0.95f, 0f, 0.3f, 0.72f, 0.5f, 0.95f) }
             Canvas(Modifier.fillMaxWidth().height(24.dp)) {

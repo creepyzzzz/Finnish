@@ -1,0 +1,674 @@
+// Copyright 2026, mochi-compose contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// The gesture, fling and settle code below is adapted for Finnish (v0.11.0) from Mochi Compose
+// `picker/MochiWheelPicker.kt` (WheelColumn; feice11/mochi-compose b22d6a5, Apache License 2.0): turned horizontal,
+// not cyclic, projected with an exponential decay instead of splineBasedDecay, plus a "flick moves at least one
+// day" rule. The day cards, liquid, tilt and sound are Finnish's own.
+
+package com.basharat.neet.ui.today
+
+import android.content.Context
+import android.os.PowerManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.basharat.neet.data.DayProgress
+import com.basharat.neet.ui.theme.AppType
+import com.basharat.neet.ui.theme.LocalAppColors
+import com.basharat.neet.ui.theme.LocalSettings
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sign
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import ui.feice.mochi.anim.mochiReduceMotion
+import ui.feice.mochi.effect.content.MochiBlurText
+import ui.feice.mochi.theme.MochiTheme
+
+/** What the wheel shows: one card per day, oldest first; the last scrollable card is today. */
+@Immutable
+internal data class DayWheelData(
+    /** Epoch day of index 0. */
+    val firstDay: Long,
+    /** Index of today (the last day you can land on; a few upcoming days are drawn dimmed after it). */
+    val todayIndex: Int,
+    /** Past days: how much of that day's list got done, 0..1 (subtask-weighted). */
+    val fractions: ImmutableList<Float>,
+    /** Past days: weighted tasks finished, for the caption. */
+    val counts: ImmutableList<Float>,
+    val todayFraction: Float,
+    val todayUnits: Float,
+    val todayTotal: Int,
+)
+
+private const val Visible = 7
+private const val FutureDays = 3
+
+/** Projection rate between iOS .normal (0.48) and .fast (2.39), research §3.6. */
+private val DayDecay = exponentialDecay<Float>(frictionMultiplier = 0.9f)
+private const val SettleStiffness = 220f
+private val SettleOmega = sqrt(SettleStiffness)
+private val SettleSpring = spring<Float>(dampingRatio = 1f, stiffness = SettleStiffness, visibilityThreshold = 0.5f)
+
+private val CaptionDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
+private val WeekdayShort = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+
+/**
+ * Per-wheel motion state. Plain fields (no Compose state) except [frame], which the frame loop bumps so the Canvas
+ * redraws; nothing here ever recomposes the screen.
+ */
+@Stable
+private class WheelMotion {
+    var frame by mutableLongStateOf(0L)
+    var dragging = false
+    var dragSpeed = 0f
+    var lastTick = Int.MIN_VALUE
+    val wake = Channel<Unit>(Channel.CONFLATED)
+
+    // Liquid: one surface slope for every card (rotation about the vertical axis does not change "down").
+    var slope = 0f
+    var slopeVel = 0f
+    var target = 0f
+    var energy = 0f
+    var phase = 0f
+    var speed = 0f // days per second, smoothed
+
+    private var prevOffset = Float.NaN
+    private var prevV = 0f
+    private var accel = 0f
+
+    fun poke() {
+        wake.trySend(Unit)
+    }
+
+    fun reset(offset: Float) {
+        prevOffset = offset
+        prevV = 0f
+        accel = 0f
+    }
+
+    fun step(dt: Float, offset: Float, itemPx: Float, gravity: Float) {
+        if (prevOffset.isNaN()) reset(offset)
+        val v = (offset - prevOffset) / dt
+        prevOffset = offset
+        val a = (v - prevV) / dt
+        prevV = v
+        accel = 0.7f * accel + 0.3f * a
+        speed = 0.6f * speed + 0.4f * (abs(v) / itemPx)
+        // The cards accelerate on screen opposite to the offset; the liquid lags behind (piles up at the back).
+        val inertial = (-accel / (itemPx * 60f)).coerceIn(-0.45f, 0.45f)
+        target = (gravity + inertial).coerceIn(-0.8f, 0.8f)
+        var t = dt
+        while (t > 0f) {
+            val h = min(t, 1f / 120f)
+            slopeVel += (30f * (target - slope) - 5.4f * slopeVel) * h
+            slope = (slope + slopeVel * h).coerceIn(-0.8f, 0.8f)
+            energy = ((energy + abs(slopeVel) * 0.05f * h * 60f) * exp(-h / 0.9f)).coerceAtMost(1f)
+            t -= h
+        }
+        phase += dt * 6.9f
+    }
+
+    fun kick(amount: Float) {
+        energy = (energy + amount).coerceAtMost(1f)
+    }
+
+    fun idle(offsetMoving: Boolean, levelMoving: Boolean): Boolean =
+        !dragging && !offsetMoving && !levelMoving && abs(slopeVel) < 0.003f && abs(slope - target) < 0.003f &&
+            energy < 0.004f && speed < 0.05f
+}
+
+/**
+ * Today's alternative progress view (v0.11.0, Settings > Today > Progress view): the recent days on a horizontal
+ * drum, like an iOS wheel picker turned sideways. The centre day bulges; each card is filled with liquid as far
+ * as that day's list got done (subtask-weighted), and the liquid stays level when the phone tilts and lags behind
+ * a fling. One lens-ring click and one haptic tick per day. Reduce motion = no sensor, flat liquid, quick settle.
+ */
+@Composable
+internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCaption: Boolean = true) {
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val reduce = mochiReduceMotion()
+    val feedback = MochiTheme.feedback
+    val app = LocalAppColors.current
+    val cs = MochiTheme.colorScheme
+    val corner = LocalSettings.current.cellShape.corner
+    val scope = rememberCoroutineScope()
+    val motion = remember { WheelMotion() }
+    val count = data.todayIndex + 1
+    val currentData by rememberUpdatedState(data)
+
+    remember(context) { LensClick.preload(context); 0 }
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        run {
+            val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val geo = remember(widthPx) { DayWheelGeometry.layout(widthPx, Visible) }
+            val radius = geo.first
+            val itemPx = geo.second
+            val cardPx = itemPx * 0.74f
+            val cardHPx = max(with(density) { 70.dp.toPx() }, cardPx * 0.98f)
+            val heightPx = cardHPx * (1f + DayWheelGeometry.Bulge) + with(density) { 10.dp.toPx() }
+
+            val offset = remember { Animatable((count - 1).coerceAtLeast(0) * itemPx) }
+            val lastItemPx = remember { floatArrayOf(itemPx) }
+            LaunchedEffect(itemPx) {
+                if (lastItemPx[0] != itemPx && lastItemPx[0] > 0f) {
+                    offset.snapTo(offset.value / lastItemPx[0] * itemPx)
+                    lastItemPx[0] = itemPx
+                }
+            }
+
+            val todayLevel = remember { Animatable(data.todayFraction) }
+            LaunchedEffect(data.todayFraction, reduce) {
+                motion.poke()
+                if (reduce) {
+                    todayLevel.snapTo(data.todayFraction)
+                } else if (abs(todayLevel.value - data.todayFraction) > 0.0005f) {
+                    motion.kick(0.35f)
+                    todayLevel.animateTo(data.todayFraction, spring(dampingRatio = 0.86f, stiffness = 90f))
+                }
+            }
+
+            // Frame loop: only while resumed, Reduce motion off, and something moves; the tilt sensor runs with it.
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(lifecycle, reduce, itemPx) {
+                if (reduce) return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    val tilt = power?.isPowerSaveMode != true // battery saver: liquid still follows flings, no sensor
+                    val listener: () -> Unit = { motion.poke() }
+                    if (tilt) {
+                        GravitySource.listeners += listener
+                        GravitySource.acquire(context)
+                    }
+                    try {
+                        var lastNs = 0L
+                        while (isActive) {
+                            if (motion.idle(offset.isRunning, todayLevel.isRunning) && abs(GravitySource.slope().let { if (tilt) it else 0f } - motion.target) < 0.01f) {
+                                lastNs = 0L
+                                motion.wake.receive()
+                            }
+                            androidx.compose.runtime.withFrameNanos { now ->
+                                val dt = if (lastNs == 0L) {
+                                    motion.reset(offset.value)
+                                    1f / 60f
+                                } else {
+                                    ((now - lastNs) / 1e9f).coerceIn(0.001f, 0.05f)
+                                }
+                                lastNs = now
+                                motion.step(dt, offset.value, itemPx, if (tilt) GravitySource.slope() else 0f)
+                                motion.frame++
+                            }
+                        }
+                    } finally {
+                        if (tilt) {
+                            GravitySource.listeners -= listener
+                            GravitySource.release()
+                        }
+                    }
+                }
+            }
+
+            fun itemsPerSec(): Float = if (motion.dragging) motion.dragSpeed else abs(offset.velocity) / itemPx
+
+            fun checkTick(value: Float) {
+                val next = DayWheelGeometry.hapticIndex(value, itemPx, count, motion.lastTick)
+                if (next != motion.lastTick) {
+                    val first = motion.lastTick == Int.MIN_VALUE
+                    motion.lastTick = next
+                    if (!first) {
+                        val w = itemsPerSec()
+                        feedback.wheelTick(w)
+                        LensClick.play(w)
+                    }
+                }
+            }
+            if (motion.lastTick == Int.MIN_VALUE) motion.lastTick = DayWheelGeometry.hapticIndex(offset.value, itemPx, count, Int.MIN_VALUE)
+
+            suspend fun settle(velocity: Float) {
+                motion.poke()
+                if (count <= 0) return
+                val max = DayWheelGeometry.maxOffset(count, itemPx)
+                val cur = offset.value
+                if (reduce) {
+                    offset.animateTo(DayWheelGeometry.snap(cur, itemPx, count), tween(220, easing = FastOutSlowInEasing)) { checkTick(value) }
+                    return
+                }
+                val proj = DayDecay.calculateTargetValue(cur, velocity)
+                var target = DayWheelGeometry.snap(proj, itemPx, count)
+                // A deliberate short flick always moves at least one day.
+                val minFlick = with(density) { 400.dp.toPx() }
+                if (abs(velocity) > minFlick && target == DayWheelGeometry.snap(cur, itemPx, count)) {
+                    target = (target + sign(velocity) * itemPx).coerceIn(0f, max)
+                }
+                val excess = when {
+                    velocity < 0f && cur > 0f && proj < -0.5f * itemPx -> -proj
+                    velocity > 0f && cur < max && proj > max + 0.5f * itemPx -> proj - max
+                    else -> 0f
+                }
+                val impact = if (excess > 0f) {
+                    val omega = abs(velocity) / itemPx * sqrt((excess / abs(proj - cur).coerceAtLeast(1f)).coerceIn(0f, 1f))
+                    (0.2f + omega / 30f).coerceIn(0.2f, 1f)
+                } else {
+                    0f
+                }
+                var v = velocity
+                // Very long throws coast first (a stiff spring would feel slow), then the spring lands the day.
+                if (abs(target - cur) > 15f * itemPx && cur in 0f..max) {
+                    val result = offset.animateDecay(velocity, DayDecay) {
+                        checkTick(value)
+                        if (value <= 0f || value >= max || abs(this.velocity) < 6f * itemPx) cancelAnimation()
+                    }
+                    v = result.endState.velocity
+                    target = DayWheelGeometry.snap(DayDecay.calculateTargetValue(offset.value, v), itemPx, count)
+                }
+                val now = offset.value
+                // Mochi: cap the speed into a hard end so the critically damped spring cannot overshoot into blank space.
+                v = when {
+                    now <= 0f && v < 0f -> 0f
+                    now >= max && v > 0f -> 0f
+                    target <= 0f && v < 0f -> v.coerceAtLeast(-SettleOmega * abs(target - now))
+                    target >= max && v > 0f -> v.coerceAtMost(SettleOmega * abs(target - now))
+                    else -> v
+                }
+                var bumped = impact <= 0f
+                offset.animateTo(target, SettleSpring, initialVelocity = v) {
+                    if (!bumped && abs(value - target) <= 0.44f * itemPx) {
+                        bumped = true
+                        motion.lastTick = if (target <= 0f) 0 else count - 1
+                        feedback.boundary(impact)
+                    }
+                    checkTick(value)
+                }
+            }
+
+            val gestures = Modifier.pointerInput(count, itemPx, reduce) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val wasMoving = offset.isRunning
+                    if (wasMoving) scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.stop() }
+                    var settled = false
+                    var channel: Channel<Float>? = null
+                    var job: Job? = null
+                    try {
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var lastMs = down.uptimeMillis
+                        var raw = offset.value
+                        val max = DayWheelGeometry.maxOffset(count, itemPx)
+                        motion.dragSpeed = 0f
+                        fun speed(dx: Float, ms: Long) {
+                            val dt = ms - lastMs
+                            if (dt <= 0L) return
+                            lastMs = ms
+                            val inst = abs(dx) * 1000f / dt / itemPx
+                            motion.dragSpeed = if (motion.dragSpeed <= 0f || dt > 80L) inst else 0.45f * inst + 0.55f * motion.dragSpeed
+                        }
+                        fun apply(dx: Float) {
+                            raw -= dx
+                            val v = DayWheelGeometry.rubberBand(raw, 0f, max, size.width / 2f)
+                            checkTick(v)
+                            motion.poke()
+                            val ch = channel ?: Channel<Float>(Channel.CONFLATED).also { c ->
+                                channel = c
+                                job = scope.launch(start = CoroutineStart.UNDISPATCHED) { for (next in c) offset.snapTo(next) }
+                            }
+                            ch.trySend(v)
+                        }
+                        // Claim the drag once it is clearly sideways (vertical drags scroll the page), and consume it
+                        // so a swipe-back or any other horizontal gesture never starts underneath.
+                        val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                            change.consume()
+                            motion.dragging = true
+                            speed(change.position.x - down.position.x, change.uptimeMillis)
+                            apply(over)
+                        }
+                        if (start == null) {
+                            motion.dragging = false
+                            settled = true
+                            channel?.close()
+                            val j = job
+                            val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                            val tapped = up != null && up.changedToUpIgnoreConsumed() && !up.isConsumed && !wasMoving
+                            scope.launch {
+                                j?.join()
+                                if (tapped) {
+                                    val d = DayWheelGeometry.tapDelta(down.position.x - size.width / 2f, offset.value, radius, itemPx, cardPx)
+                                    val c = DayWheelGeometry.centerIndex(offset.value, itemPx)
+                                    val t = (c + d).coerceIn(0, count - 1)
+                                    if (t != c) {
+                                        motion.poke()
+                                        offset.animateTo(t * itemPx, if (reduce) tween(220) else SettleSpring) { checkTick(value) }
+                                        return@launch
+                                    }
+                                }
+                                settle(0f)
+                            }
+                            return@awaitEachGesture
+                        }
+                        horizontalDrag(start.id) { change ->
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val dx = change.positionChange().x
+                            speed(dx, change.uptimeMillis)
+                            apply(dx)
+                            change.consume()
+                        }
+                        motion.dragging = false
+                        settled = true
+                        channel?.close()
+                        val j = job
+                        val v = -tracker.calculateVelocity().x
+                        scope.launch {
+                            j?.join()
+                            settle(v)
+                        }
+                    } finally {
+                        motion.dragging = false
+                        channel?.close()
+                        if (!settled) {
+                            val j = job
+                            scope.launch {
+                                j?.join()
+                                settle(0f)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val center by remember(itemPx) { derivedStateOf { DayWheelGeometry.centerIndex(offset.value, itemPx).coerceIn(0, (count - 1).coerceAtLeast(0)) } }
+            val a11y = captionFor(data, center)
+            val measurer = rememberTextMeasurer(cacheSize = 48)
+            val weekStyle = AppType.rounded(12.sp, FontWeight.Medium)
+            val dateStyle = AppType.rounded(22.sp, FontWeight.SemiBold)
+            val layouts = remember(weekStyle, dateStyle, density) { HashMap<String, TextLayoutResult>() }
+            val shapes = remember { CardPaths() }
+            val heightDp = with(density) { heightPx.toDp() }
+            val ink = cs.onSurface
+            val ink2 = cs.onSurfaceVariant
+            val onLiquid = Color.White
+
+            Column(Modifier.fillMaxWidth()) {
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(heightDp)
+                    .clipToBounds()
+                    .semantics {
+                        contentDescription = "Day wheel. $a11y"
+                        customActions = listOf(
+                            CustomAccessibilityAction("Previous day") {
+                                scope.launch { offset.animateTo(((center - 1).coerceAtLeast(0)) * itemPx, SettleSpring) }
+                                true
+                            },
+                            CustomAccessibilityAction("Next day") {
+                                scope.launch { offset.animateTo(((center + 1).coerceAtMost(count - 1)) * itemPx, SettleSpring) }
+                                true
+                            },
+                        )
+                    }
+                    .then(gestures),
+            ) {
+                @Suppress("UNUSED_VARIABLE")
+                val frame = motion.frame // redraw on every frame of the loop
+                val off = offset.value
+                val d = currentData
+                val relax = if (reduce) 0f else smooth((motion.speed - 2f) / 10f)
+                val slope = if (reduce) 0f else motion.slope
+                val waveAmp = if (reduce) 0f else motion.energy * 6.dp.toPx()
+                val c = DayWheelGeometry.centerIndex(off, itemPx)
+                val order = IntArray(13)
+                var n = 0
+                for (i in c - 6..c + 6) {
+                    if (i < 0 || i > d.todayIndex + FutureDays) continue
+                    val theta = (i * itemPx - off) / radius
+                    if (abs(theta) > DayWheelGeometry.ThetaMax + 0.25f || cos(theta) < 0.08f) continue
+                    order[n++] = i
+                }
+                // Far cards first, so the bulged centre card draws on top.
+                val sorted = order.copyOf(n).sortedByDescending { abs(it * itemPx - off) }
+                val pts = FloatArray(8)
+                val src = floatArrayOf(0f, 0f, cardPx, 0f, cardPx, cardHPx, 0f, cardHPx)
+                val matrix = android.graphics.Matrix()
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                shapes.ensure(cardPx, cardHPx, cardPx * corner * 0.75f)
+                for (i in sorted) {
+                    val delta = i * itemPx - off
+                    val theta = delta / radius
+                    val b = DayWheelGeometry.bulge(delta, itemPx, relax)
+                    val hw = cardPx * b / 2f
+                    val hh = cardHPx * b / 2f
+                    val push = DayWheelGeometry.push(delta, itemPx, cardPx, relax)
+                    DayWheelGeometry.project(theta, radius, -hw, -hh, pts, 0)
+                    DayWheelGeometry.project(theta, radius, hw, -hh, pts, 2)
+                    DayWheelGeometry.project(theta, radius, hw, hh, pts, 4)
+                    DayWheelGeometry.project(theta, radius, -hw, hh, pts, 6)
+                    for (k in 0 until 4) {
+                        pts[2 * k] += cx + push
+                        pts[2 * k + 1] += cy
+                    }
+                    if (!matrix.setPolyToPoly(src, 0, pts, 0, 4)) continue
+                    val cosT = cos(theta)
+                    val future = i > d.todayIndex
+                    val alpha = ((0.25f + 0.75f * cosT * cosT) * (if (future) 0.45f else 1f)).coerceIn(0f, 1f)
+                    val level = when {
+                        future -> 0f
+                        i == d.todayIndex -> todayLevel.value.coerceIn(0f, 1f)
+                        else -> d.fractions.getOrElse(i) { 0f }
+                    }
+                    val day = LocalDate.ofEpochDay(d.firstDay + i)
+                    val week = layouts.getOrPut("w" + day.dayOfWeek.value) { measurer.measure(day.format(WeekdayShort), weekStyle) }
+                    val date = layouts.getOrPut("d" + day.dayOfMonth) { measurer.measure(day.dayOfMonth.toString(), dateStyle) }
+                    val canvas = drawContext.canvas.nativeCanvas
+                    canvas.save()
+                    canvas.concat(matrix)
+                    drawCard(
+                        shapes = shapes,
+                        w = cardPx,
+                        h = cardHPx,
+                        level = level,
+                        slope = slope,
+                        amp = waveAmp,
+                        phase = motion.phase + i * 1.7f,
+                        alpha = alpha,
+                        base = app.cellEmpty,
+                        liquid = app.accent,
+                        week = week,
+                        date = date,
+                        weekColor = ink2,
+                        dateColor = if (i == d.todayIndex) app.accent else ink,
+                        onLiquid = onLiquid,
+                        today = i == d.todayIndex,
+                    )
+                    canvas.restore()
+                }
+            }
+            if (showCaption) {
+                Spacer(Modifier.height(6.dp))
+                MochiBlurText(
+                    text = a11y,
+                    style = MochiTheme.textStyles.footnote,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            }
+            }
+        }
+    }
+}
+
+internal fun captionFor(data: DayWheelData, index: Int): String {
+    val day = LocalDate.ofEpochDay(data.firstDay + index)
+    return when {
+        index == data.todayIndex -> if (data.todayTotal == 0) "Today · nothing planned" else "Today · ${DayProgress.format(data.todayUnits)} of ${data.todayTotal} done"
+        index > data.todayIndex -> "${day.format(CaptionDate)} · upcoming"
+        else -> "${day.format(CaptionDate)} · ${DayProgress.doneLabel(data.counts.getOrElse(index) { 0f })}"
+    }
+}
+
+private fun smooth(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** Reused paths for the card shape and its liquid (no allocation per frame). */
+private class CardPaths {
+    val card = Path()
+    val liquid = Path()
+    private var key = Triple(-1f, -1f, -1f)
+
+    fun ensure(w: Float, h: Float, r: Float) {
+        val k = Triple(w, h, r)
+        if (k == key) return
+        key = k
+        card.reset()
+        card.addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r)))
+    }
+}
+
+/** One day card in its own (untransformed) coordinates: the perspective matrix is already on the canvas. */
+private fun DrawScope.drawCard(
+    shapes: CardPaths,
+    w: Float,
+    h: Float,
+    level: Float,
+    slope: Float,
+    amp: Float,
+    phase: Float,
+    alpha: Float,
+    base: Color,
+    liquid: Color,
+    week: TextLayoutResult,
+    date: TextLayoutResult,
+    weekColor: Color,
+    dateColor: Color,
+    onLiquid: Color,
+    today: Boolean,
+) {
+    drawPath(shapes.card, base, alpha = alpha)
+    val weekAt = Offset((w - week.size.width) / 2f, h * 0.27f - week.size.height / 2f)
+    val dateAt = Offset((w - date.size.width) / 2f, h * 0.62f - date.size.height / 2f)
+    drawText(week, color = weekColor, topLeft = weekAt, alpha = alpha)
+    drawText(date, color = dateColor, topLeft = dateAt, alpha = alpha)
+    if (level > 0.002f) {
+        val p = shapes.liquid
+        p.reset()
+        if (level >= 0.998f) {
+            p.addRect(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
+        } else {
+            val baseY = h * (1f - level)
+            // Waves only while there is energy, and never on an empty or full card.
+            val a = amp * (min(level, 1f - level) * 4f).coerceAtMost(1f)
+            val k = (2f * Math.PI.toFloat()) / (w * 0.9f)
+            val steps = 24
+            p.moveTo(0f, h)
+            for (s in 0..steps) {
+                val x = w * s / steps
+                val y = baseY + slope * (x - w / 2f) + a * sin(k * x + phase) + 0.4f * a * sin(1.9f * k * x - 1.4f * phase)
+                p.lineTo(x, y)
+            }
+            p.lineTo(w, h)
+            p.close()
+        }
+        clipPath(shapes.card) {
+            drawPath(p, liquid, alpha = alpha)
+            if (level < 0.998f) {
+                // Light meniscus along the surface (flat, no glow).
+                drawPath(p, androidx.compose.ui.graphics.lerp(liquid, Color.White, 0.35f), alpha = alpha * 0.9f, style = Stroke(1.2.dp.toPx()))
+            }
+            clipPath(p) {
+                drawText(week, color = onLiquid.copy(alpha = 0.85f), topLeft = weekAt, alpha = alpha)
+                drawText(date, color = onLiquid, topLeft = dateAt, alpha = alpha)
+            }
+        }
+    }
+    if (today) drawPath(shapes.card, liquid, alpha = alpha, style = Stroke(1.5.dp.toPx()))
+}
+
+/** Settings > Today preview: the real wheel with two weeks of sample days (nothing is read or written). */
+@Composable
+internal fun DayWheelPreview(modifier: Modifier = Modifier) {
+    val data = remember {
+        val today = LocalDate.now().toEpochDay()
+        val sample = listOf(0.3f, 1f, 0.6f, 0f, 1f, 0.85f, 0.4f, 1f, 0.7f, 0.2f, 1f, 0.5f, 0.9f, 0.6f)
+        DayWheelData(
+            firstDay = today - sample.size,
+            todayIndex = sample.size,
+            fractions = kotlinx.collections.immutable.persistentListOf(*sample.toTypedArray()),
+            counts = kotlinx.collections.immutable.persistentListOf(*sample.map { it * 4f }.toTypedArray()),
+            todayFraction = 0.5f,
+            todayUnits = 1.5f,
+            todayTotal = 3,
+        )
+    }
+    DayWheel(data, modifier, showCaption = false)
+}

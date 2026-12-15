@@ -20,6 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.Dp
@@ -92,8 +97,14 @@ class RowHighlight(private val color: Color) : IndicationNodeFactory {
     override fun equals(other: Any?): Boolean = other is RowHighlight && other.color == color
     override fun hashCode(): Int = color.hashCode()
 
-    private class Node(private val source: InteractionSource, private val color: Color) : Modifier.Node(), DrawModifierNode {
+    private class Node(private val source: InteractionSource, private val color: Color) :
+        Modifier.Node(),
+        DrawModifierNode,
+        androidx.compose.ui.node.CompositionLocalConsumerModifierNode {
         private val alpha = Animatable(0f)
+        private val path = androidx.compose.ui.graphics.Path()
+        private var pathKey = 0L
+        private var pathShape: androidx.compose.ui.graphics.Shape? = null
 
         override fun onAttach() {
             coroutineScope.launch {
@@ -123,8 +134,39 @@ class RowHighlight(private val color: Color) : IndicationNodeFactory {
 
         override fun ContentDrawScope.draw() {
             val a = alpha.value
-            if (a > 0f) drawRect(color, alpha = a)
+            if (a > 0f) drawHighlight(a)
             drawContent()
+        }
+
+        /**
+         * v0.11.0: the highlight takes the shape of the card it sits in (first row = card's top corners, last row =
+         * bottom corners), so it never spills square past the rounded card. Outside a card it stays a plain rect.
+         */
+        private fun ContentDrawScope.drawHighlight(a: Float) {
+            val card = currentValueOf(LocalCardClip)
+            val cardCoords = card?.coords
+            val me = if (isAttached) requireLayoutCoordinates() else null
+            if (card == null || cardCoords == null || me == null || !cardCoords.isAttached || !me.isAttached ||
+                card.shape === androidx.compose.ui.graphics.RectangleShape
+            ) {
+                drawRect(color, alpha = a)
+                return
+            }
+            val off = cardCoords.localPositionOf(me, androidx.compose.ui.geometry.Offset.Zero)
+            val cw = cardCoords.size.width
+            val ch = cardCoords.size.height
+            val key = (cw.toLong() shl 32) or ch.toLong()
+            if (key != pathKey || pathShape !== card.shape) {
+                pathKey = key
+                pathShape = card.shape
+                path.reset()
+                path.addOutline(card.shape.createOutline(androidx.compose.ui.geometry.Size(cw.toFloat(), ch.toFloat()), layoutDirection, this))
+            }
+            translate(-off.x, -off.y) {
+                clipPath(path) {
+                    drawRect(color, topLeft = off, size = size, alpha = a)
+                }
+            }
         }
     }
 }

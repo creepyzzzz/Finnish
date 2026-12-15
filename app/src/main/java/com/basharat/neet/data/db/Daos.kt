@@ -35,6 +35,18 @@ interface TaskDao {
     @Query("SELECT completedAt FROM task WHERE parentId IS NULL AND completedAt IS NOT NULL AND completedAt >= :sinceMillis")
     fun completionsSince(sinceMillis: Long): Flow<List<Long>>
 
+    /**
+     * Rows for the subtask-weighted history (v0.11.0): top-level tasks due on or after [firstDay] or finished since
+     * [sinceMillis], every subtask of those, and every list that had a subtask ticked since then (all its subtasks,
+     * so each one's weight 1/N is right).
+     */
+    @Query(
+        "SELECT * FROM task WHERE (parentId IS NULL AND (dueEpochDay >= :firstDay OR (completedAt IS NOT NULL AND completedAt >= :sinceMillis))) " +
+            "OR parentId IN (SELECT id FROM task WHERE parentId IS NULL AND (dueEpochDay >= :firstDay OR (completedAt IS NOT NULL AND completedAt >= :sinceMillis))) " +
+            "OR parentId IN (SELECT parentId FROM task WHERE parentId IS NOT NULL AND completedAt IS NOT NULL AND completedAt >= :sinceMillis)",
+    )
+    fun progressRowsSince(firstDay: Long, sinceMillis: Long): Flow<List<TaskEntity>>
+
     @Query("SELECT COALESCE(MAX(orderKey), 0) FROM task")
     suspend fun maxOrderKey(): Double
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -94,10 +95,12 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
         // Summary: "3 of 5 done" and the streak.
         Row(verticalAlignment = Alignment.Bottom) {
             if (state.total > 0) {
+                // Subtask-weighted (v0.11.0): "1.5 of 3 done". Rolled in tenths so a half step animates too.
                 MochiCounterText(
-                    value = state.doneCount.toLong(),
+                    value = Math.round(state.doneUnits * 10f).toLong(),
                     style = AppType.numeral(34.sp, FontWeight.Light),
                     color = if (state.allDone) app.accent else cs.onSurface,
+                    format = { com.basharat.neet.data.DayProgress.format(it / 10f) },
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -122,11 +125,29 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
         }
         if (!settings.showGraph) return@Column
         Spacer(Modifier.height(12.dp))
+        if (settings.progressUi == com.basharat.neet.data.settings.ProgressUi.Wheel && state.activity.counts.isNotEmpty()) {
+            // v0.11.0 alternative: the 3D date wheel, edge to edge across the card (into its 16 dp side padding).
+            DayWheel(
+                data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total) {
+                    DayWheelData(
+                        firstDay = state.activity.firstDay,
+                        todayIndex = (state.todayEpochDay - state.activity.firstDay).toInt().coerceAtLeast(0),
+                        fractions = state.activity.fractions,
+                        counts = state.activity.counts,
+                        todayFraction = state.fraction,
+                        todayUnits = state.doneUnits,
+                        todayTotal = state.total,
+                    )
+                },
+                modifier = Modifier.bleed(16.dp),
+            )
+            return@Column
+        }
         ActivityGrid(
             activity = state.activity,
             todayEpochDay = state.todayEpochDay,
             todayFraction = state.fraction,
-            todayDone = state.doneCount,
+            todayDone = Math.round(state.doneUnits * 10f),
             selected = selected,
             onSelect = { selected = if (selected == it) -1 else it },
             fixedWeeks = settings.graphWeeks,
@@ -148,19 +169,18 @@ private fun activityCaption(state: TodayUiState, selected: Int): String {
     val a = state.activity
     if (selected in a.counts.indices) {
         val day = LocalDate.ofEpochDay(a.firstDay + selected)
-        val n = a.counts[selected]
         val isToday = a.firstDay + selected == state.todayEpochDay
         val label = if (isToday) "Today" else day.format(DayFormat)
-        return when (n) {
-            0 -> "$label · nothing finished"
-            1 -> "$label · 1 task done"
-            else -> "$label · $n tasks done"
+        // Subtask-weighted (v0.11.0): today reads "1.5 of 3 done", other days "2.5 tasks done".
+        if (isToday && state.total > 0) {
+            return "$label · ${com.basharat.neet.data.DayProgress.format(state.doneUnits)} of ${state.total} done"
         }
+        return "$label · ${com.basharat.neet.data.DayProgress.doneLabel(a.counts[selected])}"
     }
     return when {
         !state.loaded -> " "
         state.allDone -> "All done for today. Tap a day to see it."
-        a.total == 0 -> "Each square is a day. Finish a task to fill today."
+        a.total <= 0f -> "Each square is a day. Finish a task to fill today."
         else -> "Tasks finished each day. Tap a day to see it."
     }
 }
@@ -309,12 +329,12 @@ private fun ActivityGrid(
                             )
                         }
                     } else {
-                        val n = list[index]
+                        val n = list[index] // subtask-weighted since v0.11.0
                         val level = when {
-                            n <= 0 -> 0f
-                            n == 1 -> 0.3f
-                            n == 2 -> 0.5f
-                            n <= 4 -> 0.72f
+                            n <= 0.05f -> 0f
+                            n <= 1.0f -> 0.3f
+                            n <= 2.0f -> 0.5f
+                            n <= 4.0f -> 0.72f
                             else -> 0.95f
                         }
                         drawRoundRect(app.cellEmpty, topLeft, size, r, alpha = t)
@@ -341,3 +361,13 @@ private fun indexOf(col: Int, row: Int, weeks: Int, todayIndex: Int, todayDow: I
     val weeksBack = weeks - 1 - col
     return todayIndex - todayDow - weeksBack * 7 + row
 }
+
+/** Widens a child by [by] on both sides (into its parent's padding), so the date wheel runs to the card edges. */
+private fun Modifier.bleed(by: Dp): Modifier = this.then(
+    Modifier.layout { measurable, constraints ->
+        val extra = (by * 2).roundToPx()
+        val w = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth
+        val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+        layout(constraints.maxWidth, p.height) { p.place(-by.roundToPx(), 0) }
+    },
+)

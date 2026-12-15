@@ -47,6 +47,10 @@ class TaskRepository(
     /** Completion times (millis) of top-level tasks since [sinceMillis], for the contribution graph. */
     fun completionsSince(sinceMillis: Long): Flow<List<Long>> = dao.completionsSince(sinceMillis)
 
+    /** Rows for the subtask-weighted day history (see [DayProgress.history]). */
+    fun progressRowsSince(firstDay: LocalDate): Flow<List<TaskEntity>> =
+        dao.progressRowsSince(firstDay.toEpochDay(), clock.startOfDayMillis(firstDay))
+
     /** Adds a general task for [day]; with [subtasks] it becomes a list. Blank subtask titles are skipped. */
     suspend fun add(title: String, subtasks: List<String> = emptyList(), day: LocalDate = clock.now()): Long {
         val clean = title.trim()

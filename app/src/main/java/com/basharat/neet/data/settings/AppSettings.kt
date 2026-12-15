@@ -32,6 +32,9 @@ enum class IconStyle(val label: String) { Outline("Outline"), Filled("Filled") }
 
 enum class CellShape(val label: String, val corner: Float) { Rounded("Rounded", 0.3f), Circle("Circle", 0.5f), Square("Square", 0.1f) }
 
+/** Today's progress UI (v0.11.0). Stored by name: never rename. */
+enum class ProgressUi(val label: String) { Grid("Day grid"), Wheel("Date wheel") }
+
 enum class WeekStart(val label: String) { Monday("Monday"), Sunday("Sunday") }
 
 enum class TabLabels(val label: String) { All("Icons and labels"), Selected("Selected label"), None("Icons only") }
@@ -107,6 +110,8 @@ data class AppSettings(
     val graphWeeks: Int = 0,
     val cellShape: CellShape = CellShape.Rounded,
     val weekStart: WeekStart = WeekStart.Monday,
+    /** v0.11.0: the day grid (default) or the 3D date wheel at the top of Today. */
+    val progressUi: ProgressUi = ProgressUi.Grid,
     val gridCell: GridCell = GridCell.Regular,
     val nameColumn: NameColumn = NameColumn.Regular,
     val classHeaders: Boolean = true,
@@ -208,6 +213,7 @@ private fun Preferences.toSettings(): AppSettings {
         graphWeeks = int("graphWeeks", d.graphWeeks).let { if (it == 0) 0 else it.coerceIn(8, 26) },
         cellShape = enum("cellShape", d.cellShape),
         weekStart = enum("weekStart", d.weekStart),
+        progressUi = enum("progressUi", d.progressUi),
         gridCell = enum("gridCell", d.gridCell),
         nameColumn = enum("nameColumn", d.nameColumn),
         classHeaders = bool("classHeaders", d.classHeaders),
@@ -255,6 +261,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[intPreferencesKey("graphWeeks")] = graphWeeks
     p[stringPreferencesKey("cellShape")] = cellShape.name
     p[stringPreferencesKey("weekStart")] = weekStart.name
+    p[stringPreferencesKey("progressUi")] = progressUi.name
     p[stringPreferencesKey("gridCell")] = gridCell.name
     p[stringPreferencesKey("nameColumn")] = nameColumn.name
     p[booleanPreferencesKey("classHeaders")] = classHeaders

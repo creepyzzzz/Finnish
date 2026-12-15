@@ -67,7 +67,8 @@ class TodayWidget(private val tasks: List<TaskEntity>) : GlanceAppWidget(errorUi
 }
 
 /** What the widget shows, flattened into rows. */
-internal data class WidgetModel(val rows: List<WidgetRow>, val done: Int, val total: Int) {
+/** [done] is subtask-weighted since v0.11.0 ("1.5 of 3"), see DayProgress. */
+internal data class WidgetModel(val rows: List<WidgetRow>, val done: Float, val total: Int) {
     companion object {
         fun from(tasks: List<TaskEntity>): WidgetModel {
             val top = tasks.filter { it.parentId == null }
@@ -83,7 +84,7 @@ internal data class WidgetModel(val rows: List<WidgetRow>, val done: Int, val to
                     children.filter { it.completedAt == null }.forEach { rows += WidgetRow.Sub(it) }
                 }
             }
-            return WidgetModel(rows, done = top.count { it.completedAt != null }, total = top.size)
+            return WidgetModel(rows, done = com.basharat.neet.data.DayProgress.units(tasks), total = top.size)
         }
     }
 }
@@ -141,7 +142,7 @@ private fun TodayWidgetContent(model: WidgetModel) {
                 Spacer(GlanceModifier.size(8.dp))
                 if (model.total > 0) {
                     Text(
-                        text = context.getString(R.string.widget_count, model.done, model.total),
+                        text = context.getString(R.string.widget_count, com.basharat.neet.data.DayProgress.format(model.done), model.total),
                         style = TextStyle(fontSize = 14.sp, color = WidgetColors.secondary),
                         maxLines = 1,
                     )
