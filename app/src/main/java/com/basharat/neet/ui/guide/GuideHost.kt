@@ -712,8 +712,9 @@ private class StorySim {
     private var drawT = 0f
     private var blinkAt = 3f
 
-    fun hop() { hopV = -520f }
-    fun flip() { spinGoal += 360f; hopV = -680f }
+    private var tickAt = -10f
+    fun hop() { hopV = -520f; tickAt = time }
+    fun flip() { spinGoal += 360f; hopV = -680f; tickAt = time }
 
     fun step(dt: Float, step: Step, target: Rect?, card: Rect?, reduce: Boolean, d: Float, onLand: () -> Unit) {
         if (screenW <= 0f) return
@@ -804,6 +805,8 @@ private class StorySim {
         val eyeT = ((drawT - 0.9f) / 0.1f).coerceIn(0f, 1f)
         pose.eyePop = if (reduce) 1f else eyeT * (1f + 0.35f * sin(eyeT * PI.toFloat()))
         pose.squash = if (reduce) 0f else (-hopV / 900f).coerceIn(-0.8f, 0.8f)
+        // v0.10.0: straight by default; a finished step bends it into the tick for a moment, then it relaxes.
+        pose.tick = if (reduce) 0f else tickPulse(time - tickAt)
         if (!reduce && time > blinkAt) {
             val bt = time - blinkAt
             pose.blink = if (bt < 0.16f) sin(bt / 0.16f * PI.toFloat()) else 0f

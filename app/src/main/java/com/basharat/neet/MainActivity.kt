@@ -67,6 +67,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // Test build only (v0.10.0): draw the koi with the Path fallback (as on Android 12 and below).
+            if (intent?.hasExtra("koiFallback") == true) {
+                com.basharat.neet.ui.fish.KoiRender.forceFallback = intent.getBooleanExtra("koiFallback", false)
+            }
             intent?.getStringExtra("edgeStyle")?.let { name ->
                 com.basharat.neet.ui.theme.DebugEdgeStyle.value =
                     ui.feice.mochi.theme.MochiTopBarStyle.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }

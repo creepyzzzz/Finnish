@@ -421,6 +421,15 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
+                        item(key = "credits") {
+                            Text(
+                                "Koi fish adapted from Android AGSL Shader Playground by Mejdi Hafiene (MIT License). Icons: Framework7 Icons (MIT).",
+                                style = MochiTheme.textStyles.footnote,
+                                color = MochiTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 4,
+                                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
+                            )
+                        }
                     }
                     SettingsPage.TabBar -> {
                         neetListSection("bar", header = "Tab bar", footer = "Labels under the icons, or icons only. Shrinking tucks the bar into a small circle while you scroll down.") {
