@@ -321,15 +321,8 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                     0f
                 }
                 var v = velocity
-                // Very long throws coast first (a stiff spring would feel slow), then the spring lands the day.
-                if (abs(target - cur) > 15f * itemPx && cur in 0f..max) {
-                    val result = offset.animateDecay(velocity, DayDecay) {
-                        checkTick(value)
-                        if (value <= 0f || value >= max || abs(this.velocity) < 6f * itemPx) cancelAnimation()
-                    }
-                    v = result.endState.velocity
-                    target = DayWheelGeometry.snap(DayDecay.calculateTargetValue(offset.value, v), itemPx, count)
-                }
+                // One critically damped spring from the release velocity, whatever the distance (Mochi's model:
+                // no decay-to-spring seam). A two-phase coast for very long throws can come later if it feels slow.
                 val now = offset.value
                 // Mochi: cap the speed into a hard end so the critically damped spring cannot overshoot into blank space.
                 v = when {
