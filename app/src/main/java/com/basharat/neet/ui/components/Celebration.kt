@@ -56,6 +56,9 @@ import com.basharat.neet.data.Subject
 import com.basharat.neet.ui.guide.GuideBlocker
 import com.basharat.neet.ui.guide.TickfishHeading
 import com.basharat.neet.ui.guide.TickfishRenderer
+import com.basharat.neet.ui.guide.tickPulse
+import com.basharat.neet.ui.fish.KoiFish
+import com.basharat.neet.ui.fish.KoiVariety
 import com.basharat.neet.ui.theme.AppType
 import com.basharat.neet.ui.theme.LocalAppColors
 import com.basharat.neet.ui.theme.LocalSettings
@@ -183,14 +186,12 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
     BackHandler { skip() }
 
     val beat by remember { derivedStateOf { beatOf(clock) } }
-    val title = moment.subject?.title?.uppercase() ?: "NEET SYLLABUS"
-    val line = if (moment.subject == null) "Every chapter. Every subject." else "Every chapter. Every column."
-    val sub = if (moment.chapters == 0) {
-        "A preview of your 100% moment"
-    } else if (moment.subject == null) {
-        "${moment.chapters} chapters · ${moment.ticks} ticks · you did it"
-    } else {
-        "${moment.chapters} chapters · ${moment.ticks} ticks"
+    // v0.10.0 type: three quiet lines (what, 100%, one plain fact), nothing shouted.
+    val title = moment.subject?.title ?: "NEET syllabus"
+    val sub = when {
+        moment.chapters == 0 -> "Preview"
+        moment.subject == null -> "All ${moment.chapters} chapters complete"
+        else -> "${moment.chapters} chapters complete"
     }
     val renderer = remember { TickfishRenderer() }
     val pose = remember { TickfishRenderer.Pose() }
@@ -242,26 +243,27 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
             // 3. Bubbles and their pops.
             if (!reduce) sim.drawBubbles(this, t)
             // 4. Fish school, then Tickfish.
-            val fishColor = lerp(main, Color.White, if (dark) 0.62f else 0.72f)
+            // v0.10.0: Tickfish is a realistic koi whose markings carry the subject colour.
+            val fishColor = lerp(main, Color.Black, if (dark) 0.04f else 0.12f)
             if (!reduce) sim.drawSchool(this, t, colors, dark)
             sim.posePrimary(pose, t, reduce, exitAt[0])
             val c = sim.tickCenter(t, reduce, exitAt[0])
             val sz = sim.tickSize()
             val a = sim.tickAlpha(t, reduce, exitAt[0])
-            renderer.draw(this, c, sz, fishColor, lerp(main, Color.Black, 0.55f), pose, rotation = sim.tickRotation(t, reduce, exitAt[0]), alpha = a)
+            renderer.draw(this, c, sz, fishColor, lerp(main, Color.Black, 0.55f), pose, rotation = sim.tickRotation(t, reduce, exitAt[0]), alpha = a, water = main, shadow = true)
         }
 
-        // Typographic reveal, above the risen liquid.
+        // Typographic reveal, above the risen liquid (v0.10.0: calm iOS hierarchy, one colour accent, no caps).
         Column(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 40.dp, start = 28.dp, end = 28.dp)
+                .padding(top = 56.dp, start = 32.dp, end = 32.dp)
                 .graphicsLayer {
                     if (!reduce) {
                         val out = smooth01((clock - exitAt[0]) / 0.4f)
                         alpha = 1f - out
-                        translationY = -out * 18.dp.toPx()
+                        translationY = -out * 10.dp.toPx()
                     }
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -270,39 +272,29 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
             MochiBlurRevealText(
                 text = title,
                 visible = reduce || beat >= 1,
-                unit = MochiBlurRevealUnit.Character,
-                style = styles.footnote.emphasized().copy(letterSpacing = 0.16.em, textAlign = TextAlign.Center),
+                unit = MochiBlurRevealUnit.Line,
+                style = styles.body.emphasized().copy(textAlign = TextAlign.Center),
                 color = main,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
                 MochiCounterText(
                     value = if (reduce || beat >= 2) 100L else 88L, // counts 88 -> 100 (never shows 0)
-                    style = AppType.numeral(84.sp, FontWeight.ExtraLight),
+                    style = AppType.numeral(72.sp, FontWeight.Thin),
                     color = cs.onSurface.copy(alpha = if (reduce || beat >= 2) 1f else 0f),
                 )
                 Text(
                     "%",
-                    style = AppType.numeral(40.sp, FontWeight.Light),
+                    style = AppType.numeral(30.sp, FontWeight.Light),
                     color = cs.onSurfaceVariant.copy(alpha = if (reduce || beat >= 2) 1f else 0f),
                     maxLines = 1,
-                    modifier = Modifier.padding(bottom = 14.dp, start = 2.dp),
+                    modifier = Modifier.padding(bottom = 13.dp, start = 1.dp),
                 )
             }
             MochiBlurRevealText(
-                text = line,
-                visible = reduce || beat >= 3,
-                unit = MochiBlurRevealUnit.Word,
-                style = styles.titleLarge.emphasized().copy(textAlign = TextAlign.Center),
-                color = cs.onSurface,
-                maxLines = 2,
-            )
-            Spacer(Modifier.height(6.dp))
-            MochiBlurRevealText(
                 text = sub,
-                visible = reduce || beat >= 4,
-                unit = MochiBlurRevealUnit.Word,
+                visible = reduce || beat >= 3,
+                unit = MochiBlurRevealUnit.Line,
                 style = styles.subhead.copy(textAlign = TextAlign.Center),
                 color = cs.onSurfaceVariant,
                 maxLines = 2,
@@ -310,11 +302,11 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
         }
         if (!moment.replay) {
             MochiBlurRevealText(
-                text = "Tap the full bar on Syllabus to see this again",
+                text = "Tap the full bar to see this again",
                 visible = reduce || beat >= 5,
                 unit = MochiBlurRevealUnit.Line,
                 style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
-                color = Color.White.copy(alpha = 0.86f),
+                color = Color.White.copy(alpha = 0.72f),
                 maxLines = 2,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -326,13 +318,12 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
     }
 }
 
-/** 0 before anything, 1 eyebrow, 2 counter, 3 line, 4 sub line, 5 hint. */
+/** 0 before anything, 1 subject, 2 counter, 3 the fact line (at the tick), 5 hint. */
 private fun beatOf(t: Float): Int = when {
     t < 0.75f -> 0
-    t < 0.95f -> 1
-    t < 1.75f -> 2
-    t < 2.1f -> 3
-    t < 2.6f -> 4
+    t < 1.05f -> 1
+    t < 2.3f -> 2
+    t < 2.9f -> 3
     else -> 5
 }
 
@@ -369,6 +360,7 @@ private class HapticScore(private val syllabus: Boolean) {
 
 private const val FuseAt = 1.62f
 private const val EyeAt = 2.02f
+private const val TickAt = 1.88f
 
 /** Liquid springs, fish school, bubbles: plain floats stepped by the clock. */
 private class MomentSim(private val layers: Int, private val fishCount: Int) {
@@ -489,7 +481,7 @@ private class MomentSim(private val layers: Int, private val fishCount: Int) {
 
     fun posePrimary(pose: TickfishRenderer.Pose, t: Float, reduce: Boolean, exitAt: Float) {
         if (reduce) {
-            pose.draw = 1f; pose.eyePop = 1f; pose.swim = 0f; pose.wag = 0f; pose.squash = 0f; pose.blink = 0f
+            pose.draw = 1f; pose.eyePop = 1f; pose.swim = 0f; pose.wag = 0f; pose.squash = 0f; pose.blink = 0f; pose.tick = 0f
             return
         }
         pose.draw = smooth01((t - FuseAt) / 0.4f)
@@ -501,20 +493,22 @@ private class MomentSim(private val layers: Int, private val fishCount: Int) {
         pose.phase = t * (5f + away * 9f)
         pose.wag = sin(t * 3f) * 0.08f * idle
         pose.squash = sin(((t - FuseAt) / 0.5f).coerceIn(0f, 1f) * PI.toFloat()) * 0.6f
-        val bt = (t - 3.2f)
-        pose.blink = if (bt in 0f..0.18f) sin(bt / 0.18f * PI.toFloat()) else 0f
+        pose.blink = 0f
+        // The climax (v0.10.0): the straight fish bends into the tick with the success haptic, holds, relaxes.
+        pose.tick = tickPulse(t - TickAt, hold = 0.85f)
+        if (t >= exitAt) pose.tick *= 1f - smooth01((t - exitAt) / 0.25f)
     }
 
-    /** Each fish swims from its side to its slot on the big tick, then fades into Tickfish as it draws itself. */
+    /** Each koi swims from its side to its slot along the (straight) Tickfish, then fades as Tickfish is drawn in. */
     fun drawSchool(scope: DrawScope, t: Float, colors: List<Color>, dark: Boolean) = with(scope) {
         if (t < 0.35f || t > FuseAt + 0.6f) return@with
         val sz = tickSize()
         val c = tickRest()
         val renderer = slotRenderer
-        val len = sz * 0.13f
+        val len = sz * 0.17f
         val fade = 1f - smooth01((t - FuseAt - 0.05f) / 0.35f)
         for (i in 0 until fishCount) {
-            val u = 0.04f + 0.92f * i / (fishCount - 1).coerceAtLeast(1)
+            val u = 0.06f + 0.88f * i / (fishCount - 1).coerceAtLeast(1)
             val p = renderer.pointAt(u)
             val q = renderer.pointAt((u + 0.03f).coerceAtMost(1f))
             val slot = Offset(c.x + (p.x - 50f) * sz / 100f, c.y + (p.y - 50f) * sz / 100f)
@@ -531,40 +525,18 @@ private class MomentSim(private val layers: Int, private val fishCount: Int) {
             val y = sy + (slot.y - sy) * e + wig
             val travel = atan2(slot.y - sy, slot.x - sx)
             val ang = if (k < 1f) lerpAngle(travel, slotAngle, e * e * e) else slotAngle
-            val col = lerp(colors[i % colors.size], Color.White, if (dark) 0.6f else 0.7f)
-            val beat = sin(t * (if (k < 1f) 22f else 9f) + fPhase[i]) * (if (k < 1f) 0.45f else 0.2f)
-            drawFish(x, y, len * (1f + (1f - fade) * 0.25f), ang, beat, col, fade)
+            val col = colors[i % colors.size]
+            val fish = school[i]
+            fish.hi = lerp(col, Color.Black, if (dark) 0.04f else 0.12f)
+            val l = len * (1f + (1f - fade) * 0.25f)
+            val speed = if (k < 1f) 16f else 7f
+            fish.pose(x + cos(ang) * l / 2f, y + sin(ang) * l / 2f, ang, l, t * speed + fPhase[i], swim = if (k < 1f) 1f else 0.45f)
+            fish.draw(this, col, alpha = fade, shadow = Offset(0.05f * l, 0.09f * l), shadowAlpha = 0.18f)
         }
     }
 
     private val slotRenderer = TickfishRenderer()
-
-    private fun DrawScope.drawFish(x: Float, y: Float, len: Float, angle: Float, beat: Float, color: Color, alpha: Float) {
-        if (alpha <= 0.01f) return
-        withTransform({
-            translate(x, y)
-            rotate(angle * 180f / PI.toFloat(), Offset.Zero)
-        }) {
-            val h = len * 0.42f
-            fishPath.reset()
-            // Body: a lens, blunt at the head (+x), tapering to the tail.
-            fishPath.moveTo(len * 0.5f, 0f)
-            fishPath.cubicTo(len * 0.42f, -h * 0.62f, -len * 0.1f, -h * 0.58f, -len * 0.42f, 0f)
-            fishPath.cubicTo(-len * 0.1f, h * 0.58f, len * 0.42f, h * 0.62f, len * 0.5f, 0f)
-            fishPath.close()
-            drawPath(fishPath, color, alpha = alpha)
-            // Tail: a forked triangle that beats.
-            withTransform({ rotate(beat * 40f, Offset(-len * 0.38f, 0f)) }) {
-                fishPath.reset()
-                fishPath.moveTo(-len * 0.36f, 0f)
-                fishPath.lineTo(-len * 0.72f, -h * 0.55f)
-                fishPath.lineTo(-len * 0.62f, 0f)
-                fishPath.lineTo(-len * 0.72f, h * 0.55f)
-                fishPath.close()
-                drawPath(fishPath, color, alpha = alpha)
-            }
-        }
-    }
+    private val school = Array(fishCount) { i -> KoiFish(KoiVariety.entries[(i * 2 + i / 5) % KoiVariety.entries.size], seed = 20 + i) }
 
     fun drawBubbles(scope: DrawScope, t: Float) = with(scope) {
         val d = density

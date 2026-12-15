@@ -447,3 +447,29 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   on the phone before installing; a mismatch means one more uninstall.
 - Known: a label long-press did not scroll the list at rest on the emulator (top or scrolled, in-list or pinned
   labels); 3-6 px shifts were seen only while guide beats changed. Not fully explained; watch for it on the phone.
+
+## v0.10.0 changes (15 Dec 2026)
+
+- **Realistic koi everywhere fish move** (`ui/fish/Koi.kt`, `KoiFish`): ported from KoiPondEffect.kt in
+  mejdi14/Android-AGSL-Shader-Playground (MIT; the full notice is kept at the top of Koi.kt, credit line at the bottom of
+  Settings > Advanced). Spine of 12 circle nodes -> Catmull-Rom outline -> one triangle mesh (body, forked tail, 2
+  pectoral, 2 ventral, dorsal) drawn with `Canvas.drawVertices` and an AGSL fBm skin shader; varieties Kohaku,
+  Taisho Sanke, Showa, Yamabuki Ogon, Tancho. Differences from the original: the spine is posed analytically
+  (`pose(head, heading, length, phase, swim, turn, tick, wag)`) instead of a pond simulation; `uHi` tints the markings
+  (subject colour), `uReveal` draws the fish in tail first, `uEye` scales the eyes. One shared RuntimeShader per process
+  (`KoiShaders`; each draw records its own uniforms). Below Android 13 (or test build `--ez koiFallback true`) a Path
+  fallback draws a flat koi with blob markings.
+- **Fin seam fix**: paired fins have a wide root buried at 30 % of the body radius and are drawn BEFORE the body (index
+  order: fins, body, dorsal), and the shader no longer fades the fin root, so no joint shows while they flap.
+- **Tickfish is a straight living fish** (`ui/guide/Tickfish.kt`, same `TickfishRenderer` API; head still points
+  `TickfishHeading`): a Kohaku koi with markings in the colour passed in. `Pose.tick` 0..1 bends the spine at the waist by
+  `KoiFish.TICK_BEND` (1.826 rad, from the icon's two strokes) into the checkmark; `tickPulse(age)` = bend, hold, relax.
+  Used at: the celebration climax (TickAt 1.88 s, hold 0.85 s), every finished guide step and the finale (StorySim hop /
+  flip), a used tip. Default and reduce motion = straight. Never leave it bent.
+- **Progress bar / Settings tank fish**: 6 koi (natural colours, varieties per subject), seen from above, turning by
+  swinging round in a curve (heading from `fishFace`, `turnSide`), FishLength 0.68 x bar height, soft shadow.
+- **Celebration**: the school is koi tinted with the subject colour(s), lining up along the straight Tickfish; text is
+  now three calm lines: subject name (body semibold, subject colour, no caps), 100% (72 sp Thin, rolls from 88), one
+  fact line ("28 chapters complete" / "All 79 chapters complete" / "Preview"), quiet footnote hint. Animations kept.
+- Not tested on a device or emulator (Tariq tests on his phone). Watch: fish size/contrast in the bar, the tick bend
+  shape, fallback path on Android 12 and below (never seen).

@@ -194,6 +194,7 @@ private fun TipBubble(
     val placement = remember { FloatArray(3) } // nub x within bubble, 1 = bubble below target, bubble width
     val renderer = remember { TickfishRenderer() }
     val pose = remember { TickfishRenderer.Pose() }
+    val usedAt = remember { floatArrayOf(-1f) }
     val fill = MochiDefaults.groupedContainer()
 
     Layout(
@@ -240,6 +241,9 @@ private fun TipBubble(
                         @Suppress("UNUSED_EXPRESSION") frame
                         val t = (frame / 1e9f)
                         pose.swim = if (reduce) 0f else 0.2f
+                        // v0.10.0: the tip's Tickfish bends into a tick once when the gesture is used.
+                        if (used && usedAt[0] < 0f) usedAt[0] = t
+                        pose.tick = if (reduce || usedAt[0] < 0f) 0f else tickPulse(t - usedAt[0])
                         pose.phase = if (reduce) 0f else t * 5f
                         val c = Offset(size.width / 2f, size.height / 2f + if (used && !reduce) -sin(((t * 1000) % 600) / 600f * 3.14f) * 3.dp.toPx() else 0f)
                         renderer.draw(this, c, size.width, app.accent, if (cs.isDark) androidx.compose.ui.graphics.Color(0xFF0B0B1E) else androidx.compose.ui.graphics.Color(0xFF1C1B4B), pose)
