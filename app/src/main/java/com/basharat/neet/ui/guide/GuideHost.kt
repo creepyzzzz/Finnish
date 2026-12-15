@@ -88,11 +88,13 @@ import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -762,26 +764,28 @@ private class StorySim {
             if (dist < 3f * d) { landed = true; if (!reduce) onLand() }
         }
 
-        // Tickfish: big and centred above the intro text; small, perched on the card's top-left corner otherwise.
+        // Tickfish: big and centred above the intro text; perched on the card's top-left corner otherwise.
+        // v0.12.0: about 1.8x the v0.10.0 perch size (46 -> 82 dp), still left of the card's text.
         val big = step.kind == Kind.Intro
-        val sizeGoal = (if (big) min(150f * d, screenW * 0.4f) else 46f * d)
+        val sizeGoal = (if (big) min(150f * d, screenW * 0.4f) else min(82f * d, screenW * 0.24f))
         val posGoal = when {
             big -> Offset(screenW / 2f, (card?.top ?: (screenH * 0.42f)) - sizeGoal * 0.62f)
-            card != null -> Offset(card.left + 36f * d, card.top - 11f * d)
+            card != null -> Offset(card.left + sizeGoal * 0.62f, max(card.top - sizeGoal * 0.3f, sizeGoal * 0.55f)) // sits on the card's top edge, clear of its first line
             else -> Offset(screenW / 2f, screenH / 2f)
         }
+        val newStep = step != fishStep
+        fishStep = step
         if (fx.isNaN() || reduce) {
             fx = posGoal.x; fy = posGoal.y; fvx = 0f; fvy = 0f; fs = sizeGoal
+            hd = RestHeading; hw = 0f; sp = 0f; traveling = false
         } else {
-            val k = 70f
-            val c = 2f * 0.62f * sqrt(k)
+            // A new beat, or the perch moved far while hovering: plan a fresh swim there.
+            val off = hypot(posGoal.x - fx, posGoal.y - fy)
+            if ((newStep && off > 24f * d) || (!traveling && off > 44f * d)) planTrip(posGoal.x, posGoal.y, d)
             var left = dt
             while (left > 0f) {
                 val h = min(left, 1f / 240f)
-                fvx += (-k * (fx - posGoal.x) - c * fvx) * h
-                fvy += (-k * (fy - posGoal.y) - c * fvy) * h
-                fx += fvx * h
-                fy += fvy * h
+                if (traveling) swimStep(h, posGoal.x, posGoal.y, d) else hoverStep(h, posGoal.x, posGoal.y, d)
                 left -= h
             }
             fs += (sizeGoal - fs) * min(1f, dt * 4.5f)
@@ -792,13 +796,17 @@ private class StorySim {
         spin += (spinGoal - spin) * min(1f, dt * 4f)
         if (spinGoal != 0f && abs(spinGoal - spin) < 0.5f) { spin = 0f; spinGoal = 0f }
 
-        val v = hypot(fvx, fvy) / d // dp per second
-        val swimming = (v / 260f).coerceIn(0f, 1f)
-        pose.swim = if (reduce) 0f else 0.14f + swimming * 0.86f
-        pose.phase += dt * (5f + swimming * 14f)
-        // Face the way it swims (head = TickfishHeading in its own box), relax back to the icon pose at rest.
-        val face = if (v > 60f) (atan2(fvy, fvx) * 180f / PI.toFloat() - TickfishHeading).let { wrap(it) }.coerceIn(-70f, 70f) else 0f
-        baseRot += (face * swimming - baseRot) * min(1f, dt * 6f)
+        // Swimming (v0.12.0): the body wave and tail beat follow the speed; the body bends into turns.
+        val v = sp / d // dp per second
+        val swimming = (v / 340f).coerceIn(0f, 1f)
+        pose.swim = if (reduce) 0f else 0.2f + swimming * 0.8f
+        pose.phase += dt * (4.2f + swimming * 15f + min(abs(hw), 4f) * 1.2f)
+        if (pose.phase > 6283f) pose.phase -= 6283.1853f
+        val seg = fs * 0.92f / KoiSegments
+        val bendGoal = if (reduce) 0f else (-hw * seg / max(sp, 90f * d)).coerceIn(-0.16f, 0.16f)
+        pose.turn += (bendGoal - pose.turn) * min(1f, dt * 10f)
+        pose.wag = if (reduce) 0f else (hw * 0.035f).coerceIn(-0.18f, 0.18f)
+        baseRot = hd * 180f / PI.toFloat() - TickfishHeading
         // Draws itself in on the welcome; the eye pops at the end.
         drawT = if (reduce) 1f else min(1f, drawT + dt / 0.9f)
         pose.draw = smooth(drawT)
@@ -812,10 +820,153 @@ private class StorySim {
             pose.blink = if (bt < 0.16f) sin(bt / 0.16f * PI.toFloat()) else 0f
             if (bt >= 0.16f) blinkAt = time + 3f + (time * 7.3f % 2f)
         }
-        val bob = if (reduce) 0f else sin(time * 2.1f) * 2.2f * d * (1f - swimming)
-        fishPos = Offset(fx, fy + bob + hopY * d)
+        fishPos = Offset(fx, fy + hopY * d)
         fishSize = fs
         fishRot = baseRot + spin
+    }
+
+    // ---- Tickfish swimming (v0.12.0) -------------------------------------------------------------------------------
+    // State: position (fx, fy), heading hd with angular velocity hw (angular inertia, limited turn rate), speed sp.
+    // A trip = a cubic curve from where the fish is (leaving the way it faces) to the perch, bulging to a random side
+    // and ending in a small hook past the perch, so it overshoots a touch and curls back in. A "carrot" runs along it
+    // (eased), wobbled sideways by smooth noise; the fish steers after it. Then it hovers: soft spring to the perch
+    // plus a tiny figure-of-eight drift, heading easing back to the icon pose, fins still moving.
+    private var fishStep: Step? = null
+    private var hd = RestHeading
+    private var hw = 0f
+    private var sp = 0f
+    private var traveling = false
+    private var tripT = 1f
+    private var tripAge = 0f
+    private var p0x = 0f
+    private var p0y = 0f
+    private var c1x = 0f
+    private var c1y = 0f
+    private var o2x = 0f // second control point, relative to the (live) perch
+    private var o2y = 0f
+    private var noiseA = 0f
+    private var noiseB = 0f
+    private var wanderAmp = 0f
+    private val rnd = Random(53)
+
+    private fun planTrip(gx: Float, gy: Float, d: Float) {
+        val dx = gx - fx
+        val dy = gy - fy
+        val l = hypot(dx, dy)
+        if (l < 20f * d) { traveling = false; return }
+        val ux = dx / l
+        val uy = dy / l
+        val nx = -uy
+        val ny = ux
+        val side = if (rnd.nextBoolean()) 1f else -1f
+        val lead = l * (0.28f + rnd.nextFloat() * 0.18f)
+        val bulge = l * (0.22f + rnd.nextFloat() * 0.26f) * side
+        p0x = fx; p0y = fy
+        c1x = fx + cos(hd) * lead + nx * bulge
+        c1y = fy + sin(hd) * lead + ny * bulge
+        val past = l * (0.12f + rnd.nextFloat() * 0.1f)
+        val hook = l * (0.14f + rnd.nextFloat() * 0.16f) * side
+        o2x = ux * past - nx * hook
+        o2y = uy * past - ny * hook
+        // Arc length of the planned curve (12 chords) sets the duration at a cruising ~430 dp/s.
+        var len = 0f
+        var lx = p0x
+        var ly = p0y
+        for (k in 1..12) {
+            val u = k / 12f
+            val bx = bez(u, p0x, c1x, gx + o2x, gx)
+            val by = bez(u, p0y, c1y, gy + o2y, gy)
+            len += hypot(bx - lx, by - ly)
+            lx = bx; ly = by
+        }
+        tripT = (0.32f + len / (430f * d)).coerceIn(0.7f, 2.3f)
+        tripAge = 0f
+        noiseA = rnd.nextFloat() * 6.28f
+        noiseB = rnd.nextFloat() * 6.28f
+        wanderAmp = min(16f * d, l * 0.07f)
+        traveling = true
+    }
+
+    private fun swimStep(h: Float, gx: Float, gy: Float, d: Float) {
+        tripAge += h
+        val tau = (tripAge / tripT).coerceIn(0f, 1f)
+        val u = tau * tau * (3f - 2f * tau)
+        val du = 6f * tau * (1f - tau) / tripT
+        val c2x = gx + o2x
+        val c2y = gy + o2y
+        var cx = bez(u, p0x, c1x, c2x, gx)
+        var cy = bez(u, p0y, c1y, c2y, gy)
+        val tx = bezD(u, p0x, c1x, c2x, gx)
+        val ty = bezD(u, p0y, c1y, c2y, gy)
+        val tl = max(1e-3f, hypot(tx, ty))
+        // Wander: smooth sideways noise on the carrot, zero at both ends of the trip.
+        val wob = (0.62f * sin(time * 2.3f + noiseA) + 0.38f * sin(time * 3.9f + noiseB)) * wanderAmp * sin(PI.toFloat() * tau)
+        cx += -ty / tl * wob
+        cy += tx / tl * wob
+        val carrotSpeed = tl * du
+        val ox = cx - fx
+        val oy = cy - fy
+        val dist = hypot(ox, oy)
+        if (dist > 0.5f) {
+            val err = wrapRad(atan2(oy, ox) - hd)
+            hw += (40f * err - 9.5f * hw) * h
+            hw = hw.coerceIn(-7f, 7f)
+            val sDes = (carrotSpeed + dist * 4.2f).coerceAtMost(950f * d) * (1f - 0.35f * min(1f, abs(err) / 1.6f))
+            sp += (sDes - sp) * min(1f, h * 9f)
+        } else {
+            hw *= 1f - min(1f, h * 6f)
+            sp *= 1f - min(1f, h * 6f)
+        }
+        hd = wrapRad(hd + hw * h)
+        fvx = cos(hd) * sp
+        fvy = sin(hd) * sp
+        fx += fvx * h
+        fy += fvy * h
+        val near = hypot(gx - fx, gy - fy)
+        if (tau >= 1f && (near < 9f * d || tripAge > tripT + 1.2f)) traveling = false
+    }
+
+    private fun hoverStep(h: Float, gx: Float, gy: Float, d: Float) {
+        // A slow figure-of-eight around the perch so it never freezes.
+        val hx = gx + sin(time * 1.25f) * 2.6f * d
+        val hy = gy + sin(time * 0.85f + 1.1f) * 2.2f * d
+        val k = 42f
+        val c = 2f * 0.92f * sqrt(k)
+        fvx += (-k * (fx - hx) - c * fvx) * h
+        fvy += (-k * (fy - hy) - c * fvy) * h
+        fx += fvx * h
+        fy += fvy * h
+        sp = hypot(fvx, fvy)
+        val moving = ((sp / d - 25f) / 70f).coerceIn(0f, 1f)
+        val rest = RestHeading + sin(time * 0.8f) * 0.06f
+        val goal = if (moving > 0f) rest + wrapRad(atan2(fvy, fvx) - rest) * moving else rest
+        val err = wrapRad(goal - hd)
+        hw += (16f * err - 6.5f * hw) * h
+        hw = hw.coerceIn(-4f, 4f)
+        hd = wrapRad(hd + hw * h)
+    }
+
+    private fun bez(u: Float, a: Float, b: Float, c: Float, e: Float): Float {
+        val m = 1f - u
+        return m * m * m * a + 3f * m * m * u * b + 3f * m * u * u * c + u * u * u * e
+    }
+
+    private fun bezD(u: Float, a: Float, b: Float, c: Float, e: Float): Float {
+        val m = 1f - u
+        return 3f * m * m * (b - a) + 6f * m * u * (c - b) + 3f * u * u * (e - c)
+    }
+
+    private fun wrapRad(a: Float): Float {
+        var x = a
+        val tau = 2f * PI.toFloat()
+        while (x > PI.toFloat()) x -= tau
+        while (x < -PI.toFloat()) x += tau
+        return x
+    }
+
+    private companion object {
+        val RestHeading = TickfishHeading * PI.toFloat() / 180f
+        const val KoiSegments = 11.8f
     }
 
     private fun wrap(a: Float): Float {

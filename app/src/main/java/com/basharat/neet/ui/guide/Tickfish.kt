@@ -32,6 +32,7 @@ class TickfishRenderer {
         var eyePop = 1f // eye scale (springs in after the reveal)
         var squash = 0f // -1..1 stretch along the body (jelly)
         var tick = 0f // 0 straight .. 1 the checkmark (spine bend); callers animate it and let it relax to 0
+        var turn = 0f // v0.12.0: body curvature while turning (radians per spine segment, sign = turn side); 0 = straight
     }
 
     private val koi = KoiFish(KoiVariety.Kohaku, seed = 3)
@@ -79,7 +80,7 @@ class TickfishRenderer {
         val hx = straightHead.x + (tickHead.x - straightHead.x) * t.coerceIn(0f, 1f)
         val hy = straightHead.y + (tickHead.y - straightHead.y) * t.coerceIn(0f, 1f)
         koi.hi = color
-        koi.pose(hx, hy, heading, LENGTH, pose.phase, swim = pose.swim, tick = t, wag = pose.wag)
+        koi.pose(hx, hy, heading, LENGTH, pose.phase, swim = pose.swim, turn = pose.turn.coerceIn(-0.16f, 0.16f) * (1f - t.coerceIn(0f, 1f)), tick = t, wag = pose.wag)
         scope.withTransform({
             translate(center.x, center.y)
             rotate(rotation, Offset.Zero)

@@ -1,6 +1,15 @@
 package com.basharat.neet.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -74,7 +83,6 @@ import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiBlurRevealText
 import ui.feice.mochi.effect.content.MochiBlurRevealUnit
-import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.emphasized
@@ -195,6 +203,18 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
     }
     val renderer = remember { TickfishRenderer() }
     val pose = remember { TickfishRenderer.Pose() }
+    // Glass number: the Canvas records itself into [backdrop] so the glyphs can refract it.
+    val backdrop = rememberGraphicsLayer()
+    val canvasBox = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val roll = remember { Animatable(0f) }
+    val shownNumber = remember { Animatable(0f) }
+    val tilt = rememberTilt(enabled = !reduce)
+    val numberOn = reduce || beat >= 2
+    LaunchedEffect(numberOn) {
+        if (!numberOn) return@LaunchedEffect
+        launch { shownNumber.animateTo(1f, tween(220)) }
+        roll.animateTo(1f, tween((1100 / speed).toInt().coerceAtLeast(1), easing = LinearEasing))
+    }
 
     Box(
         Modifier
@@ -226,7 +246,15 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
                 contentDescription = "${moment.subject?.title ?: "Syllabus"} 100 percent complete. $sub. Tap to close."
             },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .onPlaced { canvasBox[0] = it }
+                .drawWithContent {
+                    backdrop.record { this@drawWithContent.drawContent() }
+                    drawLayer(backdrop)
+                },
+        ) {
             val t = clock
             sim.width = size.width
             sim.height = size.height
@@ -277,20 +305,16 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
                 color = main,
                 maxLines = 1,
             )
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
-                MochiCounterText(
-                    value = if (reduce || beat >= 2) 100L else 88L, // counts 88 -> 100 (never shows 0)
-                    style = AppType.numeral(72.sp, FontWeight.Thin),
-                    color = cs.onSurface.copy(alpha = if (reduce || beat >= 2) 1f else 0f),
-                )
-                Text(
-                    "%",
-                    style = AppType.numeral(30.sp, FontWeight.Light),
-                    color = cs.onSurfaceVariant.copy(alpha = if (reduce || beat >= 2) 1f else 0f),
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = 13.dp, start = 1.dp),
-                )
-            }
+            // v0.12.0: the number is Liquid Glass, set like the iOS lock-screen clock (rolls 88 -> 100, never shows 0).
+            GlassPercent(
+                progress = { if (reduce) 1f else roll.value },
+                visible = { if (reduce) 1f else shownNumber.value },
+                light = { if (reduce) 0f else glassLightSweep(clock - 1.05f) + tilt[0] * 0.45f - tilt[1] * 0.2f },
+                backdrop = backdrop,
+                backdropOrigin = { canvasBox[0] },
+                tint = main,
+                dark = dark,
+            )
             MochiBlurRevealText(
                 text = sub,
                 visible = reduce || beat >= 3,

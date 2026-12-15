@@ -212,20 +212,27 @@ private class LiquidSim {
     private val rnd = Random(7)
 
     // Fish (index = how wide the tank must be before it shows up). Species come from the subject's school.
-    private val fishDepth = floatArrayOf(0.5f, 0.36f, 0.64f, 0.44f, 0.58f, 0.4f)
-    private val fishSpeed = floatArrayOf(10f, 13f, 7.5f, 11.5f, 8.5f, 12.5f) // dp per second
+    // v0.12.0: each fish is a little steering agent (seen from above): position, heading with angular velocity
+    // (limited turn rate + angular inertia = wide, smooth arcs), speed. Steering = wander (smooth noise) + soft
+    // avoidance of the tank walls (looked at a little ahead) + separation from the others. Up and down are free, so
+    // they cruise, climb, dive and cross each other instead of ping-ponging.
+    private val fishDepth = floatArrayOf(0.5f, 0.36f, 0.64f, 0.44f, 0.58f, 0.4f) // starting lane (share of height)
+    private val fishSpeed = floatArrayOf(10f, 13f, 7.5f, 11.5f, 8.5f, 12.5f) // cruise, dp per second
     private val fishScale = floatArrayOf(1f, 0.86f, 0.94f, 0.8f, 0.9f, 0.84f)
     private val fishPhase = floatArrayOf(0f, 1.7f, 3.1f, 4.4f, 2.3f, 5.2f)
-    private val fishU = floatArrayOf(0.25f, 0.7f, 0.5f, 0.12f, 0.88f, 0.4f) // place in the swim range, 0..1
-    private val fishDir = floatArrayOf(1f, -1f, 1f, -1f, -1f, 1f)
-    private val fishFace = floatArrayOf(1f, -1f, 1f, -1f, -1f, 1f)
+    private val fishFreq = floatArrayOf(1f, 1.23f, 0.81f, 1.11f, 0.92f, 1.37f) // personal wander tempo
+    private val fishX = FloatArray(FishCount) // centre, px
+    private val fishY = FloatArray(FishCount)
+    private val fishA = floatArrayOf(0f, PI.toFloat(), 0.3f, PI.toFloat() - 0.4f, -0.2f, PI.toFloat() + 0.3f) // heading, rad
+    private val fishW = FloatArray(FishCount) // angular velocity, rad/s
+    private val fishS = FloatArray(FishCount) // speed, px/s
+    private val fishFlip = FloatArray(FishCount) // seconds left of a change of mind (a wide U-turn)
+    private val fishFlipSide = floatArrayOf(1f, -1f, -1f, 1f, 1f, -1f)
+    private var fishPlaced = false
     private val fishShown = FloatArray(FishCount)
     private val fishBeat = FloatArray(FishCount) // tail-beat phase, advances with swim speed
-    private val fishDrift = FloatArray(FishCount) // current depth offset (share of height), eases toward fishDriftGoal
-    private val fishDriftGoal = FloatArray(FishCount)
     // v0.10.0: realistic koi (ported from KoiPondEffect, MIT), one per slot; varieties change with the subject.
     private val koi = Array(FishCount) { KoiFish(KoiVariety.Kohaku, seed = it * 5 + 1) }
-    private val turnSide = floatArrayOf(1f, -1f, -1f, 1f, 1f, -1f) // which way each fish swings round at a turn
     private var schoolKey: Any? = Unit
 
     /** Each subject gets its own mix of koi varieties (stable per subject). */
@@ -269,7 +276,11 @@ private class LiquidSim {
     fun poke() {
         kick(if (rnd.nextBoolean()) 0.14f else -0.14f)
         pokeAt = time
-        for (i in 0 until FishCount) if (rnd.nextFloat() < 0.5f) fishDir[i] = -fishDir[i]
+        for (i in 0 until FishCount) if (rnd.nextFloat() < 0.5f) {
+            fishFlip[i] = 0.9f + rnd.nextFloat() * 0.5f
+            fishFlipSide[i] = if (rnd.nextBoolean()) 1f else -1f
+            fishW[i] += fishFlipSide[i] * 1.2f
+        }
     }
 
     private fun poked(): Float {
@@ -298,38 +309,84 @@ private class LiquidSim {
         val wPx = lastW
         if (h <= 0f || wPx <= 0f) return
         val happy = celebrating()
-        val (xmin, xmax) = swimRange(level, wPx, h, d)
+        val poke = poked()
+        swimRange(level, wPx, h, d)
+        val xmin = rangeMin
+        val xmax = max(rangeMax, rangeMin)
         val baseLen = h * FishLength
+        if (!fishPlaced) {
+            fishPlaced = true
+            for (i in 0 until FishCount) {
+                fishX[i] = xmin + (xmax - xmin) * ((i * 0.37f + 0.15f) % 1f)
+                fishY[i] = h * fishDepth[i]
+                fishS[i] = fishSpeed[i] * d
+            }
+        }
+        val fit = fitScale(xmax - xmin, baseLen)
+        val y0 = h * 0.2f
+        val y1 = h * 0.8f
         for (i in 0 until FishCount) {
-            val len = baseLen * fishScale[i] * fitScale(xmax - xmin, baseLen)
+            val len = baseLen * fishScale[i] * fit
             val fits = fishOn && level > 0.0005f && (xmax - xmin) > len * (0.9f + i * 1.45f)
             val goal = if (fits) 1f else 0f
             fishShown[i] += (goal - fishShown[i]) * min(1f, dt * 5f)
-            val range = (xmax - xmin).coerceAtLeast(1f)
-            // Varied speed: a slow surge plus the odd quick dart, faster while celebrating.
+            val x = fishX[i]
+            val y = fishY[i]
+            val a = fishA[i]
+            val ca = cos(a)
+            val sa = sin(a)
+            // Wander: a smooth, personal noise angle relative to the heading (meanders, climbs, dives).
+            val f = fishFreq[i]
+            var wa = 0.85f * sin(time * 0.37f * f + fishPhase[i]) + 0.5f * sin(time * 0.93f * f + fishPhase[i] * 2.1f)
+            if (fishFlip[i] > 0f) { wa += fishFlipSide[i] * 2.3f; fishFlip[i] -= dt }
+            // Now and then a fish changes its mind and swings round in a wide arc.
+            else if (rnd.nextFloat() < dt * 0.045f) { fishFlip[i] = 1.1f + rnd.nextFloat() * 0.6f; fishFlipSide[i] = if (rnd.nextBoolean()) 1f else -1f }
+            var sx = ca + cos(a + wa) * 0.85f
+            var sy = sa + sin(a + wa) * 0.85f
+            // Soft walls, felt a little ahead of the head so turns start early and stay wide.
+            val px = x + ca * len * 0.9f
+            val py = y + sa * len * 0.9f
+            val mx = len * 1.15f
+            val my = h * 0.26f
+            sx += 2.4f * sq(((xmin + mx - px) / mx).coerceIn(0f, 1.5f)) - 2.4f * sq(((px - (xmax - mx)) / mx).coerceIn(0f, 1.5f))
+            sy += 2.0f * sq(((y0 + my - py) / my).coerceIn(0f, 1.5f)) - 2.0f * sq(((py - (y1 - my)) / my).coerceIn(0f, 1.5f))
+            // Separation from the other visible fish.
+            if (fishShown[i] > 0.05f) {
+                for (j in 0 until FishCount) {
+                    if (j == i || fishShown[j] <= 0.05f) continue
+                    val ox = x - fishX[j]
+                    val oy = y - fishY[j]
+                    val r = len * 1.1f
+                    val dd = ox * ox + oy * oy
+                    if (dd < r * r && dd > 1e-3f) {
+                        val dist = sqrt(dd)
+                        val push = (1f - dist / r) * 1.3f
+                        sx += ox / dist * push
+                        sy += oy / dist * push
+                    }
+                }
+            }
+            // Angular inertia and a limited turn rate: no flips, only arcs.
+            val err = wrapAngle(atan2(sy, sx) - a)
+            val wMax = 1.7f + poke * 1.6f + happy * 0.8f
+            fishW[i] = (fishW[i] + (6f * err - 3.8f * fishW[i]) * dt).coerceIn(-wMax, wMax)
+            fishA[i] = wrapAngle(a + fishW[i] * dt)
+            // Varied speed: a slow surge plus the odd quick dart; slower in tight turns; faster while celebrating.
             val surge = 1f + 0.35f * sin(time * 0.7f + fishPhase[i] * 1.3f) + max(0f, sin(time * 0.31f + fishPhase[i] * 2.1f) - 0.6f) * 1.6f
-            val pxs = fishSpeed[i] * d * surge * (1f + happy * 1.6f + poked() * 2.4f)
-            val v = pxs / range
-            fishU[i] += fishDir[i] * v * dt * abs(fishFace[i]).coerceAtLeast(0.25f)
-            if (fishU[i] >= 1f) { fishU[i] = 1f; fishDir[i] = -1f }
-            if (fishU[i] <= 0f) { fishU[i] = 0f; fishDir[i] = 1f }
-            // Now and then a fish changes its mind mid-tank.
-            if (rnd.nextFloat() < dt * 0.06f) fishDir[i] = -fishDir[i]
-            fishFace[i] += (fishDir[i] - fishFace[i]) * min(1f, dt * 5.5f)
+            val sDes = fishSpeed[i] * d * surge * (1f + happy * 1.6f + poke * 2.4f) * (1f - 0.3f * min(1f, abs(fishW[i]) / 1.7f))
+            fishS[i] += (sDes - fishS[i]) * min(1f, dt * 2.5f)
+            fishX[i] = (x + cos(fishA[i]) * fishS[i] * dt).coerceIn(xmin - len * 0.6f, max(xmin - len * 0.6f, xmax + len * 0.5f))
+            fishY[i] = (y + sin(fishA[i]) * fishS[i] * dt).coerceIn(h * 0.06f, h * 0.94f)
             // Tail beats faster when it swims faster (and while turning).
-            fishBeat[i] += dt * (7f + pxs / d * 0.35f + (1f - abs(fishFace[i])) * 6f)
+            fishBeat[i] += dt * (7f + fishS[i] / d * 0.35f + abs(fishW[i]) * 2.5f)
             if (fishBeat[i] > 6283f) fishBeat[i] -= 6283.1853f
-            // Gentle depth drift: pick a new depth now and then and ease toward it.
-            if (rnd.nextFloat() < dt * 0.12f) fishDriftGoal[i] = (rnd.nextFloat() - 0.5f) * 0.22f
-            fishDrift[i] += (fishDriftGoal[i] - fishDrift[i]) * min(1f, dt * 0.6f)
             // A little bubble from the fish's mouth now and then (re-uses a bubble slot).
             if (fishShown[i] > 0.9f && rnd.nextFloat() < dt * 0.18f) {
-                val b = rnd.nextInt(BubbleCount)
+                val bi = rnd.nextInt(BubbleCount)
                 val fillW = min(edgeBase(level, wPx, h, d), wPx).coerceAtLeast(1f)
-                val cx = xmin + (xmax - xmin) * fishU[i]
-                bubX[b] = ((cx + fishFace[i] * len * 0.5f) / fillW).coerceIn(0f, 1f)
-                bubY[b] = ((fishDepth[i] + fishDrift[i]) - 0.08f).coerceIn(0.15f, 0.8f)
-                bubR[b] = 0.45f + rnd.nextFloat() * 0.3f
+                bubX[bi] = ((fishX[i] + cos(fishA[i]) * len * 0.5f) / fillW).coerceIn(0f, 1f)
+                bubY[bi] = ((fishY[i] + sin(fishA[i]) * len * 0.5f) / h - 0.08f).coerceIn(0.15f, 0.8f)
+                bubR[bi] = 0.45f + rnd.nextFloat() * 0.3f
             }
         }
         // Bubbles rise and wobble; they respawn at the bottom somewhere in the liquid.
@@ -342,14 +399,27 @@ private class LiquidSim {
         }
     }
 
+    // Where fish centres may go (px), written by [swimRange] (no Pair: nothing is allocated per frame).
+    private var rangeMin = 0f
+    private var rangeMax = 0f
+
     /** Where fish centres may go (px): clear of the rounded start cap and of the leaning, waving surface. */
-    private fun swimRange(level: Float, w: Float, h: Float, d: Float): Pair<Float, Float> {
+    private fun swimRange(level: Float, w: Float, h: Float, d: Float) {
         val edgeMin = edgeBase(level, w, h, d) - waveAmp(d, level, w, h) * 2f - abs(tilt) * h / 2f
         val capEnd = if (level >= 0.999f) w - h * 0.55f else Float.MAX_VALUE
         val baseLen = h * FishLength
-        val xmin = h * 0.45f + baseLen * 0.35f
-        val xmax = min(edgeMin, capEnd) - baseLen * 0.55f - 1.5f * d
-        return xmin to xmax
+        rangeMin = h * 0.45f + baseLen * 0.35f
+        rangeMax = min(edgeMin, capEnd) - baseLen * 0.55f - 1.5f * d
+    }
+
+    private fun sq(x: Float): Float = x * x
+
+    private fun wrapAngle(a: Float): Float {
+        var x = a
+        val tau = 2f * PI.toFloat()
+        while (x > PI.toFloat()) x -= tau
+        while (x < -PI.toFloat()) x += tau
+        return x
     }
 
     /** Fish shrink a little in a narrow tank (down to 60 %) before they hide. */
@@ -430,37 +500,37 @@ private class LiquidSim {
     }
 
     /**
-     * Draws the school (v0.10.0): each fish is a realistic koi ([KoiFish]) seen from above, its spine posed every
-     * frame (undulation faster when it swims faster). It turns by swinging round in a curve, not by flipping.
+     * Draws the school: each fish is a realistic koi ([KoiFish]) seen from above, its spine posed every frame
+     * (undulation faster when it swims faster) and bent along the arc it is turning on (v0.12.0). Fish deeper in the
+     * tank (a slow per-fish drift) look a touch smaller and softer, with their shadow further away.
      */
     private fun drawFish(scope: DrawScope, level: Float, tint: Color, dark: Boolean, w: Float, h: Float, d: Float) = with(scope) {
-        val (xmin, xmax) = swimRange(level, w, h, d)
+        swimRange(level, w, h, d)
+        val xmin = rangeMin
+        val xmax = rangeMax
         if (xmax <= xmin) return@with
         val happy = celebrating()
         val baseLen = h * FishLength
+        val fit = fitScale(xmax - xmin, baseLen)
         for (i in 0 until FishCount) {
             val shown = fishShown[i]
             if (shown <= 0.02f) continue
-            val depth = fishDepth[i] + fishDrift[i]
-            val z = ((depth - 0.3f) / 0.4f).coerceIn(0f, 1f)
-            val zScale = 1.04f - 0.1f * z
-            val len = baseLen * fishScale[i] * fitScale(xmax - xmin, baseLen) * shown * zScale
-            val cx = xmin + (xmax - xmin) * fishU[i]
+            val z = 0.5f + 0.5f * sin(time * 0.13f * fishFreq[i] + fishPhase[i] * 1.7f) // 0 near the top .. 1 deep
+            val zScale = 1.05f - 0.12f * z
+            val len = baseLen * fishScale[i] * fit * shown * zScale
             val hop = if (happy > 0f) -abs(sin(time * 9f + i)) * 2.2f * d * happy else 0f
-            val bob = sin(time * 1.6f + fishPhase[i]) * 0.8f * d
-            val f = fishFace[i].coerceIn(-1f, 1f)
-            val side = turnSide[i]
-            val across = sqrt(max(0f, 1f - f * f))
-            val heading = atan2(side * across, f)
-            val half = max(len * 0.13f, across * len * 0.5f)
-            val cy = (h * depth + bob + hop).coerceIn(half + 1.2f * d, h - half - 1.2f * d)
-            // Bend the body into the turn while it swings round.
-            val turning = sign(fishDir[i] - f) * across
-            val turn = (side * turning * 0.11f).coerceIn(-0.12f, 0.12f)
-            val alpha = shown * (1f - 0.12f * z)
+            val bob = sin(time * 1.6f + fishPhase[i]) * 0.5f * d
+            val heading = fishA[i]
+            val cx = fishX[i]
+            val cy = fishY[i] + bob + hop
+            // Curvature of the arc it swims (turn rate / speed) x one spine segment = the body bend.
+            val seg = len / KoiFish.LENGTH_IN_SEGMENTS
+            val turn = (-fishW[i] * seg / max(fishS[i], 5f * d)).coerceIn(-0.13f, 0.13f)
+            val alpha = shown * (1f - 0.16f * z)
             val fish = koi[i]
             fish.pose(cx + cos(heading) * len * 0.5f, cy + sin(heading) * len * 0.5f, heading, len, fishBeat[i] * (1f + happy * 0.6f), swim = 1f, turn = turn)
-            fish.draw(this, tint, alpha = alpha, shadow = Offset(0.04f * len, 0.1f * len), shadowAlpha = if (dark) 0.3f else 0.22f)
+            val sh = 0.75f + 0.6f * z
+            fish.draw(this, tint, alpha = alpha, shadow = Offset(0.04f * len * sh, 0.1f * len * sh), shadowAlpha = (if (dark) 0.3f else 0.22f) * (1.1f - 0.3f * z))
         }
     }
 
