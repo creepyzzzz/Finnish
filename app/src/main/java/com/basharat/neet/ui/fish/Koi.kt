@@ -501,6 +501,8 @@ private const val KOI_FISH_SHADER = """
             float rays = 0.8 + 0.2 * sin(v * 38.0 + u * 6.0);
             float alpha = tipMask * mix(1.0, sideMask, smoothstep(0.0, 0.35, u)) * (0.74 - 0.34 * u) * rays * finIn;
             float3 finColor = mix(float3(0.98, 0.95, 0.91), uWaterTint + float3(0.35, 0.38, 0.40), 0.26 * u);
+            // A hint of the marking colour so fins still read on a light page (v0.10.0).
+            finColor = mix(finColor, hiTone, 0.22);
             if (uVariety > 2.5 && uVariety < 3.5) {
                 finColor = mix(finColor, mix(float3(0.98, 0.82, 0.36), uHi, uHiMix), 0.45 * (1.0 - u));
             }
