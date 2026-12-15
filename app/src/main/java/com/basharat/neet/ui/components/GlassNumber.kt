@@ -209,7 +209,7 @@ private class GlassGlyphs(typeface: Typeface) {
         paint.textSize = saved
         pctGap = fontPx * 0.05f
         capH = fontPx * 0.705f // SF Pro Rounded cap height (1443 / 2048)
-        blurR = fontPx * 0.07f
+        blurR = fontPx * 0.055f
         val m = max(margin, blurR * 2.6f)
         this.margin = m
         fullW = m * 2f + colAdv * 3f + pctGap + pctAdv
@@ -389,11 +389,11 @@ half4 main(float2 p) {
     float facing = dot(normalize(n.xy + float2(1e-4, 0.0)), uLight) * edge;
 
     // Rim: a thin line along the outline (low height), bright where it faces the light, a dimmer echo opposite.
-    float rimBand = (1.0 - smoothstep(0.5, 0.78, h)) * smoothstep(0.0, 0.5, m);
+    float rimBand = (1.0 - smoothstep(0.5, 0.68, h)) * smoothstep(0.0, 0.5, m);
     float rim = rimBand * (0.22 + 0.78 * clamp(facing, 0.0, 1.0) + 0.4 * clamp(-facing, 0.0, 1.0));
 
     float3 frost = mix(float3(1.0), uTint.rgb, uTint.a);
-    float3 lightBody = bg * (0.9 - 0.2 * fres) + frost * (0.12 * (1.0 - fres) + 0.03);
+    float3 lightBody = bg * (0.93 - 0.24 * fres) + frost * (0.09 * (1.0 - fres) + 0.02);
     float3 darkBody = bg * 0.8 + frost * (0.2 + 0.3 * fres);
     float3 body = mix(lightBody, darkBody, uDark);
     body *= 0.9 + 0.22 * lam;

@@ -264,7 +264,7 @@ private class LiquidSim {
     // avoidance of the tank walls (looked at a little ahead) + separation from the others. Up and down are free, so
     // they cruise, climb, dive and cross each other instead of ping-ponging.
     private val fishDepth = floatArrayOf(0.5f, 0.36f, 0.64f, 0.44f, 0.58f, 0.4f) // starting lane (share of height)
-    private val fishSpeed = floatArrayOf(10f, 13f, 7.5f, 11.5f, 8.5f, 12.5f) // cruise, dp per second
+    private val fishSpeed = floatArrayOf(13f, 16f, 10f, 14.5f, 11f, 15.5f) // cruise, dp per second
     private val fishScale = floatArrayOf(1f, 0.86f, 0.94f, 0.8f, 0.9f, 0.84f)
     private val fishPhase = floatArrayOf(0f, 1.7f, 3.1f, 4.4f, 2.3f, 5.2f)
     private val fishFreq = floatArrayOf(1f, 1.23f, 0.81f, 1.11f, 0.92f, 1.37f) // personal wander tempo
@@ -485,6 +485,11 @@ private class LiquidSim {
             val fits = fishOn && level > 0.0005f && (xmax - xmin) > len * (0.9f + i * 1.45f)
             val goal = if (fits) 1f else 0f
             fishShown[i] += (goal - fishShown[i]) * min(1f, dt * 5f)
+            // A hidden fish waits somewhere random in the current tank, so the school spreads out as it grows.
+            if (fishShown[i] < 0.02f && rnd.nextFloat() < dt * 2f) {
+                fishX[i] = xmin + (xmax - xmin) * rnd.nextFloat()
+                fishY[i] = h * (0.25f + 0.5f * rnd.nextFloat())
+            }
             val x = fishX[i]
             val y = fishY[i]
             val a = fishA[i]
@@ -732,9 +737,9 @@ private class LiquidSim {
         if (android.os.Build.VERSION.SDK_INT < 33) return@with
         val sh = (caustic ?: runCatching { RuntimeShader(CAUSTIC_AGSL) }.getOrNull()?.also { caustic = it; causticBrush = ShaderBrush(it) }) as? RuntimeShader ?: return@with
         sh.setFloatUniform("uTime", time)
-        sh.setFloatUniform("uScale", 1f / (h * 0.9f))
+        sh.setFloatUniform("uScale", 1f / (h * 0.5f))
         sh.setFloatUniform("uOff", sin(tilt) * h)
-        drawRect(causticBrush!!, size = Size(min(fillW, size.width), h), alpha = if (dark) 0.16f else 0.22f, blendMode = BlendMode.Plus)
+        drawRect(causticBrush!!, size = Size(min(fillW, size.width), h), alpha = if (dark) 0.08f else 0.11f, blendMode = BlendMode.Plus)
     }
 
     private fun drawPond(scope: DrawScope, h: Float, d: Float, dark: Boolean) = with(scope) {
@@ -836,7 +841,7 @@ half4 main(float2 c) {
     float n1 = fbm(p * 1.4 + float2(t, -t * 0.6));
     float n2 = fbm(p * 1.5 + float2(n1 * 0.65) - float2(t * 0.7, t * 0.3));
     float ridge = 1.0 - abs(n1 - n2) * 2.6;
-    float k = smoothstep(0.55, 0.95, ridge);
+    float k = smoothstep(0.7, 0.97, ridge);
     return half4(half3(k), half(k));
 }
 """

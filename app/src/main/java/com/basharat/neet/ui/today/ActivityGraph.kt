@@ -102,7 +102,7 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
                     todayTotal = state.total,
                 )
             },
-            modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = modifier.bleed(16.dp).padding(vertical = 4.dp),
             showCaption = false,
         )
         return

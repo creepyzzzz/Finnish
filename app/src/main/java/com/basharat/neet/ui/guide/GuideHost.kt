@@ -923,26 +923,29 @@ private class StorySim {
         fx += fvx * h
         fy += fvy * h
         val near = hypot(gx - fx, gy - fy)
-        if (tau >= 1f && (near < 9f * d || tripAge > tripT + 1.2f)) traveling = false
+        // Hand over to the hover spring for the last stretch: it docks with the momentum it has (a soft overshoot)
+        // instead of circling the perch (seen on the emulator when steering all the way in).
+        if ((tau >= 0.8f && near < 40f * d) || tripAge > tripT + 0.8f) traveling = false
     }
 
     private fun hoverStep(h: Float, gx: Float, gy: Float, d: Float) {
         // A slow figure-of-eight around the perch so it never freezes.
         val hx = gx + sin(time * 1.25f) * 2.6f * d
         val hy = gy + sin(time * 0.85f + 1.1f) * 2.2f * d
-        val k = 42f
-        val c = 2f * 0.92f * sqrt(k)
+        val k = 36f
+        val c = 2f * 1.0f * sqrt(k) // critically damped: docks without bouncing round the perch
         fvx += (-k * (fx - hx) - c * fvx) * h
         fvy += (-k * (fy - hy) - c * fvy) * h
         fx += fvx * h
         fy += fvy * h
         sp = hypot(fvx, fvy)
-        val moving = ((sp / d - 25f) / 70f).coerceIn(0f, 1f)
+        // Only a real glide steers the nose; slow drift keeps the icon pose (pectoral-fin hover, no spinning in place).
+        val moving = ((sp / d - 60f) / 120f).coerceIn(0f, 1f)
         val rest = RestHeading + sin(time * 0.8f) * 0.06f
         val goal = if (moving > 0f) rest + wrapRad(atan2(fvy, fvx) - rest) * moving else rest
         val err = wrapRad(goal - hd)
-        hw += (16f * err - 6.5f * hw) * h
-        hw = hw.coerceIn(-4f, 4f)
+        hw += (14f * err - 7f * hw) * h
+        hw = hw.coerceIn(-3f, 3f)
         hd = wrapRad(hd + hw * h)
     }
 

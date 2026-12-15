@@ -164,7 +164,12 @@ class RowHighlight(private val color: Color) : IndicationNodeFactory {
             }
             translate(-off.x, -off.y) {
                 clipPath(path) {
-                    drawRect(color, topLeft = off, size = size, alpha = a)
+                    // v0.12.0: a first / last row reaches the card's edge (the card's own top / bottom padding), so no
+                    // white sliver shows between the highlight and the rounded corners.
+                    val reach = 14.dp.toPx()
+                    val top = if (off.y < reach) 0f else off.y
+                    val bottom = if (ch - (off.y + size.height) < reach) ch.toFloat() else off.y + size.height
+                    drawRect(color, topLeft = androidx.compose.ui.geometry.Offset(off.x, top), size = androidx.compose.ui.geometry.Size(size.width, bottom - top), alpha = a)
                 }
             }
         }

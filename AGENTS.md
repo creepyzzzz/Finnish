@@ -516,3 +516,51 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   and system Touch sounds on.
 - Not tested on any device (owner asked for no emulator run): wheel feel/tuning, tilt sign on a real sensor, sound
   level, highlight shapes, swipe undo.
+
+## v0.12.0 changes (15 Dec 2026)
+
+Built on v0.11.0 (branch v11-cylinder merged into v12-fishmotion). Emulator-checked on Limrun (API 35, x86_64 test
+build); tilt, haptics, sound and real-phone feel are not checkable there.
+
+- **Tickfish swims in the guide** (`ui/guide/GuideHost.kt` StorySim, `Tickfish.kt`): state = position, heading with
+  angular velocity (angular inertia + turn-rate cap), speed. A move to a new box is a *trip*: a cubic curve that
+  leaves the way the fish faces, bulges to a random side and ends in a small hook past the perch (slight overshoot); a
+  carrot runs along it (eased) with smooth sideways noise, the fish steers after it. For the last stretch (80 % of the
+  trip and < 40 dp away) a critically damped hover spring docks it (steering all the way in made it circle the perch on
+  the emulator). Hover = a 2-3 dp figure-of-eight, nose eases back to the icon heading, fins keep moving (swim 0.2).
+  Body wave + tail beat follow speed; `Pose.turn` bends the spine into turns (curvature = turn rate / speed x one spine
+  segment, capped 0.16 rad; zero while ticked). Perch size 82 dp (was 46), sitting on the card's top edge clear of its
+  first line. Tick bend at key moments unchanged.
+- **Progress-bar koi steer** (`LiquidProgressBar.kt` LiquidSim): each fish = steering agent (wander noise relative to
+  its heading + soft walls felt 0.9 fish-length ahead + separation), turn rate capped 1.7 rad/s with angular inertia,
+  so they climb, dive, cross and turn in wide arcs (no flips; the head may poke past the edge in a turn, clipped by the
+  liquid). Speed surges/darts, slower in tight turns; depth drift = size/alpha/shadow distance. Body bend from turn
+  rate / speed. `swimRange` writes fields (no Pair) and nothing is allocated per frame.
+- **Pond** (same file; after KoiPondEffect, MIT, notice in ui/fish/Koi.kt): tap the bar (not full) = a food pellet drops
+  in a ripple where you tap and the two nearest koi swim to it and gulp it; full bar tap = the celebration (unchanged).
+  Drag sideways = stir: ripples follow the finger, the surface sloshes, nearby koi dart away, lilypads get pushed and
+  spring back (vertical drags still scroll the page). Two small lilypads (one with a lotus) drift slowly inside the
+  fill, hidden when the fill is too narrow or near the surface edge. Caustic light = AGSL fBm ridge (API 33+), drawn
+  with Plus at 8-11 % so the level stays readable. All of it off with Reduce motion or Effects > Fish. TalkBack: the
+  bar's click action = "Feed the fish" / "Replay the celebration".
+- **Glass 100%** (`ui/components/GlassNumber.kt`, used by Celebration.kt): SF Pro Rounded Heavy, digits + % subset
+  only (`res/font/sf_rounded_heavy_digits.otf`, 4 KB, personal use like the other SF cuts), tabular, -0.035 em
+  tracking, 92 sp (fits the column). Own odometer roll 88 -> 100 (columns carry; the hundreds column opens from zero
+  width). The celebration Canvas records itself into a GraphicsLayer; the number's layer draws that backdrop crop with
+  RenderEffect = AGSL lens chained after a 5 dp blur (frost). The shader reads two glyph bitmaps drawn natively (sharp
+  coverage + BlurMaskFilter copy as a height field): refraction through the bevel with R/G/B split, bevel shading,
+  specular rim on edges facing the light (dimmer echo opposite), soft contact shadow (light mode). Light direction
+  sweeps in as the number appears and leans with the accelerometer (`rememberTilt`, only while playing, not with
+  Reduce motion). Bitmaps are redrawn only while the number rolls. Below API 33 / shader failure: white translucent fill
+  + hairline rim + soft shadow. Mochi's ··· glass could not be reused: its engine is SDF capsules/rounded rects only.
+- **Date wheel restyle** (`DayWheel.kt`, `ActivityGraph.kt`): with Progress view = Date wheel the Today header is ONLY
+  the wheel, edge to edge, straight on the page (no card, no "3 of 5" line, no streak, no caption; TalkBack still reads
+  the centre day). Tiles are tall capsules ("vials": faint body + hairline, 1.6 x as tall as wide, min 96 dp), packed
+  closer (tile = 88 % of a slot, was 74 %), one weekday letter + the date number; the liquid carries the progress.
+  Physics, click, haptics and liquid unchanged. Day grid mode unchanged.
+- **Press highlight**: a first / last row's highlight now reaches the card edge (no white sliver above the first row).
+- **Settings main page tidy-up**: Look (Theme picker, Accent, App Icon, Style), Text and size (Text size, Interface
+  size picker, More text options), Screens (Today shows the progress view as its value, Syllabus, Tab Bar), Feel
+  (Motion & Haptics, Effects), Help, Advanced, Reset; no subtitles, footers only on Help, one-height rows (Theme and
+  Interface size became pickers instead of segmented rows). Version + licences = one quiet 11 sp line at the bottom
+  (moved from Advanced). Sub-pages and every setting kept; no alias renamed.
