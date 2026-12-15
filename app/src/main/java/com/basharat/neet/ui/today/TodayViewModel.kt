@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,12 +46,18 @@ data class TaskUi(
 }
 
 /**
- * Finished top-level tasks per local day for the contribution graph: [counts] holds [ActivityDays] days,
- * oldest first, the last one is today. [firstDay] is the epoch day of counts[0].
+ * Work finished per local day for the contribution graph and the date wheel: [counts] holds [ActivityDays] days,
+ * oldest first, the last one is today. [firstDay] is the epoch day of counts[0]. Since v0.11.0 counts are
+ * subtask-weighted (a subtask of a list of N counts 1/N) and [fractions] holds how much of each day's list got
+ * done (0..1), see [com.basharat.neet.data.DayProgress.history].
  */
 @Immutable
-data class ActivityUi(val firstDay: Long = 0L, val counts: ImmutableList<Int> = persistentListOf()) {
-    val total: Int get() = counts.sum()
+data class ActivityUi(
+    val firstDay: Long = 0L,
+    val counts: ImmutableList<Float> = persistentListOf(),
+    val fractions: ImmutableList<Float> = persistentListOf(),
+) {
+    val total: Float get() = counts.sum()
 }
 
 /** 26 weeks of history; the graph shows as many recent weeks as fit the card. */
@@ -71,11 +76,13 @@ data class TodayUiState(
     /** Top-level tasks and lists only (a list counts once). */
     val total: Int = 0,
     val doneCount: Int = 0,
+    /** Subtask-weighted done (v0.11.0): a list of 10 with 5 ticked adds 0.5. Equals [doneCount] without lists. */
+    val doneUnits: Float = 0f,
     val streak: Int = 0,
     val activity: ActivityUi = ActivityUi(),
     val todayEpochDay: Long = 0L,
 ) {
-    val fraction: Float get() = if (total == 0) 0f else doneCount.toFloat() / total
+    val fraction: Float get() = if (total == 0) 0f else (doneUnits / total).coerceIn(0f, 1f)
     val allDone: Boolean get() = total > 0 && doneCount == total
     val isEmpty: Boolean get() = total == 0
 }
@@ -84,6 +91,8 @@ sealed interface TodayEvent {
     /** A task or a whole list was completed (directly, or by its last subtask). [undo] reverses that tick. */
     data class Completed(val title: String, val isList: Boolean, val allDone: Boolean, val undo: () -> Unit) : TodayEvent
     data class Deleted(val task: DeletedTask) : TodayEvent
+    /** A finished list was reopened by a swipe (all its subtasks unticked). [undo] ticks them again. */
+    data class Reopened(val title: String, val undo: () -> Unit) : TodayEvent
 }
 
 private data class Expansion(val collapsedOpen: Set<Long>, val expandedDone: Set<Long>)
@@ -104,15 +113,10 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val activity: Flow<ActivityUi> = graph.clock.today.distinctUntilChanged().flatMapLatest { day ->
         val first = day.minusDays((ActivityDays - 1).toLong())
-        graph.tasks.completionsSince(graph.clock.startOfDayMillis(first)).map { times ->
-            val zone = ZoneId.systemDefault()
-            val counts = IntArray(ActivityDays)
+        graph.tasks.progressRowsSince(first).map { rows ->
             val base = first.toEpochDay()
-            for (t in times) {
-                val i = (Instant.ofEpochMilli(t).atZone(zone).toLocalDate().toEpochDay() - base).toInt()
-                if (i in 0 until ActivityDays) counts[i]++
-            }
-            ActivityUi(base, counts.toList().toImmutableList())
+            val h = com.basharat.neet.data.DayProgress.history(rows, base, ActivityDays, ZoneId.systemDefault())
+            ActivityUi(base, h.counts.toList().toImmutableList(), h.fractions.toList().toImmutableList())
         }
     }.distinctUntilChanged()
 
@@ -141,11 +145,13 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         val done = ArrayList<TaskUi>()
         var total = 0
         var doneCount = 0
+        var doneUnits = 0f
         for (t in tasks) {
             if (t.parentId != null) continue
             total++
             val isDone = t.completedAt != null
             if (isDone) doneCount++
+            doneUnits += com.basharat.neet.data.DayProgress.of(t, subsByParent[t.id].orEmpty())
             val subs = subsByParent[t.id].orEmpty().map { SubtaskUi(it.id, it.title, it.completedAt != null) }.toImmutableList()
             val lingers = isDone && t.id in linger
             val expanded = if (isDone && !lingers) t.id in exp.expandedDone else t.id !in exp.collapsedOpen
@@ -165,6 +171,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
             done = done.toImmutableList(),
             total = total,
             doneCount = doneCount,
+            doneUnits = doneUnits,
             streak = streak,
             activity = act,
             todayEpochDay = today,
@@ -206,6 +213,29 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
                     lingering.update { it - task.id }
                 }
             }
+        }
+    }
+
+    /**
+     * Swipe right on a finished task (v0.11.0): mark it not done. A finished list reopens every subtask (there is
+     * no other way to make it "not done"), with a toast to undo that.
+     */
+    fun reopen(task: TaskUi) {
+        viewModelScope.launch {
+            lingering.update { it - task.id }
+            if (!task.isList) {
+                graph.tasks.setDone(task.id, false)
+                return@launch
+            }
+            val ticked = task.subtasks.filter { it.done }.map { it.id }
+            graph.tasks.setDone(task.id, false)
+            ticked.forEach { graph.tasks.setDone(it, false) }
+            collapsedOpen.update { it - task.id }
+            events.send(
+                TodayEvent.Reopened(task.title) {
+                    viewModelScope.launch { graph.tasks.setDone(task.id, true) } // ticking the list ticks its subtasks
+                },
+            )
         }
     }
 

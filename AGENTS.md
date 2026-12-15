@@ -473,3 +473,46 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   fact line ("28 chapters complete" / "All 79 chapters complete" / "Preview"), quiet footnote hint. Animations kept.
 - Not tested on a device or emulator (Tariq tests on his phone). Watch: fish size/contrast in the bar, the tick bend
   shape, fallback path on Android 12 and below (never seen).
+
+## v0.11.0 changes (15 Dec 2026)
+
+- **Swipe right to undo** (TodayScreen `undoAction`): a finished task, a finished list, or a ticked subtask shows a
+  quiet grey capsule with an accent `ArrowCounterclockwise` ("Not done") on swipe right (GooSwipeRow goo + Mochi's
+  untick haptic `toggle(false)`). Task = untick. List = reopen every subtask (`TodayViewModel.reopen`) with a toast
+  "List reopened. Tap to undo" (undo ticks the list again). Subtask = untick (the row stays; reopens its list).
+- **Subtask-weighted progress** (`data/DayProgress.kt`): a plain task counts 0 or 1, a list of N counts done/N
+  (10 subtasks, 5 done = 0.5). Used by the Today header ("1.5 of 3 done", MochiCounterText rolls tenths), today's grid
+  cell fill, the date wheel, the grid captions ("2.5 tasks done") and the widget ("1.5 of 3", `widget_count` is now
+  `%1$s of %2$d`). History: `TaskDao.progressRowsSince` + `DayProgress.history` (counts = plain tasks 1 + each subtask
+  1/N on the day it was ticked; fractions = how much of each day's list got done). `ActivityUi.counts` is Float now.
+  Streak is unchanged (study days). "N of M" `doneCount` (fully done) still drives allDone / confetti tiers.
+- **Press highlight takes the card's shape** (NeetListSection `CardClip` / `LocalCardClip`, TaskLine `RowHighlight`):
+  every neetListSection segment and NeetListCard publishes its shape + coordinates; RowHighlight clips its overlay to
+  the card outline translated to the row, so a first/last row's highlight has the card's corners (Today task rows,
+  Syllabus chapter rows, anything using RowHighlight). Mochi's own rows (Settings) were already clipped by the card
+  on press; their highlight still uses Mochi's fixed 26 dp corner inside our card corner (tiny mismatch unless the
+  Cards corner setting is 26).
+- **Date wheel** (Settings > Today > Progress view: Day grid (default) | Date wheel; `AppSettings.progressUi`, key
+  `progressUi`, enum `ProgressUi`, never rename). Files: `ui/today/DayWheel.kt` (gestures/settle adapted from Mochi's
+  WheelColumn, Apache-2.0 header), `DayWheelGeometry.kt` (from Mochi WheelGeometry), `GravitySource.kt`,
+  `LensClick.kt`, `res/raw/lens_tick_0..2.wav`. One Canvas, offset read in the draw phase only. 7 visible days on a
+  vertical cylinder (θmax 80°), each card drawn through a true perspective matrix (`Matrix.setPolyToPoly` of the card's
+  4 projected corners, pinhole camera 3 R), centre bulge +14 % (relaxes at speed) with neighbours pushed aside, far
+  cards drawn first. Range = the 26-week history ending today (land on today at most; 3 upcoming days drawn dimmed).
+  Physics: 1:1 drag, CONFLATED snapTo channel, VelocityTracker, iOS rubber band (0.55), exponentialDecay(0.9)
+  projection, flick > 400 dp/s moves at least one day, one critically damped spring (ζ 1, k 220) from the release
+  velocity, Mochi's edge velocity cap + boundary haptic, tap a side card to go there. Drag is claimed only after
+  horizontal slop and consumed (vertical scrolls the page). Per day crossed: Mochi `wheelTick` haptic + lens click.
+  Liquid: fill = that day's fraction (today springs to the live value); one shared surface slope from the gravity
+  sensor (low-pass, display-rotation aware, fades to level when the phone lies flat) plus the wheel's acceleration
+  (liquid lags a fling), spring-damper K 30 / C 5.4 at 1/120 s substeps; waves only while there is energy (no idle
+  animation); white text inside the liquid. Frame loop only while RESUMED, Reduce motion off, and something moves;
+  the sensor is registered only then (battery saver: no sensor). Reduce motion = flat liquid, no sensor, 220 ms tween.
+  Caption under the wheel = the centre day ("Today · 1.5 of 3 done", "Mon, 14 Dec · 2 tasks done"). TalkBack:
+  description + "Previous day" / "Next day" actions. Settings Today preview shows a live, spinnable wheel.
+- **Lens click**: 3 single detents trimmed from Freesound #516482 "Old SLR film camera – changing aperture ring" by
+  khenshom, **CC0 1.0** (HQ preview mp3, high-passed 150 Hz, 22 ms, 48 kHz mono). SoundPool (sonification), >= 28 ms
+  between clicks, every other click above 25 days/s, quieter and lower at speed; silent unless ringer Normal, DND off
+  and system Touch sounds on.
+- Not tested on any device (owner asked for no emulator run): wheel feel/tuning, tilt sign on a real sensor, sound
+  level, highlight shapes, swipe undo.
