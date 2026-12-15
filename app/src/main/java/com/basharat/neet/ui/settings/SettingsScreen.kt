@@ -335,6 +335,19 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
+                        // v0.13.0: sounds and haptics can ignore the phone's silent / touch settings (both on by default).
+                        neetListSection(
+                            "ignorePhone",
+                            header = "Phone settings",
+                            footer = "On: plays even on silent or with Touch sounds or touch vibration off. Haptics play on: date wheel days and edges, ticking tasks and syllabus cells, swipes, the + button, the 100% celebration, switches, menus and the tab bar.",
+                        ) {
+                            row(key = "soundsIgnore") {
+                                SwitchRow("In-app sounds: ignore phone settings", SFIcons.Moon, ios.indigo, s.soundsIgnorePhone) { v -> c.set { it.copy(soundsIgnorePhone = v) } }
+                            }
+                            row(key = "hapticsIgnore") {
+                                SwitchRow("Haptics: ignore phone settings", SFIcons.Waveform, ios.pink, s.hapticsIgnorePhone) { v -> c.set { it.copy(hapticsIgnorePhone = v) } }
+                            }
+                        }
                     }
                     SettingsPage.Today -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
@@ -347,6 +360,17 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "ui") {
                                 SegmentRow("Show", SFIcons.CalendarToday, ios.indigo, ProgressUi.entries.map { it.label }, s.progressUi.ordinal) { i ->
                                     c.set { it.copy(progressUi = ProgressUi.entries[i]) }
+                                }
+                            }
+                            // v0.13.0: the date wheel's tile shape, with the real wheel as a live (spinnable) preview.
+                            row(key = "tile") {
+                                PickerRow("Tiles", SFIcons.Grid, ios.orange, com.basharat.neet.data.settings.WheelTile.entries.map { it.label }, s.wheelTile.ordinal) { i ->
+                                    c.set { it.copy(wheelTile = com.basharat.neet.data.settings.WheelTile.entries[i]) }
+                                }
+                            }
+                            row(key = "tilePreview") {
+                                Box(Modifier.fillMaxWidth().barBlur().padding(vertical = 12.dp)) {
+                                    com.basharat.neet.ui.today.DayWheelPreview()
                                 }
                             }
                         }

@@ -107,7 +107,9 @@ fun GooeyAddSheet(
     LaunchedEffect(state.open) {
         // Haptics: a soft rise as the blob leaves the +, a lighter settle as it melts back (none on first composition).
         if (state.open != wasOpen[0]) {
-            feedback.perform(if (state.open) ui.feice.mochi.sound.MochiSoundCue.Rise else ui.feice.mochi.sound.MochiSoundCue.Settle, scale = if (state.open) 0.8f else 0.6f)
+            if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Click, if (state.open) 1f else 0.7f)) {
+                feedback.perform(if (state.open) ui.feice.mochi.sound.MochiSoundCue.Rise else ui.feice.mochi.sound.MochiSoundCue.Settle, scale = if (state.open) 0.8f else 0.6f)
+            }
             wasOpen[0] = state.open
         }
         if (state.open) drag.snapTo(0f)

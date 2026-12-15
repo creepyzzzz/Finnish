@@ -4,11 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -203,12 +198,8 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
     }
     val renderer = remember { TickfishRenderer() }
     val pose = remember { TickfishRenderer.Pose() }
-    // Glass number: the Canvas records itself into [backdrop] so the glyphs can refract it.
-    val backdrop = rememberGraphicsLayer()
-    val canvasBox = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val roll = remember { Animatable(0f) }
     val shownNumber = remember { Animatable(0f) }
-    val tilt = rememberTilt(enabled = !reduce)
     val numberOn = reduce || beat >= 2
     LaunchedEffect(numberOn) {
         if (!numberOn) return@LaunchedEffect
@@ -246,15 +237,7 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
                 contentDescription = "${moment.subject?.title ?: "Syllabus"} 100 percent complete. $sub. Tap to close."
             },
     ) {
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .onPlaced { canvasBox[0] = it }
-                .drawWithContent {
-                    backdrop.record { this@drawWithContent.drawContent() }
-                    drawLayer(backdrop)
-                },
-        ) {
+        Canvas(Modifier.fillMaxSize()) {
             val t = clock
             sim.width = size.width
             sim.height = size.height
@@ -305,14 +288,12 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
                 color = main,
                 maxLines = 1,
             )
-            // v0.12.0: the number is Liquid Glass, set like the iOS lock-screen clock (rolls 88 -> 100, never shows 0).
-            GlassPercent(
+            // v0.13.0: a solid number in the iOS lock-screen clock's tall condensed numerals (rolls 88 -> 100, never
+            // shows 0): the subject colour on the light veil, white on the dark one.
+            LockPercent(
                 progress = { if (reduce) 1f else roll.value },
                 visible = { if (reduce) 1f else shownNumber.value },
-                light = { if (reduce) 0f else glassLightSweep(clock - 1.05f) + tilt[0] * 0.45f - tilt[1] * 0.2f },
-                backdrop = backdrop,
-                backdropOrigin = { canvasBox[0] },
-                tint = main,
+                color = if (dark) Color.White else main,
                 dark = dark,
             )
             MochiBlurRevealText(
@@ -374,9 +355,9 @@ private class HapticScore(private val syllabus: Boolean) {
         // Pitter-patter as the school arrives: every second fish.
         val arrived = sim.arrivedCount(t)
         while (arrivals < arrived) { arrivals++; if (arrivals % 2 == 0 && t < exitAt) h.microTick() }
-        if (!lock && t >= FuseAt) { lock = true; if (t < exitAt) h.heavyConfirm() }
+        if (!lock && t >= FuseAt) { lock = true; if (t < exitAt && !AppHaptics.play(AppHaptics.Kind.Heavy)) h.heavyConfirm() }
         if (!eye && t >= EyeAt) { eye = true; if (t < exitAt) h.lightClick() }
-        if (!success && t >= 2.15f) { success = true; if (t < exitAt) { h.success(); if (syllabus) burst(t) } }
+        if (!success && t >= 2.15f) { success = true; if (t < exitAt) { if (!AppHaptics.play(AppHaptics.Kind.Heavy)) h.success(); if (syllabus) burst(t) } }
         if (syllabus && !success2 && t >= 2.55f) { success2 = true; if (t < exitAt) h.success() }
         if (!drain && t >= exitAt + 0.1f) { drain = true; h.liquidPinchOff(0.4f) }
     }

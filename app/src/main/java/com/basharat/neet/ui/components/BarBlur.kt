@@ -238,6 +238,75 @@ fun ProvideBarBlur(
     } else {
         null
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalBarBlur provides spec, content = content)
+    val band = status + ui.feice.mochi.navigation.MochiTitleBarDefaults.Height + 4.dp + extraBand
+    androidx.compose.runtime.CompositionLocalProvider(LocalBarBlur provides spec, LocalBarBand provides band, content = content)
+}
+
+/**
+ * Bottom of the top bar's band on a page with a Mochi title bar (status bar + 50 dp bar + 4 dp), whether the blur is on
+ * or not; null outside such pages (sheets, overlays). Read by [barFade].
+ */
+val LocalBarBand = staticCompositionLocalOf<Dp?> { null }
+
+/**
+ * v0.13.0: section headers and footers fade out as they slide under the top bar (and are blurred by [barBlur] on the
+ * way), so a grey "Feel" never sits next to the small "Settings" title. Fully shown until its top reaches the band's
+ * bottom edge, gone [FadeSpan] above it. Draw phase only; outside a title-bar page it does nothing.
+ */
+fun Modifier.barFade(): Modifier = this then BarFadeElement
+
+private val FadeSpan = 40.dp
+
+private data object BarFadeElement : ModifierNodeElement<BarFadeNode>() {
+    override fun create() = BarFadeNode()
+    override fun update(node: BarFadeNode) = Unit
+    override fun InspectorInfo.inspectableProperties() { name = "barFade" }
+}
+
+private class BarFadeNode :
+    Modifier.Node(),
+    DrawModifierNode,
+    GlobalPositionAwareModifierNode,
+    CompositionLocalConsumerModifierNode {
+    override val shouldAutoInvalidate: Boolean get() = false
+    private var top = Float.NaN
+    private var lastAlpha = 1f
+    private val paint = androidx.compose.ui.graphics.Paint()
+
+    private fun alphaAt(y: Float): Float {
+        val band = currentValueOf(LocalBarBand) ?: return 1f
+        val d = requireDensity()
+        val bottom = with(d) { band.toPx() }
+        val span = with(d) { FadeSpan.toPx() }
+        val t = ((y - (bottom - span)) / span).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val y = coordinates.positionInWindow().y
+        if (y == top) return
+        top = y
+        val a = alphaAt(y)
+        if (a != lastAlpha) {
+            lastAlpha = a
+            invalidateDraw()
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val a = if (top.isNaN()) 1f else alphaAt(top)
+        lastAlpha = a
+        when {
+            a >= 0.999f -> drawContent()
+            a <= 0.001f -> Unit
+            else -> {
+                paint.alpha = a
+                val c = drawContext.canvas
+                c.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height), paint)
+                drawContent()
+                c.restore()
+            }
+        }
+    }
 }
 val BarBlurModifier: Modifier = Modifier.barBlur()

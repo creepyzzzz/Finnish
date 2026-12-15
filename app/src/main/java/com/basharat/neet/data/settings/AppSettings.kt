@@ -35,6 +35,9 @@ enum class CellShape(val label: String, val corner: Float) { Rounded("Rounded", 
 /** Today's progress UI (v0.11.0). Stored by name: never rename. */
 enum class ProgressUi(val label: String) { Grid("Day grid"), Wheel("Date wheel") }
 
+/** Date wheel tile shape (v0.13.0). Stored by name: never rename. */
+enum class WheelTile(val label: String) { Rounded("Rounded square"), Pill("Pill"), Circle("Circle") }
+
 enum class WeekStart(val label: String) { Monday("Monday"), Sunday("Sunday") }
 
 enum class TabLabels(val label: String) { All("Icons and labels"), Selected("Selected label"), None("Icons only") }
@@ -100,6 +103,10 @@ data class AppSettings(
     val progressFish: Boolean = true,
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
+    /** v0.13.0: in-app sounds (the wheel click) ignore silent mode, Touch sounds and the ringer. */
+    val soundsIgnorePhone: Boolean = true,
+    /** v0.13.0: every haptic goes straight to the Vibrator, ignoring the phone's touch-vibration setting. */
+    val hapticsIgnorePhone: Boolean = true,
     val tabLabels: TabLabels = TabLabels.All,
     val tabCollapse: Boolean = false,
     val menuStyle: MenuStyle = MenuStyle.Wrap,
@@ -112,6 +119,8 @@ data class AppSettings(
     val weekStart: WeekStart = WeekStart.Monday,
     /** v0.11.0: the day grid (default) or the 3D date wheel at the top of Today. */
     val progressUi: ProgressUi = ProgressUi.Grid,
+    /** v0.13.0: the date wheel's day tiles (rounded square with continuous corners by default). */
+    val wheelTile: WheelTile = WheelTile.Rounded,
     val gridCell: GridCell = GridCell.Regular,
     val nameColumn: NameColumn = NameColumn.Regular,
     val classHeaders: Boolean = true,
@@ -203,6 +212,8 @@ private fun Preferences.toSettings(): AppSettings {
         progressFish = bool("progressFish", d.progressFish),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
+        soundsIgnorePhone = bool("soundsIgnorePhone", d.soundsIgnorePhone),
+        hapticsIgnorePhone = bool("hapticsIgnorePhone", d.hapticsIgnorePhone),
         tabLabels = enum("tabLabels", d.tabLabels),
         tabCollapse = bool("tabCollapse", d.tabCollapse),
         menuStyle = enum("menuStyle", d.menuStyle),
@@ -214,6 +225,7 @@ private fun Preferences.toSettings(): AppSettings {
         cellShape = enum("cellShape", d.cellShape),
         weekStart = enum("weekStart", d.weekStart),
         progressUi = enum("progressUi", d.progressUi),
+        wheelTile = enum("wheelTile", d.wheelTile),
         gridCell = enum("gridCell", d.gridCell),
         nameColumn = enum("nameColumn", d.nameColumn),
         classHeaders = bool("classHeaders", d.classHeaders),
@@ -251,6 +263,8 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[booleanPreferencesKey("progressFish")] = progressFish
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
+    p[booleanPreferencesKey("soundsIgnorePhone")] = soundsIgnorePhone
+    p[booleanPreferencesKey("hapticsIgnorePhone")] = hapticsIgnorePhone
     p[stringPreferencesKey("tabLabels")] = tabLabels.name
     p[booleanPreferencesKey("tabCollapse")] = tabCollapse
     p[stringPreferencesKey("menuStyle")] = menuStyle.name
@@ -262,6 +276,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[stringPreferencesKey("cellShape")] = cellShape.name
     p[stringPreferencesKey("weekStart")] = weekStart.name
     p[stringPreferencesKey("progressUi")] = progressUi.name
+    p[stringPreferencesKey("wheelTile")] = wheelTile.name
     p[stringPreferencesKey("gridCell")] = gridCell.name
     p[stringPreferencesKey("nameColumn")] = nameColumn.name
     p[booleanPreferencesKey("classHeaders")] = classHeaders

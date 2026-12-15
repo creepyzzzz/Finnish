@@ -564,3 +564,63 @@ build); tilt, haptics, sound and real-phone feel are not checkable there.
   (Motion & Haptics, Effects), Help, Advanced, Reset; no subtitles, footers only on Help, one-height rows (Theme and
   Interface size became pickers instead of segmented rows). Version + licences = one quiet 11 sp line at the bottom
   (moved from Advanced). Sub-pages and every setting kept; no alias renamed.
+
+## v0.13.0 changes (15 Dec 2026)
+
+Built on v0.12.0. Emulator-checked on Limrun (API 35, x86_64 test build, font scale 1.3, `wm density 336` = large
+display); about 13 Limrun minutes over two sessions, both instances deleted.
+
+- **Tab bar "empty circle" report**: the shot from the phone is the bar SHRUNK while scrolling (Shrink while scrolling
+  on) in the Glass style, with the one selected-tab icon missing from the small circle. Not reproduced on the emulator:
+  v0.12.0 and v0.13.0, Solid and Glass, light and dark, Today (date wheel) and Settings, after opening a Settings
+  picker menu, at font 1.3 + large display: the circle always showed its icon. The bar's code (NeetTabScaffold,
+  appTabs in NeetApp, TabIconMotion, the Mochi pin) is byte-identical to v0.10.0 (33d3174); v0.11/v0.12 did not touch
+  it. Hardening in v0.13.0: `AnimatedTabIcon` (the selected icon Mochi draws, also inside the collapsed circle) now
+  animates in the draw phase only (DrawScope scale / rotate / clip, no `graphicsLayer`), so no extra render layer sits
+  inside Mochi's glass on a real GPU; at rest it draws the plain symbol. Syllabus' book swing is now a flat page-turn
+  (horizontal squash = cos of the swing) instead of a 3D rotationY. If the phone still shows an empty circle, the
+  cause is inside Mochi's MochiGlassTabBar on that GPU: check Style = Solid there first.
+- **Section headers / footers fade under the top bar** (`BarBlur.kt` `Modifier.barFade()`, `LocalBarBand`; used in
+  NeetListSection's Segment): they are also `barBlur()`ed and fade to 0 over the 40 dp above the band's bottom edge, so a
+  grey "Feel" never sits beside the small "Settings" title (v0.12 removed most footers, which made the sharp headers the
+  only thing showing under the bar). `ProvideBarBlur` provides `LocalBarBand` even when the blur setting is off; outside
+  a title-bar page (sheets) it is null and nothing fades.
+- **Date wheel tiles** (`DayWheel.kt`): Settings > Today > Progress view > **Tiles** (`AppSettings.wheelTile`, key
+  `wheelTile`, enum `WheelTile` Rounded | Pill | Circle, never rename; default Rounded = iOS continuous corners via
+  Mochi's `MochiRoundedRectangle` outline, 1.34 tall, corner 30 % of width; Pill 1.62 tall capsule; Circle). Live
+  preview: a spinnable `DayWheelPreview` row right under it (and the page's top preview card in Date wheel mode).
+  Tile content: weekday as a short word ("Tue", `EEE`), the date big in the middle, one quiet marker underneath (accent
+  dot = today; on the 1st the month "JAN" in accent; Circle tiles mark today with a thin accent ring outside the tile
+  and show no month). Type is sized from the tile width (weekday 25 %, date 46 %; circle 22 / 40 %) so it always fits at
+  any text or display size. Centre emphasis from `exp(-u^2 * 2.2)`: body and hairline a touch stronger, weekday darker,
+  the centre date one weight heavier (Bold vs Medium). Liquid, physics, click, haptics, tilt: unchanged. Text inside the
+  liquid stays white.
+- **Guide Tickfish patrols the box** (`GuideHost.kt` StorySim `wanderStep`, replaces v0.12's `hoverStep`): after a
+  trip docks, a carrot runs slowly (~70-95 dp/s, drifting) round a flat loop whose lowest edge is the perch line on the
+  card's top edge and which spans the card's width (rises 16 dp above it, kept on screen); the fish steers after it with
+  heading inertia (turn rate <= 2.8 rad/s), so it swims real laps with wide turns, body wave and tail beat from its
+  speed. Every 6-10 s the carrot rests 0.7-1.4 s (the fish idles round it slowly). A floor at the perch line keeps it
+  off the card's text and buttons. Only the PERCH moving (> 44 dp) or a new beat starts a trip; the fish's own distance
+  from the perch no longer does. Intro: a small 34 x 10 dp loop above the welcome text. Reduce motion: still at the perch.
+- **100% number is solid** (`ui/components/LockNumber.kt` `LockPercent`, replaces GlassNumber.kt, which is deleted with
+  `res/font/sf_rounded_heavy_digits.otf`): iOS lock-screen style tall condensed numerals = SF Pro variable instanced at
+  wdth 40 / wght 440 / opsz 28 and subset to 0-9 + % (`res/font/sf_lock_digits.ttf`, ~5 KB, made with fontTools from
+  the SF-Pro.ttf in the project workspace `work/fonts/pl2`; script `work/lockfont/make.py`; personal use like the other
+  SF cuts). Drawn FILL_AND_STROKE with a 1.1 % round-join stroke so corners read soft. One opaque fill: the subject
+  colour on the light veil, white on the dark one, plus a faint soft contact shadow. 156 sp, fitted to the column.
+  Same odometer roll 88 -> 100 (digits centred in tabular columns). No shader, no backdrop recording, no tilt sensor.
+- **Phone settings** (Settings > Motion & Haptics, section under Haptics; both default ON, keys `soundsIgnorePhone`,
+  `hapticsIgnorePhone`). (a) **In-app sounds: ignore phone settings** (`LensClick.ignorePhone`, set in AppTheme): the
+  wheel click no longer reads Touch sounds (SOUND_EFFECTS_ENABLED), ringer mode or DND; it plays on the
+  USAGE_ASSISTANCE_SONIFICATION SoundPool unless STREAM_SYSTEM is muted / 0 (silent mode), then on a second, preloaded
+  USAGE_MEDIA SoundPool at 35 % level (media volume scales it). It is the app's only sound (Mochi sounds are off).
+  (b) **Haptics: ignore phone settings**: (1) Mochi's spec (AppTheme) = backend AndroidComposition (Vibrator only: no
+  RichTap / Xiaomi / view.performHapticFeedback routes), respectSystemSettings = false, intensity x 1.3 (cap 1.5): covers
+  Mochi's own switches, menus, sliders, tab bar, sheets. (2) `ui/components/AppHaptics.kt` sends the app's key moments
+  straight to the Vibrator, clearly felt: Tick / Click / Heavy = composition primitive TICK / CLICK / double CLICK when
+  supported, else predefined EFFECT_TICK / EFFECT_CLICK / EFFECT_HEAVY_CLICK, else an amplitude one-shot; Android 13+
+  USAGE_HARDWARE_FEEDBACK. Wired at: date wheel detents (Tick) and edges (Click), task ticks via Confetti (Tick / Click /
+  Heavy for the day's last), Syllabus cell ticks (Click) and chapter complete (Heavy), swipe arm and commit
+  (Click / Heavy for delete), the + sheet open / close (Click), the 100 % celebration fuse and climax (Heavy). Each site
+  falls back to Mochi's feedback when (b) is off. Haptics switch + Strength still apply. Footer lists where haptics play.
+  Not checked on any device (owner stopped emulator tests; the emulator has no vibrator anyway): verify on the phone.

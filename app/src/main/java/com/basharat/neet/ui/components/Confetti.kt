@@ -69,6 +69,10 @@ class ConfettiState {
         val h = haptic
         when {
             !hapticsOn -> Unit
+            // v0.13.0: straight to the Vibrator, clearly felt (heavy click for the day's last tick).
+            AppHaptics.on -> AppHaptics.play(
+                when (kind) { Burst.Strong -> AppHaptics.Kind.Heavy; Burst.Normal -> AppHaptics.Kind.Click; else -> AppHaptics.Kind.Tick },
+            )
             h == null -> v?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             kind == Burst.Strong -> h.success()
             kind == Burst.Normal -> h.confirm()

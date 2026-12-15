@@ -356,7 +356,7 @@ internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState)
         vm.eventFlow.collect { e ->
             // v0.9.0: a finished subject or syllabus gets the full 100 % moment (CelebrationWatcher) instead of a toast.
             if (e !is SyllabusEvent.ChapterComplete && currentCelebrate) return@collect
-            haptic.success()
+            if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Heavy)) haptic.success()
             val (title, subtitle) = when (e) {
                 is SyllabusEvent.ChapterComplete -> e.title to "All ${e.columns} columns done"
                 is SyllabusEvent.SubjectComplete -> "${e.subject.title} complete" to "Every chapter, every column"
@@ -713,7 +713,7 @@ internal fun StageCircle(
                 indication = null,
                 role = Role.Checkbox,
                 onValueChange = { next ->
-                    feedback.toggle(next)
+                    if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Click, if (next) 1f else 0.6f)) feedback.toggle(next)
                     onToggle(next)
                 },
             )

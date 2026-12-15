@@ -778,14 +778,18 @@ private class StorySim {
         if (fx.isNaN() || reduce) {
             fx = posGoal.x; fy = posGoal.y; fvx = 0f; fvy = 0f; fs = sizeGoal
             hd = RestHeading; hw = 0f; sp = 0f; traveling = false
+            wanderGx = posGoal.x; wanderGy = posGoal.y; wStarted = false
         } else {
-            // A new beat, or the perch moved far while hovering: plan a fresh swim there.
+            // A new beat, or the perch itself moved far (scroll, layout) while it patrols: plan a fresh swim there.
+            // v0.13.0: while a box is up the fish swims lazy laps near it, so its distance from the perch alone
+            // never re-plans a trip; only the perch moving does.
             val off = hypot(posGoal.x - fx, posGoal.y - fy)
-            if ((newStep && off > 24f * d) || (!traveling && off > 44f * d)) planTrip(posGoal.x, posGoal.y, d)
+            val perchMoved = hypot(posGoal.x - wanderGx, posGoal.y - wanderGy) > 44f * d
+            if ((newStep && off > 24f * d) || (!traveling && perchMoved)) planTrip(posGoal.x, posGoal.y, d)
             var left = dt
             while (left > 0f) {
                 val h = min(left, 1f / 240f)
-                if (traveling) swimStep(h, posGoal.x, posGoal.y, d) else hoverStep(h, posGoal.x, posGoal.y, d)
+                if (traveling) swimStep(h, posGoal.x, posGoal.y, d) else wanderStep(h, posGoal.x, posGoal.y, d, card, big)
                 left -= h
             }
             fs += (sizeGoal - fs) * min(1f, dt * 4.5f)
@@ -853,7 +857,7 @@ private class StorySim {
         val dx = gx - fx
         val dy = gy - fy
         val l = hypot(dx, dy)
-        if (l < 20f * d) { traveling = false; return }
+        if (l < 20f * d) { traveling = false; startWander(gx, gy); return }
         val ux = dx / l
         val uy = dy / l
         val nx = -uy
@@ -929,28 +933,112 @@ private class StorySim {
         val near = hypot(gx - fx, gy - fy)
         // Hand over to the hover spring right at the perch (the trip already arrives nose-first in the icon heading):
         // it docks with the momentum it has (a soft overshoot) instead of circling the perch.
-        if ((tau >= 0.97f && near < 22f * d) || tripAge > tripT + 0.8f) traveling = false
+        if ((tau >= 0.97f && near < 22f * d) || tripAge > tripT + 0.8f) {
+            traveling = false
+            startWander(gx, gy)
+        }
     }
 
-    private fun hoverStep(h: Float, gx: Float, gy: Float, d: Float) {
-        // A slow figure-of-eight around the perch so it never freezes.
-        val hx = gx + sin(time * 1.25f) * 2.6f * d
-        val hy = gy + sin(time * 0.85f + 1.1f) * 2.2f * d
-        val k = 36f
-        val c = 2f * 1.0f * sqrt(k) // critically damped: docks without bouncing round the perch
-        fvx += (-k * (fx - hx) - c * fvx) * h
-        fvy += (-k * (fy - hy) - c * fvy) * h
+    // ---- Patrol while a box is shown (v0.13.0) ------------------------------------------------------------------
+    // The fish keeps really swimming near the box: a "carrot" runs slowly round a flat loop that sits on and above the
+    // card's top edge (its lowest point is the perch line, which is clear of the card's first line, so the fish never
+    // covers text or buttons), and the fish steers after it with the same heading inertia as a trip: lazy laps with
+    // wide turns at each end, body wave and tail beat from its speed. Now and then the carrot stops for a moment and
+    // the fish idles round it slowly, then carries on. The loop's speed and size drift a little so laps never repeat.
+    private var wanderGx = Float.NaN
+    private var wanderGy = Float.NaN
+    private var wPhi = 0f
+    private var wDir = 1f
+    private var wPauseAt = 4f
+    private var wPauseLeft = 0f
+    private var wStarted = false
+
+    private fun startWander(gx: Float, gy: Float) {
+        wanderGx = gx
+        wanderGy = gy
+        wStarted = false
+        wDir = if (cos(hd) >= 0f) 1f else -1f
+        wPauseAt = time + 3.5f + rnd.nextFloat() * 3f
+        wPauseLeft = 0f
+    }
+
+    /** Loop centre and radii for the box (px): x spans the card, y rises from the perch line. */
+    private fun loopFor(gx: Float, gy: Float, d: Float, card: Rect?, big: Boolean, out: FloatArray) {
+        val margin = fs * 0.55f
+        if (big || card == null) {
+            out[0] = gx; out[1] = gy - 10f * d; out[2] = 34f * d; out[3] = 10f * d
+            return
+        }
+        val l = card.left + margin
+        val r = max(l + 40f * d, card.right - margin)
+        val ay = 16f * d
+        // Lowest point = the perch line; keep the top of the loop on screen.
+        val cy = max(gy - ay, ay + fs * 0.35f)
+        out[0] = (l + r) / 2f
+        out[1] = cy
+        out[2] = (r - l) / 2f
+        out[3] = min(ay, max(4f * d, gy - cy))
+    }
+
+    private val loop = FloatArray(4)
+
+    private fun wanderStep(h: Float, gx: Float, gy: Float, d: Float, card: Rect?, big: Boolean) {
+        if (wanderGx.isNaN()) startWander(gx, gy)
+        loopFor(gx, gy, d, card, big, loop)
+        val lcx = loop[0]
+        val lcy = loop[1]
+        val ax = loop[2] * (0.92f + 0.08f * sin(time * 0.31f))
+        val ay = loop[3] * (0.85f + 0.15f * sin(time * 0.47f + 1f))
+        if (!wStarted) {
+            // Join the loop at the point nearest the fish (it arrives at the perch, the loop's lower-left).
+            var best = Float.MAX_VALUE
+            for (k in 0 until 48) {
+                val ph = k / 48f * 2f * PI.toFloat()
+                val px = lcx + ax * sin(ph)
+                val py = lcy + ay * cos(ph)
+                val dd = hypot(px - fx, py - fy)
+                if (dd < best) { best = dd; wPhi = ph }
+            }
+            wStarted = true
+        }
+        // Pauses: every 6-10 s the carrot rests ~1 s.
+        if (wPauseLeft <= 0f && time >= wPauseAt) {
+            wPauseLeft = 0.7f + rnd.nextFloat() * 0.7f
+            wPauseAt = time + wPauseLeft + 6f + rnd.nextFloat() * 4f
+        }
+        val pausing = wPauseLeft > 0f
+        if (pausing) wPauseLeft -= h
+        // Carrot speed along the loop: a lazy ~70-95 dp/s.
+        val perim = 2f * PI.toFloat() * sqrt((ax * ax + ay * ay) / 2f).coerceAtLeast(8f * d)
+        val cruise = (78f + 16f * sin(time * 0.53f)) * d
+        if (!pausing) wPhi += wDir * (cruise / perim) * 2f * PI.toFloat() * h
+        // Lead the fish: aim a little ahead on the loop.
+        val lead = wDir * 0.45f
+        val tx = lcx + ax * sin(wPhi + lead)
+        val ty = lcy + ay * cos(wPhi + lead)
+        val ox = tx - fx
+        val oy = ty - fy
+        val dist = hypot(ox, oy)
+        val err = wrapRad(atan2(oy, ox) - hd)
+        val sDes = if (pausing) {
+            14f * d
+        } else {
+            (cruise + (dist - 18f * d) * 1.4f).coerceIn(30f * d, 240f * d) * (1f - 0.3f * min(1f, abs(err) / 1.6f))
+        }
+        hw += ((if (pausing) 6f else 16f) * err - 6.5f * hw) * h
+        hw = hw.coerceIn(-2.8f, 2.8f)
+        sp += (sDes - sp) * min(1f, h * 3.5f)
+        hd = wrapRad(hd + hw * h)
+        fvx = cos(hd) * sp
+        fvy = sin(hd) * sp
         fx += fvx * h
         fy += fvy * h
-        sp = hypot(fvx, fvy)
-        // Only a real glide steers the nose; slow drift keeps the icon pose (pectoral-fin hover, no spinning in place).
-        val moving = ((sp / d - 60f) / 120f).coerceIn(0f, 1f)
-        val rest = RestHeading + sin(time * 0.8f) * 0.06f
-        val goal = if (moving > 0f) rest + wrapRad(atan2(fvy, fvx) - rest) * moving else rest
-        val err = wrapRad(goal - hd)
-        hw += (14f * err - 7f * hw) * h
-        hw = hw.coerceIn(-3f, 3f)
-        hd = wrapRad(hd + hw * h)
+        // Never sink onto the card: the perch line (plus a hair) is the floor.
+        val floor = if (big || card == null) gy + 6f * d else gy + 3f * d
+        if (fy > floor) {
+            fy = floor
+            if (fvy > 0f) fvy = 0f
+        }
     }
 
     private fun bez(u: Float, a: Float, b: Float, c: Float, e: Float): Float {

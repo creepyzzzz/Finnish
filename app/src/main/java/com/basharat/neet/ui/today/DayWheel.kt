@@ -63,6 +63,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -118,7 +120,15 @@ private val SettleOmega = sqrt(SettleStiffness)
 private val SettleSpring = spring<Float>(dampingRatio = 1f, stiffness = SettleStiffness, visibilityThreshold = 0.5f)
 
 private val CaptionDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
-private val WeekdayShort = DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault()) // v0.12.0: one letter (M, T, W)
+private val WeekdayShort = DateTimeFormatter.ofPattern("EEE", Locale.getDefault()) // v0.13.0: short word (Mon, Tue)
+private val MonthShort = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
+
+/** Tile proportions per shape (v0.13.0): height / width, corner / width. */
+private fun tileRatio(t: com.basharat.neet.data.settings.WheelTile): Float = when (t) {
+    com.basharat.neet.data.settings.WheelTile.Rounded -> 1.34f
+    com.basharat.neet.data.settings.WheelTile.Pill -> 1.62f
+    com.basharat.neet.data.settings.WheelTile.Circle -> 1f
+}
 
 /**
  * Per-wheel motion state. Plain fields (no Compose state) except [frame], which the frame loop bumps so the Canvas
@@ -199,7 +209,7 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
     val feedback = MochiTheme.feedback
     val app = LocalAppColors.current
     val cs = MochiTheme.colorScheme
-    val corner = LocalSettings.current.cellShape.corner
+    val tile = LocalSettings.current.wheelTile
     val scope = rememberCoroutineScope()
     val motion = remember { WheelMotion() }
     val count = data.todayIndex + 1
@@ -213,9 +223,9 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
             val geo = remember(widthPx) { DayWheelGeometry.layout(widthPx, Visible) }
             val radius = geo.first
             val itemPx = geo.second
-            // v0.12.0: tall picker tiles (vials), packed closer on the cylinder (gap 12 % of a slot, was 26 %).
+            // v0.13.0: tile shape from Settings > Today (rounded square by default, pill, circle); 12 % gap per slot.
             val cardPx = itemPx * 0.88f
-            val cardHPx = max(with(density) { 96.dp.toPx() }, cardPx * 1.6f)
+            val cardHPx = cardPx * tileRatio(tile)
             val heightPx = cardHPx * (1f + DayWheelGeometry.Bulge) + with(density) { 10.dp.toPx() }
 
             val offset = remember { Animatable((count - 1).coerceAtLeast(0) * itemPx) }
@@ -287,7 +297,14 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                     motion.lastTick = next
                     if (!first) {
                         val w = itemsPerSec()
-                        feedback.wheelTick(w)
+                        // v0.13.0: straight to the Vibrator when "Haptics: ignore phone settings" is on.
+                        if (!com.basharat.neet.ui.components.AppHaptics.play(
+                                com.basharat.neet.ui.components.AppHaptics.Kind.Tick,
+                                (0.75f / (1f + w / 18f)).coerceAtLeast(0.3f),
+                            )
+                        ) {
+                            feedback.wheelTick(w)
+                        }
                         LensClick.play(w)
                     }
                 }
@@ -338,7 +355,9 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                     if (!bumped && abs(value - target) <= 0.44f * itemPx) {
                         bumped = true
                         motion.lastTick = if (target <= 0f) 0 else count - 1
-                        feedback.boundary(impact)
+                        if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Click, 0.5f + 0.5f * impact)) {
+                            feedback.boundary(impact)
+                        }
                     }
                     checkTick(value)
                 }
@@ -441,9 +460,16 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
             val center by remember(itemPx) { derivedStateOf { DayWheelGeometry.centerIndex(offset.value, itemPx).coerceIn(0, (count - 1).coerceAtLeast(0)) } }
             val a11y = captionFor(data, center)
             val measurer = rememberTextMeasurer(cacheSize = 48)
-            val weekStyle = AppType.rounded(10.sp, FontWeight.SemiBold)
-            val dateStyle = AppType.rounded(19.sp, FontWeight.SemiBold)
-            val layouts = remember(weekStyle, dateStyle, density) { HashMap<String, TextLayoutResult>() }
+            // v0.13.0: type sized from the tile (always fits, at any text or display size): weekday word, big date,
+            // and a tiny month on the 1st. The centre day's date is a weight heavier.
+            val circle = tile == com.basharat.neet.data.settings.WheelTile.Circle
+            val weekStyle = AppType.rounded(with(density) { (cardPx * if (circle) 0.22f else 0.25f).toSp() }, FontWeight.SemiBold)
+                .copy(letterSpacing = 0.01.em)
+            val dateStyle = AppType.rounded(with(density) { (cardPx * if (circle) 0.40f else 0.46f).toSp() }, FontWeight.Medium)
+                .copy(letterSpacing = (-0.02).em)
+            val dateBold = dateStyle.copy(fontWeight = FontWeight.Bold)
+            val monthStyle = AppType.rounded(with(density) { (cardPx * 0.2f).toSp() }, FontWeight.Bold)
+            val layouts = remember(weekStyle, dateStyle, density, tile) { HashMap<String, TextLayoutResult>() }
             val shapes = remember { CardPaths() }
             val heightDp = with(density) { heightPx.toDp() }
             val ink = cs.onSurface
@@ -494,8 +520,8 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                 val matrix = android.graphics.Matrix()
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                // v0.12.0: capsule tiles (its own shape, not the grid's squircle cells); the corner setting is the grid's.
-                shapes.ensure(cardPx, cardHPx, cardPx / 2f)
+                // v0.13.0: the tile shape (continuous corners, like iOS); the grid's corner setting is the grid's own.
+                shapes.ensure(cardPx, cardHPx, tile, this)
                 for (i in sorted) {
                     val delta = i * itemPx - off
                     val theta = delta / radius
@@ -521,8 +547,19 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                         else -> d.fractions.getOrElse(i) { 0f }
                     }
                     val day = LocalDate.ofEpochDay(d.firstDay + i)
+                    // How centred this tile is (1 = in the middle): drives the emphasis.
+                    val u = delta / itemPx
+                    val focus = exp(-u * u * 2.2f)
+                    val centre = abs(u) < 0.5f
                     val week = layouts.getOrPut("w" + day.dayOfWeek.value) { measurer.measure(day.format(WeekdayShort), weekStyle) }
-                    val date = layouts.getOrPut("d" + day.dayOfMonth) { measurer.measure(day.dayOfMonth.toString(), dateStyle) }
+                    val date = layouts.getOrPut((if (centre) "D" else "d") + day.dayOfMonth) {
+                        measurer.measure(day.dayOfMonth.toString(), if (centre) dateBold else dateStyle)
+                    }
+                    val month = if (day.dayOfMonth == 1 && !circle) {
+                        layouts.getOrPut("m" + day.monthValue) { measurer.measure(day.format(MonthShort).uppercase(), monthStyle) }
+                    } else {
+                        null
+                    }
                     val canvas = drawContext.canvas.nativeCanvas
                     canvas.save()
                     canvas.concat(matrix)
@@ -535,15 +572,18 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                         amp = waveAmp,
                         phase = motion.phase + i * 1.7f,
                         alpha = alpha,
-                        base = ink.copy(alpha = if (cs.isDark) 0.09f else 0.05f),
-                        rim = ink.copy(alpha = if (cs.isDark) 0.16f else 0.10f),
+                        base = ink.copy(alpha = (if (cs.isDark) 0.08f else 0.045f) + focus * (if (cs.isDark) 0.05f else 0.03f)),
+                        rim = ink.copy(alpha = (if (cs.isDark) 0.12f else 0.07f) + focus * (if (cs.isDark) 0.10f else 0.07f)),
                         liquid = app.accent,
                         week = week,
                         date = date,
-                        weekColor = ink2,
-                        dateColor = if (i == d.todayIndex) app.accent else ink,
+                        month = month,
+                        weekColor = androidx.compose.ui.graphics.lerp(ink2, ink, focus * 0.35f).copy(alpha = 0.75f + 0.25f * focus),
+                        dateColor = ink,
+                        accent = app.accent,
                         onLiquid = onLiquid,
                         today = i == d.todayIndex,
+                        circle = circle,
                     )
                     canvas.restore()
                 }
@@ -580,14 +620,25 @@ private fun smooth(x: Float): Float {
 private class CardPaths {
     val card = Path()
     val liquid = Path()
-    private var key = Triple(-1f, -1f, -1f)
+    private var kw = -1f
+    private var kh = -1f
+    private var kt: com.basharat.neet.data.settings.WheelTile? = null
 
-    fun ensure(w: Float, h: Float, r: Float) {
-        val k = Triple(w, h, r)
-        if (k == key) return
-        key = k
+    fun ensure(w: Float, h: Float, tile: com.basharat.neet.data.settings.WheelTile, density: androidx.compose.ui.unit.Density) {
+        if (w == kw && h == kh && tile == kt) return
+        kw = w
+        kh = h
+        kt = tile
         card.reset()
-        card.addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r)))
+        when (tile) {
+            com.basharat.neet.data.settings.WheelTile.Rounded -> {
+                // iOS continuous corners (Mochi's squircle shape), like an app icon or a Calendar day tile.
+                val r = with(density) { (w * 0.30f).toDp() }
+                card.addOutline(ui.feice.mochi.shape.MochiRoundedRectangle(r).createOutline(androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.unit.LayoutDirection.Ltr, density))
+            }
+            com.basharat.neet.data.settings.WheelTile.Pill -> card.addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(w / 2f)))
+            com.basharat.neet.data.settings.WheelTile.Circle -> card.addOval(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
+        }
     }
 }
 
@@ -606,18 +657,36 @@ private fun DrawScope.drawCard(
     liquid: Color,
     week: TextLayoutResult,
     date: TextLayoutResult,
+    month: TextLayoutResult?,
     weekColor: Color,
     dateColor: Color,
+    accent: Color,
     onLiquid: Color,
     today: Boolean,
+    circle: Boolean,
 ) {
-    // v0.12.0: a glass vial: faint body + hairline, a tiny weekday letter near the top, the date low; liquid = progress.
+    // v0.13.0: a flat tile (faint body + hairline), weekday word on top, the date big in the middle, and one quiet
+    // marker underneath: a dot for today, the month on the 1st. Liquid = how much of that day got done.
     drawPath(shapes.card, base, alpha = alpha)
     drawPath(shapes.card, rim, alpha = alpha, style = Stroke(0.75.dp.toPx()))
-    val weekAt = Offset((w - week.size.width) / 2f, h * 0.2f - week.size.height / 2f)
-    val dateAt = Offset((w - date.size.width) / 2f, h * 0.7f - date.size.height / 2f)
-    drawText(week, color = weekColor, topLeft = weekAt, alpha = alpha)
-    drawText(date, color = dateColor, topLeft = dateAt, alpha = alpha)
+    val weekY = if (circle) 0.31f else 0.24f
+    val dateY = if (circle) 0.62f else 0.55f
+    val markY = 0.83f
+    val weekAt = Offset((w - week.size.width) / 2f, h * weekY - week.size.height / 2f)
+    val dateAt = Offset((w - date.size.width) / 2f, h * dateY - date.size.height / 2f)
+    val monthAt = month?.let { Offset((w - it.size.width) / 2f, h * markY - it.size.height / 2f) }
+    val dotR = 2.2.dp.toPx()
+    val dotC = if (circle) Offset(w / 2f, h + 0f) else Offset(w / 2f, h * markY)
+    fun marks(onFill: Boolean) {
+        drawText(week, color = if (onFill) onLiquid.copy(alpha = 0.82f) else weekColor, topLeft = weekAt, alpha = alpha)
+        drawText(date, color = if (onFill) onLiquid else dateColor, topLeft = dateAt, alpha = alpha)
+        if (month != null && monthAt != null) {
+            drawText(month, color = if (onFill) onLiquid.copy(alpha = 0.9f) else accent, topLeft = monthAt, alpha = alpha)
+        } else if (today && !circle) {
+            drawCircle(if (onFill) onLiquid else accent, dotR, dotC, alpha = alpha)
+        }
+    }
+    marks(false)
     if (level > 0.002f) {
         val p = shapes.liquid
         p.reset()
@@ -644,13 +713,14 @@ private fun DrawScope.drawCard(
                 // Light meniscus along the surface (flat, no glow).
                 drawPath(p, androidx.compose.ui.graphics.lerp(liquid, Color.White, 0.35f), alpha = alpha * 0.9f, style = Stroke(1.2.dp.toPx()))
             }
-            clipPath(p) {
-                drawText(week, color = onLiquid.copy(alpha = 0.85f), topLeft = weekAt, alpha = alpha)
-                drawText(date, color = onLiquid, topLeft = dateAt, alpha = alpha)
-            }
+            clipPath(p) { marks(true) }
         }
     }
-    if (today) drawPath(shapes.card, liquid, alpha = alpha, style = Stroke(1.5.dp.toPx()))
+    // Circle tiles: today is a hairline accent ring just outside the tile (no room for a dot inside).
+    if (today && circle) {
+        val gap = 2.5.dp.toPx()
+        drawCircle(accent, w / 2f + gap, Offset(w / 2f, h / 2f), alpha = alpha * 0.9f, style = Stroke(1.2.dp.toPx()))
+    }
 }
 
 /** Settings > Today preview: the real wheel with two weeks of sample days (nothing is read or written). */

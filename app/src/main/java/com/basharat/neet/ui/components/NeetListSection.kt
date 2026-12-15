@@ -5,6 +5,7 @@
 
 package com.basharat.neet.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
@@ -80,8 +81,9 @@ fun LazyListScope.neetListSection(
             item(key = "mochi-section:$key") {
                 val c = colors ?: MochiListDefaults.colors()
                 Column(Modifier.fillMaxWidth()) {
-                    if (header != null) MochiListSectionHeader(header, color = c.secondary)
-                    if (footer != null) MochiListSectionFooter(footer, color = c.secondary)
+                    // v0.13.0: headers fade (and blur) as they pass under the top bar, never sitting beside the small title.
+        if (header != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionHeader(header, color = c.secondary) }
+                    if (footer != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionFooter(footer, color = c.secondary) }
                 }
             }
         }
@@ -194,7 +196,8 @@ private fun Segment(
     clip.shape = shape
     val cardModifier = (if (last) Modifier else Modifier.coverSpacing(spacing)).onPlaced { clip.coords = it }
     Column(Modifier.fillMaxWidth()) {
-        if (header != null) MochiListSectionHeader(header, color = c.secondary)
+        // v0.13.0: headers fade (and blur) as they pass under the top bar, never sitting beside the small title.
+        if (header != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionHeader(header, color = c.secondary) }
         ListCardImpl(
             modifier = cardModifier,
             colors = c,
@@ -207,7 +210,7 @@ private fun Segment(
             link = link,
             content = { androidx.compose.runtime.CompositionLocalProvider(LocalCardClip provides clip, content = content) },
         )
-        if (footer != null) MochiListSectionFooter(footer, color = c.secondary)
+        if (footer != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionFooter(footer, color = c.secondary) }
     }
 }
 

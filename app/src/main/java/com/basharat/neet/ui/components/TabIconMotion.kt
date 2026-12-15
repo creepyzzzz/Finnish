@@ -12,9 +12,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -61,21 +64,19 @@ fun DriveTabIconMotion(motion: TabIconMotion, selected: Int, speed: Float) {
 @Composable
 fun AnimatedTabIcon(kind: TabIconKind, icon: ImageVector, tint: Color, motion: TabIconMotion, index: Int) {
     val p = motion.progress[index]
-    val base = Modifier.size(24.dp)
-    val m = when (kind) {
-        TabIconKind.Today -> base
-            .graphicsLayer {
-                val v = p.value
+    // v0.13.0: draw-phase transforms only (no graphicsLayer, so no extra render layer inside Mochi's tab bar, its glass
+    // or its collapsed circle). At rest (p = 1) every branch draws the plain symbol untouched.
+    val m = Modifier.size(24.dp).drawWithContent {
+        val v = p.value
+        if (abs(v - 1f) < 0.001f) {
+            drawContent()
+            return@drawWithContent
+        }
+        when (kind) {
+            TabIconKind.Today -> {
                 val s = 0.82f + 0.18f * v
-                scaleX = s
-                scaleY = s
-            }
-            .drawWithContent {
-                val v = p.value.coerceIn(0f, 1.2f)
-                if (v >= 0.999f) {
-                    drawContent()
-                } else {
-                    val w = size.width * (0.12f + 0.88f * v)
+                scale(s, s) {
+                    val w = size.width * (0.12f + 0.88f * v.coerceIn(0f, 1.2f))
                     if (layoutDirection == LayoutDirection.Rtl) {
                         clipRect(left = size.width - w) { this@drawWithContent.drawContent() }
                     } else {
@@ -83,17 +84,13 @@ fun AnimatedTabIcon(kind: TabIconKind, icon: ImageVector, tint: Color, motion: T
                     }
                 }
             }
-        TabIconKind.Syllabus -> base.graphicsLayer {
-            val v = p.value
-            rotationY = (1f - v) * 80f
-            cameraDistance = 7f * density
-            transformOrigin = TransformOrigin(0.5f, 0.5f)
-            val s = 0.9f + 0.1f * v
-            scaleX = s
-            scaleY = s
-        }
-        TabIconKind.Settings -> base.graphicsLayer {
-            rotationZ = (1f - p.value) * -90f
+            TabIconKind.Syllabus -> {
+                // The book swings open around its spine: a flat page-turn (horizontal squash = cos of the swing).
+                val s = 0.9f + 0.1f * v
+                val turn = cos(((1f - v) * 80f) * (PI.toFloat() / 180f)).coerceAtLeast(0.05f)
+                scale(s * turn, s) { this@drawWithContent.drawContent() }
+            }
+            TabIconKind.Settings -> rotate((1f - v) * -90f) { this@drawWithContent.drawContent() }
         }
     }
     Box(m, contentAlignment = Alignment.Center) { SFIcon(icon, tint = tint, size = 24.dp) }

@@ -213,7 +213,9 @@ fun GooSwipeRow(
     fun perform(action: MochiSwipeAction, side: Int, velocity: Float = 0f, startOffset: Float? = null, playHaptic: Boolean = true) {
         if (removing || performing[0]) return
         if (playHaptic) {
-            feedback.perform(if (action.removesRow) MochiSoundCue.Destructive else MochiSoundCue.Settle)
+            if (!AppHaptics.play(if (action.removesRow) AppHaptics.Kind.Heavy else AppHaptics.Kind.Click)) {
+                feedback.perform(if (action.removesRow) MochiSoundCue.Destructive else MochiSoundCue.Settle)
+            }
         }
         val list = if (side < 0) currentActions else currentLeading
         pop(side * (list.indexOf(action) + 1))
@@ -403,7 +405,7 @@ fun GooSwipeRow(
                         }
                         if (nowArmed != armed) {
                             armed = nowArmed
-                            feedback.threshold(nowArmed)
+                            if (!AppHaptics.play(AppHaptics.Kind.Click, if (nowArmed) 1f else 0.6f)) feedback.threshold(nowArmed)
                             if (nowArmed) {
                                 pop(if (clamped < 0f) -1 else 1)
                             }
