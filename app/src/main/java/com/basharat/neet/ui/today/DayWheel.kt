@@ -118,7 +118,7 @@ private val SettleOmega = sqrt(SettleStiffness)
 private val SettleSpring = spring<Float>(dampingRatio = 1f, stiffness = SettleStiffness, visibilityThreshold = 0.5f)
 
 private val CaptionDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
-private val WeekdayShort = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+private val WeekdayShort = DateTimeFormatter.ofPattern("EEEEE", Locale.getDefault()) // v0.12.0: one letter (M, T, W)
 
 /**
  * Per-wheel motion state. Plain fields (no Compose state) except [frame], which the frame loop bumps so the Canvas
@@ -213,8 +213,9 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
             val geo = remember(widthPx) { DayWheelGeometry.layout(widthPx, Visible) }
             val radius = geo.first
             val itemPx = geo.second
-            val cardPx = itemPx * 0.74f
-            val cardHPx = max(with(density) { 70.dp.toPx() }, cardPx * 0.98f)
+            // v0.12.0: tall picker tiles (vials), packed closer on the cylinder (gap 12 % of a slot, was 26 %).
+            val cardPx = itemPx * 0.88f
+            val cardHPx = max(with(density) { 96.dp.toPx() }, cardPx * 1.6f)
             val heightPx = cardHPx * (1f + DayWheelGeometry.Bulge) + with(density) { 10.dp.toPx() }
 
             val offset = remember { Animatable((count - 1).coerceAtLeast(0) * itemPx) }
@@ -440,8 +441,8 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
             val center by remember(itemPx) { derivedStateOf { DayWheelGeometry.centerIndex(offset.value, itemPx).coerceIn(0, (count - 1).coerceAtLeast(0)) } }
             val a11y = captionFor(data, center)
             val measurer = rememberTextMeasurer(cacheSize = 48)
-            val weekStyle = AppType.rounded(12.sp, FontWeight.Medium)
-            val dateStyle = AppType.rounded(22.sp, FontWeight.SemiBold)
+            val weekStyle = AppType.rounded(10.sp, FontWeight.SemiBold)
+            val dateStyle = AppType.rounded(19.sp, FontWeight.SemiBold)
             val layouts = remember(weekStyle, dateStyle, density) { HashMap<String, TextLayoutResult>() }
             val shapes = remember { CardPaths() }
             val heightDp = with(density) { heightPx.toDp() }
@@ -493,7 +494,8 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                 val matrix = android.graphics.Matrix()
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                shapes.ensure(cardPx, cardHPx, cardPx * corner * 0.75f)
+                // v0.12.0: capsule tiles (its own shape, not the grid's squircle cells); the corner setting is the grid's.
+                shapes.ensure(cardPx, cardHPx, cardPx / 2f)
                 for (i in sorted) {
                     val delta = i * itemPx - off
                     val theta = delta / radius
@@ -533,7 +535,8 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                         amp = waveAmp,
                         phase = motion.phase + i * 1.7f,
                         alpha = alpha,
-                        base = app.cellEmpty,
+                        base = ink.copy(alpha = if (cs.isDark) 0.09f else 0.05f),
+                        rim = ink.copy(alpha = if (cs.isDark) 0.16f else 0.10f),
                         liquid = app.accent,
                         week = week,
                         date = date,
@@ -599,6 +602,7 @@ private fun DrawScope.drawCard(
     phase: Float,
     alpha: Float,
     base: Color,
+    rim: Color,
     liquid: Color,
     week: TextLayoutResult,
     date: TextLayoutResult,
@@ -607,9 +611,11 @@ private fun DrawScope.drawCard(
     onLiquid: Color,
     today: Boolean,
 ) {
+    // v0.12.0: a glass vial: faint body + hairline, a tiny weekday letter near the top, the date low; liquid = progress.
     drawPath(shapes.card, base, alpha = alpha)
-    val weekAt = Offset((w - week.size.width) / 2f, h * 0.27f - week.size.height / 2f)
-    val dateAt = Offset((w - date.size.width) / 2f, h * 0.62f - date.size.height / 2f)
+    drawPath(shapes.card, rim, alpha = alpha, style = Stroke(0.75.dp.toPx()))
+    val weekAt = Offset((w - week.size.width) / 2f, h * 0.2f - week.size.height / 2f)
+    val dateAt = Offset((w - date.size.width) / 2f, h * 0.7f - date.size.height / 2f)
     drawText(week, color = weekColor, topLeft = weekAt, alpha = alpha)
     drawText(date, color = dateColor, topLeft = dateAt, alpha = alpha)
     if (level > 0.002f) {

@@ -86,6 +86,27 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
     var selected by remember { mutableIntStateOf(-1) }
     val settings = LocalSettings.current
     val shape = com.basharat.neet.ui.components.cardShape()
+    val wheel = settings.showGraph && settings.progressUi == com.basharat.neet.data.settings.ProgressUi.Wheel && state.activity.counts.isNotEmpty()
+    if (wheel) {
+        // v0.12.0: the date wheel sits straight on the page (no card, no summary line, no caption): the tiles' liquid
+        // carries the progress. Edge to edge (the list's 16 dp side insets are bled into).
+        DayWheel(
+            data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total) {
+                DayWheelData(
+                    firstDay = state.activity.firstDay,
+                    todayIndex = (state.todayEpochDay - state.activity.firstDay).toInt().coerceAtLeast(0),
+                    fractions = state.activity.fractions,
+                    counts = state.activity.counts,
+                    todayFraction = state.fraction,
+                    todayUnits = state.doneUnits,
+                    todayTotal = state.total,
+                )
+            },
+            modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+            showCaption = false,
+        )
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()

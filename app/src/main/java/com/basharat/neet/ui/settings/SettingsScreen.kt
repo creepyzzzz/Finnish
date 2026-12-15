@@ -136,41 +136,43 @@ fun SettingsScreen(nav: MochiNavigator) {
     ProvideBarBlur {
         MochiLazyLargeTitleScaffold(title = "Settings", listState = listState, background = LocalPageVeil.current) {
             item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-            neetListSection("look", header = "Look", footer = "Changes show right away, in the preview above and across the app.") {
+            // v0.12.0 tidy-up: iOS Settings rhythm. Most-used first, one-line rows of one height (pickers instead of
+            // segmented rows on this page), no subtitles, footers only where they explain something, quiet credits last.
+            neetListSection("look", header = "Look") {
                 row(key = "theme") {
-                    SegmentRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
+                    PickerRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
                         c.set { it.copy(theme = ThemeMode.entries[i]) }
                     }
                 }
                 row(key = "accent") { AccentRow(s.accent) { i -> c.set { it.copy(accent = i) } } }
-                row(key = "style") { PageRow(SettingsPage.Style, SFIcons.Drop, ios.cyan, s.style.label, nav, subtitle = "Tab bar, buttons and menus") }
                 row(key = "appIcon") { AppIconRow(s.appIcon, nav) }
+                row(key = "style") { PageRow(SettingsPage.Style, SFIcons.Drop, ios.cyan, s.style.label, nav) }
             }
-            neetListSection("size", header = "Size and text", footer = "Make the whole app bigger or smaller. More options: row height, font weight, system text size.") {
-                row(key = "ui") {
-                    SegmentRow("Interface size", SFIcons.Resize, ios.blue, UiSize.entries.map { it.label }, s.size.ordinal) { i ->
-                        c.set { it.copy(size = UiSize.entries[i]) }
-                    }
-                }
+            neetListSection("size", header = "Text and size") {
                 row(key = "scale") {
-                    StepperRow("Text size", SFIcons.Textformat, ios.indigo, "${s.textScale}%", s.textScale, 80..130, 5) { v ->
+                    StepperRow("Text size", SFIcons.Textformat, ios.blue, "${s.textScale}%", s.textScale, 80..130, 5) { v ->
                         c.set { it.copy(textScale = v) }
                     }
                 }
-                row(key = "text") { PageRow(SettingsPage.Text, SFIcons.Textformat, ios.blue, null, nav, titleOverride = "More text options") }
+                row(key = "ui") {
+                    PickerRow("Interface size", SFIcons.Resize, ios.indigo, UiSize.entries.map { it.label }, s.size.ordinal) { i ->
+                        c.set { it.copy(size = UiSize.entries[i]) }
+                    }
+                }
+                row(key = "text") { PageRow(SettingsPage.Text, SFIcons.ListBullet, ios.teal, null, nav, titleOverride = "More text options") }
             }
-            neetListSection("screens", header = "Screens", footer = "Choose what Today, Syllabus and the tab bar show.") {
-                row(key = "today") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.orange, null, nav, subtitle = "Streak, activity graph, finished tasks") }
-                row(key = "syllabus") { PageRow(SettingsPage.Syllabus, SFIcons.BookFill, ios.green, null, nav, subtitle = "Tick size, class headers, percentage") }
-                row(key = "tabbar") { PageRow(SettingsPage.TabBar, SFIcons.RectangleDock, ios.gray, null, nav, subtitle = "Labels, shrink while scrolling") }
+            neetListSection("screens", header = "Screens") {
+                row(key = "today") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.orange, s.progressUi.label, nav) }
+                row(key = "syllabus") { PageRow(SettingsPage.Syllabus, SFIcons.BookFill, ios.green, null, nav) }
+                row(key = "tabbar") { PageRow(SettingsPage.TabBar, SFIcons.RectangleDock, ios.gray, null, nav) }
             }
-            neetListSection("feel", header = "Feel", footer = "Animation speed, haptics, blur, confetti, fish and the 100% celebration.") {
+            neetListSection("feel", header = "Feel") {
                 row(key = "motion") { PageRow(SettingsPage.Motion, SFIcons.Waveform, ios.pink, if (s.reduceMotion) "Reduced" else s.speed.label, nav) }
                 row(key = "effects") {
-                    PageRow(SettingsPage.Effects, SFIcons.Wand, ios.purple, if (!s.blur) "Blur off" else if (s.progressiveBlur) "Progressive" else "Frosted", nav)
+                    PageRow(SettingsPage.Effects, SFIcons.Wand, ios.purple, if (s.progressFish) "Fish on" else "Fish off", nav)
                 }
             }
-            neetListSection("help", header = "Help", footer = "Tips appear once each, at most one a day, and stop once you have used the gesture.") {
+            neetListSection("help", header = "Help", footer = "Tips show once each, at most one a day.") {
                 row(key = "replay") {
                     ActionRow("Replay the guide", SFIcons.PlayCircle, ios.indigo) {
                         guide?.replay()
@@ -183,17 +185,15 @@ fun SettingsScreen(nav: MochiNavigator) {
                     }
                 }
             }
-            neetListSection("advanced", footer = "Corners, menus and icon style. Rarely needed.") {
+            neetListSection("advanced") {
                 row(key = "adv") { PageRow(SettingsPage.Advanced, SFIcons.Dial, ios.gray, null, nav) }
             }
-            neetListSection(
-                "reset",
-                footer = "Finnish ${BuildConfig.VERSION_NAME}. Settings are saved on this phone and never touch your tasks or syllabus.",
-            ) {
+            neetListSection("reset") {
                 row(key = "reset") {
                     Box(Modifier.barBlur()) { MochiListButton("Reset all settings", onClick = { confirmReset = true }, destructive = true) }
                 }
             }
+            item(key = "about") { QuietCredits(Modifier.barBlur()) }
         }
     }
     MochiConfirmationDialog(
@@ -429,15 +429,6 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
-                        item(key = "credits") {
-                            Text(
-                                "Koi fish adapted from Android AGSL Shader Playground by Mejdi Hafiene (MIT License). Icons: Framework7 Icons (MIT).",
-                                style = MochiTheme.textStyles.footnote,
-                                color = MochiTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 4,
-                                modifier = Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
-                            )
-                        }
                     }
                     SettingsPage.TabBar -> {
                         neetListSection("bar", header = "Tab bar", footer = "Labels under the icons, or icons only. Shrinking tucks the bar into a small circle while you scroll down.") {
@@ -453,6 +444,18 @@ fun SettingsSubPage(page: SettingsPage) {
             }
         }
     }
+}
+
+/** The quiet line at the very bottom: version, saved-on-phone note, licences. */
+@Composable
+private fun QuietCredits(modifier: Modifier = Modifier) {
+    Text(
+        "Finnish ${BuildConfig.VERSION_NAME}. Settings stay on this phone.\nKoi from Android AGSL Shader Playground by Mejdi Hafiene (MIT). Icons: Framework7 Icons (MIT).",
+        style = MochiTheme.textStyles.footnote.copy(fontSize = 11.sp, lineHeight = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+        color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        maxLines = 5,
+        modifier = modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 4.dp, bottom = 24.dp),
+    )
 }
 
 /** What the chosen glass does on this phone (Mochi's Liquid Glass needs Android 13 for the full effect). */
