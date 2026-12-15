@@ -27,6 +27,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
@@ -169,6 +171,7 @@ fun NeetTabScaffold(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { barPx = it.height }
+                    .then(tabTargets(anchor, items.size))
                     .mochiHideWhenCovered()
                     .padding(horizontal = 20.dp, vertical = BarVerticalPadding),
                 // Always the same instance, even with the setting off: MochiTabBar captures it once in a
@@ -186,3 +189,39 @@ fun NeetTabScaffold(
 }
 
 private val BarVerticalPadding = 10.dp
+
+/**
+ * Guide targets for the tab bar (v0.9.0): "tab0".."tabN" = an equal share of the pill (the bar minus the round +),
+ * and "add" = the + itself. Coordinates are read only while the guide or a tip is showing.
+ */
+@Composable
+private fun tabTargets(anchor: AddButtonAnchor, count: Int): Modifier {
+    val guide = com.basharat.neet.ui.guide.LocalGuide.current ?: return Modifier
+    val density = LocalDensity.current
+    val holder = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    androidx.compose.runtime.DisposableEffect(guide, count) {
+        val gapPx = with(density) { 10.dp.toPx() }
+        val padPx = with(density) { 20.dp.toPx() } to with(density) { BarVerticalPadding.toPx() }
+        fun bar(): androidx.compose.ui.geometry.Rect? {
+            val c = holder[0]?.takeIf { it.isAttached } ?: return null
+            val b = c.boundsInRoot()
+            // The modifier sits before the bar's padding: take the padding back off.
+            return androidx.compose.ui.geometry.Rect(b.left + padPx.first, b.top + padPx.second, b.right - padPx.first, b.bottom - padPx.second)
+        }
+        for (i in 0 until count) {
+            guide.register("tab$i") {
+                val b = bar() ?: return@register null
+                val plus = anchor.rect
+                val right = if (plus.width > 0f && plus.left > b.left) plus.left - gapPx else b.right
+                val seg = (right - b.left) / count
+                // Height from the round + (the pill's own bounds include extra padding): same height, same centre.
+                val top = if (plus.height > 0f) plus.top else b.top
+                val bottom = if (plus.height > 0f) plus.bottom else b.bottom
+                androidx.compose.ui.geometry.Rect(b.left + seg * i, top, b.left + seg * (i + 1), bottom)
+            }
+        }
+        guide.register(com.basharat.neet.ui.guide.Targets.Add) { anchor.rect.takeIf { it.width > 0f && bar() != null } }
+        onDispose { }
+    }
+    return Modifier.onPlaced { holder[0] = it }
+}

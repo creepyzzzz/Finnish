@@ -7,6 +7,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,6 +86,11 @@ fun LiquidProgressBar(
     modifier: Modifier = Modifier,
     fish: Boolean = true,
     height: Dp = 30.dp,
+    /**
+     * v0.9.0: tapping the bar. Below 100 % it stirs the tank (slosh, the fish dart about, a light tick) and calls
+     * this with false; a full bar calls it with true (the Syllabus replays the 100 % moment).
+     */
+    onTap: ((full: Boolean) -> Unit)? = null,
 ) {
     val reduce = mochiReduceMotion()
     val speed = LocalSettings.current.speed.factor
@@ -144,10 +151,24 @@ fun LiquidProgressBar(
     }
 
     val percent = (target * 100f).toInt()
+    val haptic = MochiTheme.haptic
+    val tapModifier = if (onTap == null) Modifier else Modifier.clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClickLabel = if (target >= 0.9999f) "Replay the celebration" else "Stir the tank",
+    ) {
+        val full = target >= 0.9999f
+        if (!full && !reduce && level.value > 0.0005f) {
+            sim.poke()
+            haptic.tick(0.3f, 0.4f)
+        }
+        onTap(full)
+    }
     Spacer(
         modifier
             .fillMaxWidth()
             .height(height)
+            .then(tapModifier)
             .onGloballyPositioned { c ->
                 val b = c.boundsInWindow()
                 val v = !b.isEmpty && b.width > 0f && b.height > 0f
@@ -233,6 +254,20 @@ private class LiquidSim {
         celebrateAt = time
     }
 
+    private var pokeAt = -10f
+
+    /** A tap on the tank (v0.9.0): the surface sloshes, the fish dart and some turn round. */
+    fun poke() {
+        kick(if (rnd.nextBoolean()) 0.14f else -0.14f)
+        pokeAt = time
+        for (i in 0 until FishCount) if (rnd.nextFloat() < 0.5f) fishDir[i] = -fishDir[i]
+    }
+
+    private fun poked(): Float {
+        val t = time - pokeAt
+        return if (t in 0f..0.9f) 1f - t / 0.9f else 0f
+    }
+
     private fun celebrating(): Float {
         val t = time - celebrateAt
         return if (t in 0f..CelebrateSeconds) 1f - t / CelebrateSeconds else 0f
@@ -264,7 +299,7 @@ private class LiquidSim {
             val range = (xmax - xmin).coerceAtLeast(1f)
             // Varied speed: a slow surge plus the odd quick dart, faster while celebrating.
             val surge = 1f + 0.35f * sin(time * 0.7f + fishPhase[i] * 1.3f) + max(0f, sin(time * 0.31f + fishPhase[i] * 2.1f) - 0.6f) * 1.6f
-            val pxs = fishSpeed[i] * d * surge * (1f + happy * 1.6f)
+            val pxs = fishSpeed[i] * d * surge * (1f + happy * 1.6f + poked() * 2.4f)
             val v = pxs / range
             fishU[i] += fishDir[i] * v * dt * abs(fishFace[i]).coerceAtLeast(0.25f)
             if (fishU[i] >= 1f) { fishU[i] = 1f; fishDir[i] = -1f }

@@ -3,7 +3,8 @@
 App: **Finnish** (fin + finish pun; icon = Tickfish, a checkmark that is also a fish). NEET prep Android app for Tariq: general daily to-do list + home widget, and a subject-wise syllabus grid (Physics 28, Chemistry 19, Botany 17, Zoology 15 NCERT chapters; per-subject tick columns: NCERT read, Notes, PYQs, Revision 1, Revision 2, Mock test). Package `com.basharat.neet`. Built on Mochi (feice11/mochi-compose, JitPack b22d6a5), iOS 26 look, SF Pro (personal use only, never publish), accent #5856D6.
 
 ## State
-- Last finished release: **v0.8.0** (versionCode 8): name "Finnish" + App Icon picker (16 Tickfish icons, activity-alias
+- Latest: **v0.9.0** (versionCode 9): Tickfish guided tour + one-a-day tips, full-screen 100% celebration, Settings redesign (Look, Size and text, Screens, Feel, Help, Advanced), Syllabus scroll bar. Signed with /workspace/tools/debug.keystore (outside repo) via FINNISH_SIGNING. See AGENTS.md "v0.9.0 changes". Unsettled: label long-press nudge, guide "Add the widget" on ColorOS.
+- Previous: **v0.8.0** (versionCode 8): name "Finnish" + App Icon picker (16 Tickfish icons, activity-alias
   switching through the LauncherActivity trampoline). Built locally, signed with the NEW release key, emulator-tested on
   Limrun (API 35): install, launch, icon switching (incl. rapid taps), warm/cold launch from the new alias, Recents icon,
   widget placed + tick + "+" quick add + open app, Today / Syllabus / Settings. See AGENTS.md "v0.8.0 changes".

@@ -50,6 +50,23 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(Dispatchers.IO) { com.basharat.neet.data.DemoSeed.run(AppGraph.get(applicationContext)) }
         }
         if (BuildConfig.DEMO_SEED) {
+            intent?.getStringExtra("seedAlmost")?.let { which ->
+                intent.removeExtra("seedAlmost")
+                lifecycleScope.launch(Dispatchers.IO) { com.basharat.neet.data.DemoSeed.almost(AppGraph.get(applicationContext), which) }
+            }
+            // Test build only (v0.9.0): contextual tips without waiting days. "reset" = guide done yesterday, no tips
+            // seen; "nextDay" = pretend the last tip was yesterday (one more tip may show).
+            intent?.getStringExtra("tipsTest")?.let { mode ->
+                intent.removeExtra("tipsTest")
+                val day = java.time.LocalDate.now().toEpochDay().toInt()
+                AppGraph.get(applicationContext).settingsController.set { s ->
+                    when (mode) {
+                        "reset" -> s.copy(guideDone = true, guideDay = day - 1, tipsDone = 0, tipDay = 0)
+                        "nextDay" -> s.copy(guideDay = day - 2, tipDay = day - 1)
+                        else -> s
+                    }
+                }
+            }
             intent?.getStringExtra("edgeStyle")?.let { name ->
                 com.basharat.neet.ui.theme.DebugEdgeStyle.value =
                     ui.feice.mochi.theme.MochiTopBarStyle.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }

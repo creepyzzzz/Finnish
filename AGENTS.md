@@ -410,3 +410,40 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
 - Launcher redraw can take a few seconds; some launchers drop a home-screen shortcut whose alias was disabled and add
   the new one (Lawnchair on the emulator removed/re-added it). The widget is unaffected (it names its receiver).
 - Not yet checked on the OPPO K13 / ColorOS launcher: icon switch behaviour there, themed (monochrome) icons.
+
+## v0.9.0 changes (15 Dec 2026)
+
+- **Guide** (`ui/guide/`): `Guide.kt` = `GuideController` (targets by id, kept as LayoutCoordinates/providers, never
+  state), `GuideBus` (process-wide `Signal`s fired by the real components: Swiped, MenuOpened, LabelHeld, AddOpened,
+  TankTapped, CellTicked), `Targets`, `GuideBlocker(key, active)` (sheets, menus, dialogs, celebration hide the guide
+  and hold tips). `GuideHost.kt` = first-run story led by Tickfish (`Tickfish.kt` renderer): Welcome, 9 counted beats
+  (Tick and Swipe are practice cards with the real `TaskLine`/`GooSwipeRow`; the rest are spring-morphing spotlights
+  on the real UI, which stays usable), Finale (Add the widget = `requestPinAppWidget`). Each beat completes on the
+  real gesture. Replay: Settings > Help > Replay the guide. Tab-bar targets come from `NeetTabScaffold.tabTargets`
+  ("tab0".."tab2" = equal shares of the pill, height taken from the round +; "add" = the +).
+- **Guide look (test pass)**: Tickfish is drawn in its own Canvas ABOVE the step card; welcome/finale veil is fully
+  opaque; spotlight dim 0.36 light / 0.72 dark; dark step cards get a 0.5 dp white 16 % hairline; the card is opaque
+  within the first third of its enter spring; buttons are "Next" (every beat) and "Skip tour". While the story runs,
+  Syllabus scrolls itself to the top (its targets are the first chapter's ticks, the tank and the in-list labels).
+- **Tips** (`Tips.kt`, TipKit rules): 5 tips (Swipe, Add, Tank, Labels, Menu), each shown once, at most one a day,
+  never on the guide's day, only when the target is on screen and nothing else is up; retire on use even unseen
+  (`tipsDone` bits, `tipDay`, `guideDay` in AppSettings). Tab-bar targets (+) skip the bottom-margin check (before
+  this the Add tip could never show). Settings > Reset tips. Test build only: `--es tipsTest reset` (guide done
+  yesterday, no tips seen) and `--es tipsTest nextDay` (pretend the last tip was yesterday); use
+  `am start --activity-single-top` so the running activity gets the intent.
+- **100 % celebration** (`ui/components/Celebration.kt`, `LocalCelebration`, `CelebrationWatcher`): subject and
+  whole-syllabus moments (liquid rise, fish school, Tickfish, typographic reveal, crafted haptic score); opaque
+  backdrop; the counter rolls 88 -> 100 (never shows 0). Setting `celebrate`; `celebrated` bits stop repeats; a tap
+  on a full tank replays it; Effects > Play it now previews it. Test build only: `--es seedAlmost PHYSICS|...|ALL`
+  ticks everything but one cell.
+- **Settings**: previews on Effects (real tank + confetti), Motion (spring knob + haptic), Style (one large live
+  preview: content drifting under a tab bar and + drawn in the chosen style, cross-fading) + the five style tiles;
+  "Adaptive glass" switch (was "Glass adapts to what's behind", clipped). Reset all settings keeps app icon, guide,
+  tips and celebration state (`AppSettings.keepState()`).
+- Syllabus: Mochi `mochiScrollIndicator` (press-and-hold the bar to drag).
+- **Signing (as built for v0.9.0)**: `FINNISH_SIGNING=/workspace/tools/finnish-signing.properties` points at
+  `/workspace/tools/debug.keystore` (alias androiddebugkey, SHA-256 f26e157d...883a0d). That is NOT the
+  2680a031... key the v0.8.0 section names (its `keys/` folder is not in the workspace). Check which certificate is
+  on the phone before installing; a mismatch means one more uninstall.
+- Known: a label long-press did not scroll the list at rest on the emulator (top or scrolled, in-list or pinned
+  labels); 3-6 px shifts were seen only while guide beats changed. Not fully explained; watch for it on the phone.

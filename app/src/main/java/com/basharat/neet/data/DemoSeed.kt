@@ -56,4 +56,24 @@ object DemoSeed {
         }
         graph.widgetSync.request()
     }
+
+    /**
+     * FAKE, test build only (v0.9.0): ticks every cell of [which] (a Subject name, or ALL) except the first one (first
+     * chapter, first column: at the top of the grid), so one more tick reaches 100 % and the celebration can be checked.
+     * ALL leaves just that one cell of Physics open in the whole syllabus.
+     */
+    suspend fun almost(graph: AppGraph, which: String) {
+        val db = graph.db
+        val syl = db.syllabus()
+        val now = System.currentTimeMillis()
+        val subjects = if (which.equals("ALL", true)) Subject.entries.toList() else listOfNotNull(Subject.entries.firstOrNull { it.name.equals(which, true) })
+        db.withTransaction {
+            subjects.forEachIndexed { si, subject ->
+                val cols = syl.columnsOf(subject)
+                val cells = syl.chaptersOf(subject).flatMap { ch -> cols.map { c -> ch.id to c.id } }
+                val keepOpen = if (which.equals("ALL", true)) si == 0 else true
+                cells.drop(if (keepOpen) 1 else 0).forEach { (ch, c) -> syl.tick(CellTickEntity(ch, c, now)) }
+            }
+        }
+    }
 }

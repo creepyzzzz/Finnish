@@ -97,6 +97,7 @@ import com.basharat.neet.ui.TabReselect
 import com.basharat.neet.ui.components.ProvideBarBlur
 import com.basharat.neet.ui.components.barBlur
 import com.basharat.neet.ui.theme.LocalSettings
+import com.basharat.neet.ui.guide.guideTarget
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
@@ -109,6 +110,8 @@ import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListSectionHeader
 import ui.feice.mochi.list.LocalMochiListItemSpacing
 import ui.feice.mochi.effect.mask.mochiScrollFadeMask
+import ui.feice.mochi.effect.scroll.mochiScrollIndicator
+import ui.feice.mochi.navigation.LocalMochiBottomBarInset
 import com.basharat.neet.ui.components.neetListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
@@ -159,7 +162,16 @@ fun SyllabusScreen(
         Strip(hScroll, scrolls = stripPx > 0 && columns.size * minCellPx > stripPx)
     }
     val tick = settings.gridCell.tick.dp
-    val explain: (String) -> Unit = remember(toast) { { name -> toast.show(title = name, feedback = MochiFeedbackKind.None) } }
+    val explain: (String) -> Unit = remember(toast) {
+        { name ->
+            com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.LabelHeld)
+            toast.show(title = name, feedback = MochiFeedbackKind.None)
+        }
+    }
+    val guide = com.basharat.neet.ui.guide.LocalGuide.current
+    // The guide and tips wait while the ··· menu or the Edit columns sheet is up (v0.9.0).
+    com.basharat.neet.ui.guide.GuideBlocker("syllabusMenu", menu)
+    com.basharat.neet.ui.guide.GuideBlocker("columnsSheet", columnsSheet.isVisible)
 
     SyllabusCelebrations(vm, toast)
 
@@ -200,7 +212,18 @@ fun SyllabusScreen(
     }
 
     TabReselect { listState.animateScrollToItem(0) }
-    Box(Modifier.fillMaxSize()) {
+    // v0.9.0 test pass: the guide's Syllabus beats point at the first chapter's ticks, the fish tank and the in-list
+    // column labels, so the list starts at the top while the guide runs (a list left scrolled hid every target).
+    val storyOn = guide?.storyRunning == true
+    LaunchedEffect(storyOn) { if (storyOn && listState.firstVisibleItemIndex + listState.firstVisibleItemScrollOffset > 0) listState.scrollToItem(0) }
+    // v0.9.0: Mochi's grabbable scroll bar for the 79-row list (press and hold it, then drag), kept clear of the
+    // top bar and the tab bar.
+    val bottomBar = LocalMochiBottomBarInset.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .mochiScrollIndicator(listState, insets = androidx.compose.foundation.layout.PaddingValues(top = pinTop + 4.dp, bottom = bottomBar + 4.dp)),
+    ) {
         ProvideBarBlur(extra = blurExtra) {
         MochiLazyLargeTitleScaffold(
             title = "Syllabus",
@@ -211,10 +234,15 @@ fun SyllabusScreen(
                 // pressing it and sliding onto an option selects it on release.
                 com.basharat.neet.ui.components.NeetBarIconDropdown(
                     expanded = menu,
-                    onExpandedChange = { menu = it },
+                    onExpandedChange = {
+                        if (it && !menu) com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.MenuOpened)
+                        menu = it
+                    },
                     items = menuItems,
                     onItemClick = {},
-                    modifier = Modifier.semantics { contentDescription = "Edit order or columns" },
+                    modifier = Modifier
+                        .semantics { contentDescription = "Edit order or columns" }
+                        .guideTarget(guide, com.basharat.neet.ui.guide.Targets.Menu),
                     behavior = MochiDropdownDefaults.behavior(
                         openMode = if (settings.menuStyle == MenuStyle.Wrap) MochiOpenMode.Cover else MochiOpenMode.Detach,
                         trigger = if (settings.menuTrigger == MenuTrigger.Press) MochiTrigger.Press else MochiTrigger.LongPress,
@@ -233,7 +261,7 @@ fun SyllabusScreen(
                     modifier = Modifier.fillMaxWidth().barBlur(),
                 )
             }
-            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, percent = settings.syllabusPercent, fish = settings.progressFish) } }
+            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, all = state, percent = settings.syllabusPercent, fish = settings.progressFish) } }
             if (ui != null && columns.isNotEmpty()) {
                 // The first class heading ("Class 11") comes first, then the column labels right above the ticks they
                 // name (v0.5.0 put the labels above the heading, which read as labels for the heading).
@@ -243,11 +271,17 @@ fun SyllabusScreen(
                     val gap = LocalMochiListItemSpacing.current
                     Column(Modifier.barBlur().graphicsLayer { translationY = (gap - 2.dp).toPx().coerceAtLeast(0f) }) {
                         if (firstHeading != null) MochiListSectionHeader(firstHeading)
-                        GridHeader(columns = columns, strip = strip, onStripWidth = { if (it != stripPx) stripPx = it }, onExplain = explain)
+                        GridHeader(
+                            columns = columns,
+                            strip = strip,
+                            onStripWidth = { if (it != stripPx) stripPx = it },
+                            onExplain = explain,
+                            modifier = Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.Labels),
+                        )
                     }
                 }
                 ui.groups.forEachIndexed { gi, group ->
-                    chapterSection(group = group, columns = columns, strip = strip, tick = tick, nav = nav, vm = vm, headers = settings.classHeaders && gi > 0)
+                    chapterSection(group = group, columns = columns, strip = strip, tick = tick, nav = nav, vm = vm, headers = settings.classHeaders && gi > 0, guide = if (gi == 0) guide else null)
                 }
                 item(key = "grid-footer", contentType = "footer") {
                     Text(
@@ -289,6 +323,7 @@ private fun LazyListScope.chapterSection(
     nav: MochiNavigator,
     vm: SyllabusViewModel,
     headers: Boolean,
+    guide: com.basharat.neet.ui.guide.GuideController?,
 ) {
     val last = group.rows.lastIndex
     neetListSection(group.key, header = if (headers) "Class ${group.classLevel}" else null) {
@@ -301,7 +336,11 @@ private fun LazyListScope.chapterSection(
                 first = index == 0,
                 last = index == last,
                 onOpen = { nav.push(Routes.chapter(row.id), from = Routes.chapterSource(row.id)) },
-                onToggle = { column, done -> vm.setCell(row, column, done) },
+                onToggle = { column, done ->
+                    com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.CellTicked)
+                    vm.setCell(row, column, done)
+                },
+                ticksModifier = if (index == 0 && guide != null) Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.Ticks) else Modifier,
             ) }
         }
     }
@@ -312,8 +351,11 @@ private fun LazyListScope.chapterSection(
 internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState) {
     val haptic = MochiTheme.haptic
     val currentToast by rememberUpdatedState(toast)
+    val currentCelebrate by rememberUpdatedState(LocalSettings.current.celebrate)
     LaunchedEffect(vm) {
         vm.eventFlow.collect { e ->
+            // v0.9.0: a finished subject or syllabus gets the full 100 % moment (CelebrationWatcher) instead of a toast.
+            if (e !is SyllabusEvent.ChapterComplete && currentCelebrate) return@collect
             haptic.success()
             val (title, subtitle) = when (e) {
                 is SyllabusEvent.ChapterComplete -> e.title to "All ${e.columns} columns done"
@@ -335,8 +377,11 @@ internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState)
  * progress bar (subject colour, fish) underneath. No card, no ring.
  */
 @Composable
-private fun SubjectSummary(subject: Subject, ui: SubjectUi?, percent: Boolean, fish: Boolean) {
+private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiState, percent: Boolean, fish: Boolean) {
     val color = subjectColor(subject)
+    val guide = com.basharat.neet.ui.guide.LocalGuide.current
+    val celebration = com.basharat.neet.ui.components.LocalCelebration.current
+    val celebrate = LocalSettings.current.celebrate
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, start = 4.dp, end = 4.dp)) {
@@ -371,6 +416,18 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?, percent: Boolean, f
             key = subject,
             label = "${subject.title} progress",
             fish = fish,
+            modifier = Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.Tank),
+            onTap = { full ->
+                com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.TankTapped)
+                // A full bar replays its 100 % moment (the whole syllabus one when everything is done).
+                if (full && ui != null && celebrate && celebration != null) {
+                    val everything = all.totalSteps > 0 && all.steps == all.totalSteps
+                    celebration.play(
+                        if (everything) com.basharat.neet.ui.components.Moment(null, all.chapterCount, all.totalSteps, replay = true)
+                        else com.basharat.neet.ui.components.Moment(subject, ui.chapters.size, ui.totalSteps, replay = true),
+                    )
+                }
+            },
         )
     }
 }
@@ -421,8 +478,8 @@ private class Strip(val scroll: ScrollState, val scrolls: Boolean)
 
 /** Column labels above the ticks (unboxed). Long-press a label for its full name. */
 @Composable
-private fun GridHeader(columns: ImmutableList<ColumnUi>, strip: Strip, onStripWidth: (Int) -> Unit, onExplain: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp, start = tickInset(), end = StripEnd)) {
+private fun GridHeader(columns: ImmutableList<ColumnUi>, strip: Strip, onStripWidth: (Int) -> Unit, onExplain: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp, start = tickInset(), end = StripEnd).then(modifier)) {
         Box(Modifier.weight(1f).onSizeChanged { onStripWidth(it.width) }) {
             ColumnLabels(columns, strip, onExplain)
         }
@@ -546,6 +603,7 @@ private fun GridRow(
     last: Boolean,
     onOpen: () -> Unit,
     onToggle: (Int, Boolean) -> Unit,
+    ticksModifier: Modifier = Modifier,
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -602,7 +660,7 @@ private fun GridRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd, bottom = (LocalSettings.current.rows.vPad / 2).dp)) {
+        Box(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd, bottom = (LocalSettings.current.rows.vPad / 2).dp).then(ticksModifier)) {
             if (strip.scrolls) {
                 Box(Modifier.fillMaxWidth().mochiScrollFadeMask(strip.scroll, FadeExtent, vertical = false)) {
                     Row(Modifier.horizontalScroll(strip.scroll), verticalAlignment = Alignment.CenterVertically) {

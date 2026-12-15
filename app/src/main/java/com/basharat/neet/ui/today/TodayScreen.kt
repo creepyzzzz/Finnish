@@ -90,6 +90,7 @@ import com.basharat.neet.ui.TabReselect
 import com.basharat.neet.ui.components.ProvideBarBlur
 import com.basharat.neet.ui.components.barBlur
 import com.basharat.neet.ui.theme.LocalSettings
+import com.basharat.neet.ui.guide.guideTarget
 import ui.feice.mochi.sound.MochiSoundCue
 import ui.feice.mochi.theme.MochiTheme
 
@@ -221,8 +222,15 @@ fun TodayScreen(
         )
     }
 
+    val guide = com.basharat.neet.ui.guide.LocalGuide.current
+    val firstTaskId = (state.earlier.firstOrNull() ?: state.open.firstOrNull())?.id
+
     @Composable
-    fun Item(task: TaskUi, swipeDone: Boolean) = Column(Modifier.barBlur()) {
+    fun Item(task: TaskUi, swipeDone: Boolean) = Column(
+        Modifier.barBlur().then(
+            if (task.id == firstTaskId) Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.FirstTask) else Modifier,
+        ),
+    ) {
         val editor: (@Composable () -> Unit)? = if (addTarget == task.id) ({ subtaskEditor(task) }) else null
         if (task.isList || editor != null) {
             TaskGroup(

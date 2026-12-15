@@ -3,6 +3,7 @@ package com.basharat.neet.ui.settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +38,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -101,17 +107,19 @@ import ui.feice.mochi.theme.MochiTheme
 /** The settings owner, provided at the root. */
 val LocalSettingsController = staticCompositionLocalOf<SettingsController?> { null }
 
-/** Settings sub-pages (pushed with Mochi's side push). */
+/** Settings sub-pages (pushed with Mochi's side push). Stored nowhere: names only form routes. */
 enum class SettingsPage(val title: String) {
     Text("Text & Size"), Shapes("Shapes"), Effects("Effects"), Motion("Motion & Haptics"),
     Today("Today"), Syllabus("Syllabus"), TabBar("Tab Bar"),
     AppIcon("App Icon"),
+    Style("Style"), Advanced("Advanced"),
 }
 
 /*
- * Settings tab, iOS Settings style: a live preview card, then grouped inset lists with small icons. Quick knobs
- * (theme, accent, icon style) sit on the first page; everything else is one push away on a sub-page. Every change
- * applies on the next frame across the app and is saved on the phone (DataStore).
+ * Settings tab (v0.9.0 redesign). Plain-language groups in the order people reach for them: how it looks (theme,
+ * accent, style, icon) with a live preview on top, size and text, what each screen shows, how it feels (motion,
+ * haptics, effects), help (replay the guide, reset tips), then the rarely needed Advanced page. Every group ends with
+ * a one-line footer saying what it does. Every change applies on the next frame and is saved on the phone.
  */
 @Composable
 fun SettingsScreen(nav: MochiNavigator) {
@@ -120,50 +128,62 @@ fun SettingsScreen(nav: MochiNavigator) {
     val listState = rememberLazyListState()
     var confirmReset by remember { mutableStateOf(false) }
     val ios = LocalIosPalette.current
+    val guide = com.basharat.neet.ui.guide.LocalGuide.current
+    val toast = LocalSettingsToast.current
+    com.basharat.neet.ui.guide.GuideBlocker("resetDialog", confirmReset)
     TabReselect { listState.animateScrollToItem(0) }
     ProvideBarBlur {
         MochiLazyLargeTitleScaffold(title = "Settings", listState = listState, background = LocalPageVeil.current) {
             item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-            neetListSection(
-                "look",
-                header = "Appearance",
-                footer = if (s.style == SurfaceStyle.Solid) null else glassFooter(),
-            ) {
-                row(key = "style") {
-                    PickerRow("Style", SFIcons.Drop, ios.cyan, SurfaceStyle.entries.map { it.label }, s.style.ordinal) { i ->
-                        c.set { it.copy(style = SurfaceStyle.entries[i]) }
-                    }
-                }
-                if (s.style != SurfaceStyle.Solid) {
-                    row(key = "adaptive") {
-                        SwitchRow("Glass adapts to what's behind", SFIcons.Appearance, ios.gray, s.glassAdaptive) { v -> c.set { it.copy(glassAdaptive = v) } }
-                    }
-                }
+            neetListSection("look", header = "Look", footer = "Changes show right away, in the preview above and across the app.") {
                 row(key = "theme") {
                     SegmentRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
                         c.set { it.copy(theme = ThemeMode.entries[i]) }
                     }
                 }
                 row(key = "accent") { AccentRow(s.accent) { i -> c.set { it.copy(accent = i) } } }
+                row(key = "style") { PageRow(SettingsPage.Style, SFIcons.Drop, ios.cyan, s.style.label, nav, subtitle = "Tab bar, buttons and menus") }
                 row(key = "appIcon") { AppIconRow(s.appIcon, nav) }
-                row(key = "icons") {
-                    SegmentRow("Icons", SFIcons.SquareOnCircle, ios.blue, IconStyle.entries.map { it.label }, s.icons.ordinal) { i ->
-                        c.set { it.copy(icons = IconStyle.entries[i]) }
+            }
+            neetListSection("size", header = "Size and text", footer = "Make the whole app bigger or smaller. More options: row height, font weight, system text size.") {
+                row(key = "ui") {
+                    SegmentRow("Interface size", SFIcons.Resize, ios.blue, UiSize.entries.map { it.label }, s.size.ordinal) { i ->
+                        c.set { it.copy(size = UiSize.entries[i]) }
+                    }
+                }
+                row(key = "scale") {
+                    StepperRow("Text size", SFIcons.Textformat, ios.indigo, "${s.textScale}%", s.textScale, 80..130, 5) { v ->
+                        c.set { it.copy(textScale = v) }
+                    }
+                }
+                row(key = "text") { PageRow(SettingsPage.Text, SFIcons.Textformat, ios.blue, null, nav, titleOverride = "More text options") }
+            }
+            neetListSection("screens", header = "Screens", footer = "Choose what Today, Syllabus and the tab bar show.") {
+                row(key = "today") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.orange, null, nav, subtitle = "Streak, activity graph, finished tasks") }
+                row(key = "syllabus") { PageRow(SettingsPage.Syllabus, SFIcons.BookFill, ios.green, null, nav, subtitle = "Tick size, class headers, percentage") }
+                row(key = "tabbar") { PageRow(SettingsPage.TabBar, SFIcons.RectangleDock, ios.gray, null, nav, subtitle = "Labels, shrink while scrolling") }
+            }
+            neetListSection("feel", header = "Feel", footer = "Animation speed, haptics, blur, confetti, fish and the 100% celebration.") {
+                row(key = "motion") { PageRow(SettingsPage.Motion, SFIcons.Waveform, ios.pink, if (s.reduceMotion) "Reduced" else s.speed.label, nav) }
+                row(key = "effects") {
+                    PageRow(SettingsPage.Effects, SFIcons.Wand, ios.purple, if (!s.blur) "Blur off" else if (s.progressiveBlur) "Progressive" else "Frosted", nav)
+                }
+            }
+            neetListSection("help", header = "Help", footer = "Tips appear once each, at most one a day, and stop once you have used the gesture.") {
+                row(key = "replay") {
+                    ActionRow("Replay the guide", SFIcons.PlayCircle, ios.indigo) {
+                        guide?.replay()
+                    }
+                }
+                row(key = "tips") {
+                    ActionRow("Reset tips", SFIcons.Lightbulb, ios.yellow) {
+                        c.set { it.copy(tipsDone = 0, tipDay = 0, guideDay = 0) }
+                        toast?.show(title = "Tips reset", subtitle = "You'll see them again, one a day", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
                     }
                 }
             }
-            neetListSection("pages") {
-                row(key = "text") { PageRow(SettingsPage.Text, SFIcons.Textformat, ios.blue, s.size.label, nav) }
-                row(key = "shapes") { PageRow(SettingsPage.Shapes, SFIcons.SquareOnCircle, ios.teal, "${s.cardRadius} pt", nav) }
-                row(key = "effects") {
-                    PageRow(SettingsPage.Effects, SFIcons.Wand, ios.purple, if (!s.blur) "Off" else if (s.progressiveBlur) "Progressive" else "Frosted", nav)
-                }
-                row(key = "motion") { PageRow(SettingsPage.Motion, SFIcons.Waveform, ios.pink, s.speed.label, nav) }
-            }
-            neetListSection("screens", header = "Screens") {
-                row(key = "today") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.orange, null, nav) }
-                row(key = "syllabus") { PageRow(SettingsPage.Syllabus, SFIcons.BookFill, ios.green, null, nav) }
-                row(key = "tabbar") { PageRow(SettingsPage.TabBar, SFIcons.RectangleDock, ios.gray, null, nav) }
+            neetListSection("advanced", footer = "Corners, menus and icon style. Rarely needed.") {
+                row(key = "adv") { PageRow(SettingsPage.Advanced, SFIcons.Dial, ios.gray, null, nav) }
             }
             neetListSection(
                 "reset",
@@ -179,12 +199,16 @@ fun SettingsScreen(nav: MochiNavigator) {
         visible = confirmReset,
         onDismissRequest = { confirmReset = false },
         title = "Reset all settings?",
+        message = "The look goes back to how Finnish shipped. Your tasks, syllabus and app icon stay.",
         actions = persistentListOf(
             MochiDialogAction("Reset", MochiDialogActionRole.Destructive) { c.reset() },
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
         ),
     )
 }
+
+/** Toasts for Settings actions (Reset tips); provided at the root. */
+val LocalSettingsToast = staticCompositionLocalOf<ui.feice.mochi.basic.MochiToastState?> { null }
 
 /** One settings sub-page. */
 @Composable
@@ -203,7 +227,7 @@ fun SettingsSubPage(page: SettingsPage) {
                 when (page) {
                     SettingsPage.Text -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-                        neetListSection("size", header = "Size", footer = "Regular is the compact iOS size. Large uses your phone's display size as is.") {
+                        neetListSection("size", header = "Size", footer = "Regular is the compact iOS size. Large uses your phone's display size as is. Row height spaces out tasks.") {
                             row(key = "ui") {
                                 SegmentRow("Interface size", SFIcons.Resize, ios.blue, UiSize.entries.map { it.label }, s.size.ordinal) { i ->
                                     c.set { it.copy(size = UiSize.entries[i]) }
@@ -254,10 +278,11 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.Effects -> {
+                        item(key = "fx-preview", contentType = "preview") { EffectsPreview(Modifier.barBlur()) }
                         neetListSection(
                             "blur",
                             header = "Top bar",
-                            footer = "Progressive blur gets stronger toward the top of the screen, like iOS. Frosted blurs the whole bar evenly. Needs Android 12 or later.",
+                            footer = "What shows through the bar at the top as you scroll. Progressive gets stronger toward the top, like iOS; Frosted is even. Needs Android 12 or later.",
                         ) {
                             row(key = "blur") { SwitchRow("Blur under the top bar", SFIcons.Drop, ios.blue, s.blur) { v -> c.set { it.copy(blur = v) } } }
                             row(key = "prog") {
@@ -271,22 +296,18 @@ fun SettingsSubPage(page: SettingsPage) {
                                 }
                             }
                         }
-                        neetListSection("menus", header = "Menus", footer = "Press the ··· and slide onto an option; let go to pick it.") {
-                            row(key = "style") {
-                                PickerRow("Menus open", SFIcons.EllipsisCircle, ios.gray, MenuStyle.entries.map { it.label }, s.menuStyle.ordinal) { i ->
-                                    c.set { it.copy(menuStyle = MenuStyle.entries[i]) }
-                                }
-                            }
-                            row(key = "trigger") {
-                                PickerRow("Open with", SFIcons.EllipsisCircle, ios.gray, MenuTrigger.entries.map { it.label }, s.menuTrigger.ordinal) { i ->
-                                    c.set { it.copy(menuTrigger = MenuTrigger.entries[i]) }
-                                }
-                            }
-                        }
-                        neetListSection("fish", header = "Syllabus progress", footer = "Little fish swim in the liquid progress bar on Syllabus. With Reduce motion on the liquid stays still and the fish hide.") {
+                        neetListSection("fish", header = "Syllabus progress", footer = "Little fish swim in the liquid bar on Syllabus (tap it to stir them). With Reduce motion the liquid stays still and the fish hide.") {
                             row(key = "fish") { SwitchRow("Fish in progress bar", SFIcons.DropFill, ios.cyan, s.progressFish) { v -> c.set { it.copy(progressFish = v) } } }
                         }
-                        neetListSection("confetti", header = "Confetti") {
+                        neetListSection(
+                            "celebrate",
+                            header = "100% celebration",
+                            footer = "When a subject, or the whole syllabus, is complete: the tank fills the screen and the fish form a tick. Tap a full bar on Syllabus to see it again.",
+                        ) {
+                            row(key = "on") { SwitchRow("Celebrate 100%", SFIcons.Sparkles, ios.indigo, s.celebrate) { v -> c.set { it.copy(celebrate = v) } } }
+                            row(key = "try") { CelebrationTryRow() }
+                        }
+                        neetListSection("confetti", header = "Confetti", footer = "A small burst each time you tick a task. A bigger one for the last task of the day.") {
                             row(key = "on") { SwitchRow("Confetti on ticks", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
                             row(key = "amount") {
                                 SliderRow("Amount", SFIcons.Burst, ios.orange, "${s.confettiAmount}%", s.confettiAmount.toFloat(), 25f..200f, 0, enabled = s.confetti) { v ->
@@ -296,7 +317,8 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.Motion -> {
-                        neetListSection("motion", header = "Animation", footer = "Reduce motion makes every transition a quick fade or an instant change.") {
+                        item(key = "motion-preview", contentType = "preview") { MotionPreview(Modifier.barBlur()) }
+                        neetListSection("motion", header = "Animation", footer = "Speed changes every spring in the app. Reduce motion makes every transition a quick fade or an instant change.") {
                             row(key = "speed") {
                                 SegmentRow("Speed", SFIcons.Speedometer, ios.pink, Speed.entries.map { it.label }, s.speed.ordinal) { i ->
                                     c.set { it.copy(speed = Speed.entries[i]) }
@@ -304,7 +326,7 @@ fun SettingsSubPage(page: SettingsPage) {
                             }
                             row(key = "reduce") { SwitchRow("Reduce motion", SFIcons.Circle, ios.gray, s.reduceMotion) { v -> c.set { it.copy(reduceMotion = v) } } }
                         }
-                        neetListSection("haptics", header = "Haptics") {
+                        neetListSection("haptics", header = "Haptics", footer = "The small taps you feel on ticks, swipes, menus and toggles. Tap the preview above to feel the strength.") {
                             row(key = "on") { SwitchRow("Haptics", SFIcons.Waveform, ios.red, s.haptics) { v -> c.set { it.copy(haptics = v) } } }
                             row(key = "strength") {
                                 SliderRow("Strength", SFIcons.Waveform, ios.orange, "${s.hapticStrength}%", s.hapticStrength.toFloat(), 20f..150f, 0, enabled = s.haptics) { v ->
@@ -315,12 +337,12 @@ fun SettingsSubPage(page: SettingsPage) {
                     }
                     SettingsPage.Today -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-                        neetListSection("show", header = "Show") {
+                        neetListSection("show", header = "Show", footer = "What the card at the top of Today shows, and whether finished tasks stay in a Done list.") {
                             row(key = "streak") { SwitchRow("Study streak", SFIcons.FlameFill, ios.orange, s.showStreak) { v -> c.set { it.copy(showStreak = v) } } }
                             row(key = "graph") { SwitchRow("Activity graph", SFIcons.Grid, ios.green, s.showGraph) { v -> c.set { it.copy(showGraph = v) } } }
                             row(key = "done") { SwitchRow("Completed tasks", SFIcons.ChecklistFill, ios.indigo, s.showCompleted) { v -> c.set { it.copy(showCompleted = v) } } }
                         }
-                        neetListSection("graph", header = "Activity graph") {
+                        neetListSection("graph", header = "Activity graph", footer = "Each square is a day; darker means more tasks done.") {
                             row(key = "weeks") {
                                 val options = WeekOptions
                                 val index = options.indexOf(s.graphWeeks).coerceAtLeast(0)
@@ -336,7 +358,7 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.Syllabus -> {
-                        neetListSection("grid", header = "Grid") {
+                        neetListSection("grid", header = "Grid", footer = "Tick size changes the circles in each chapter row. Headers split chapters by class.") {
                             row(key = "cell") {
                                 SegmentRow("Tick size", SFIcons.Circle, ios.green, GridCell.entries.map { it.label }, s.gridCell.ordinal) { i ->
                                     c.set { it.copy(gridCell = GridCell.entries[i]) }
@@ -347,8 +369,61 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                     }
                     SettingsPage.AppIcon -> Unit
+                    SettingsPage.Style -> {
+                        item(key = "style-preview", contentType = "preview") { StylePreview(s.style, Modifier.barBlur()) }
+                        item(key = "style-tiles", contentType = "preview") {
+                            StylePicker(s.style, Modifier.barBlur()) { st -> c.set { it.copy(style = st) } }
+                        }
+                        neetListSection(
+                            "style-desc",
+                            footer = if (s.style == SurfaceStyle.Solid) "Solid: the tab bar, buttons, menus and sheets are plain iOS surfaces. Fastest and calmest." else glassFooter(),
+                        ) {
+                            row(key = "adaptive") {
+                                SwitchRow("Adaptive glass", SFIcons.Appearance, ios.gray, s.glassAdaptive, enabled = s.style != SurfaceStyle.Solid) { v -> c.set { it.copy(glassAdaptive = v) } }
+                            }
+                        }
+                    }
+                    SettingsPage.Advanced -> {
+                        item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
+                        neetListSection("icons", header = "Icons", footer = "Outline: plain symbols. Filled: coloured tiles, like iOS Settings.") {
+                            row(key = "icons") {
+                                SegmentRow("Icon style", SFIcons.SquareOnCircle, ios.blue, IconStyle.entries.map { it.label }, s.icons.ordinal) { i ->
+                                    c.set { it.copy(icons = IconStyle.entries[i]) }
+                                }
+                            }
+                        }
+                        neetListSection("corners", header = "Corners", footer = "How round the cards and the new task sheet are.") {
+                            row(key = "card") {
+                                SliderRow("Cards", SFIcons.SquareOnCircle, ios.teal, "${s.cardRadius} pt", s.cardRadius.toFloat(), 8f..32f, 11) { v ->
+                                    c.set { it.copy(cardRadius = v.toInt()) }
+                                }
+                            }
+                            row(key = "sheet") {
+                                SliderRow("New task sheet", SFIcons.RectangleDock, ios.blue, "${s.sheetRadius} pt", s.sheetRadius.toFloat(), 12f..44f, 7) { v ->
+                                    c.set { it.copy(sheetRadius = v.toInt()) }
+                                }
+                            }
+                            row(key = "shape") {
+                                SegmentRow("Day cells", SFIcons.Grid, ios.orange, CellShape.entries.map { it.label }, s.cellShape.ordinal) { i ->
+                                    c.set { it.copy(cellShape = CellShape.entries[i]) }
+                                }
+                            }
+                        }
+                        neetListSection("menus", header = "Menus", footer = "How the ··· menu on Syllabus opens. Press and slide onto an option; let go to pick it.") {
+                            row(key = "style") {
+                                PickerRow("Menus open", SFIcons.EllipsisCircle, ios.gray, MenuStyle.entries.map { it.label }, s.menuStyle.ordinal) { i ->
+                                    c.set { it.copy(menuStyle = MenuStyle.entries[i]) }
+                                }
+                            }
+                            row(key = "trigger") {
+                                PickerRow("Open with", SFIcons.EllipsisCircle, ios.gray, MenuTrigger.entries.map { it.label }, s.menuTrigger.ordinal) { i ->
+                                    c.set { it.copy(menuTrigger = MenuTrigger.entries[i]) }
+                                }
+                            }
+                        }
+                    }
                     SettingsPage.TabBar -> {
-                        neetListSection("bar", header = "Tab bar", footer = "Shrinking tucks the bar into a small circle while you scroll down.") {
+                        neetListSection("bar", header = "Tab bar", footer = "Labels under the icons, or icons only. Shrinking tucks the bar into a small circle while you scroll down.") {
                             row(key = "labels") {
                                 PickerRow("Labels", SFIcons.RectangleDock, ios.gray, TabLabels.entries.map { it.label }, s.tabLabels.ordinal) { i ->
                                     c.set { it.copy(tabLabels = TabLabels.entries[i]) }
@@ -387,15 +462,37 @@ private fun leadingFor(icon: ImageVector, color: Color): Pair<@Composable () -> 
 }
 
 @Composable
-private fun PageRow(page: SettingsPage, icon: ImageVector, color: Color, value: String?, nav: MochiNavigator) {
+private fun PageRow(
+    page: SettingsPage,
+    icon: ImageVector,
+    color: Color,
+    value: String?,
+    nav: MochiNavigator,
+    subtitle: String? = null,
+    titleOverride: String? = null,
+) {
     val (lead, style) = leadingFor(icon, color)
     MochiListRow(
-        title = page.title,
+        title = titleOverride ?: page.title,
+        subtitle = subtitle,
         value = value,
         leading = lead,
         leadingStyle = style,
         chevron = true,
         onClick = { nav.push(Routes.settings(page)) },
+        modifier = Modifier.barBlur(),
+    )
+}
+
+/** A plain action row (no chevron): icon, title, tap. */
+@Composable
+private fun ActionRow(title: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
+    val (lead, style) = leadingFor(icon, color)
+    MochiListRow(
+        title = title,
+        leading = lead,
+        leadingStyle = style,
+        onClick = onClick,
         modifier = Modifier.barBlur(),
     )
 }
@@ -593,4 +690,331 @@ private fun PreviewTask(title: String, done: Boolean) {
         Spacer(Modifier.width(12.dp))
         Text(title, style = MochiTheme.textStyles.body, color = if (done) cs.onSurfaceVariant else cs.onSurface, maxLines = 2)
     }
+}
+
+// ---- live previews (v0.9.0) --------------------------------------------------------------------------------
+
+/**
+ * Style picker: five tiles, each a tiny scene (a page of colour with a tab-bar pill floating on it) drawn in that
+ * style, so the choice is seen, not read. Tap one; the ring springs over and the real bars change at once.
+ */
+@Composable
+private fun StylePicker(selected: SurfaceStyle, modifier: Modifier = Modifier, onSelect: (SurfaceStyle) -> Unit) {
+    val cs = MochiTheme.colorScheme
+    val app = LocalAppColors.current
+    val feedback = MochiTheme.feedback
+    val shape = com.basharat.neet.ui.components.cardShape()
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(MochiListDefaults.colors().container, shape)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SurfaceStyle.entries.forEach { st ->
+            val on = st == selected
+            val ring by animateDpAsState(if (on) 2.dp else 0.dp, spring(0.6f, 600f), label = "styleRing")
+            Column(
+                Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = st.label
+                        this.selected = on
+                    }
+                    .clickable(remember { MutableInteractionSource() }, indication = null) {
+                        feedback.toggle(true)
+                        onSelect(st)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val tile = MochiRoundedRectangle(12.dp)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .border(ring, if (on) cs.primary else Color.Transparent, MochiRoundedRectangle(14.dp))
+                        .padding(3.dp)
+                        .background(MochiDefaultsBg(), tile),
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val r = CornerRadius(10.dp.toPx())
+                        // "Content": four subject-coloured cards.
+                        val colors = listOf(app.physics, app.chemistry, app.botany, app.zoology)
+                        colors.forEachIndexed { i, col ->
+                            val y = h * (0.1f + i * 0.2f)
+                            drawRoundRect(col, Offset(w * 0.12f, y), Size(w * (0.76f - i * 0.1f), h * 0.13f), CornerRadius(3.dp.toPx()), alpha = 0.9f)
+                        }
+                        // The floating pill, in this style.
+                        val pill = Size(w * 0.82f, h * 0.24f)
+                        val at = Offset((w - pill.width) / 2f, h - pill.height - 5.dp.toPx())
+                        val pr = CornerRadius(pill.height / 2f)
+                        val dark = cs.isDark
+                        when (st) {
+                            SurfaceStyle.Solid -> drawRoundRect(if (dark) Color(0xFF2C2C2E) else Color.White, at, pill, pr)
+                            SurfaceStyle.Glass, SurfaceStyle.Thick, SurfaceStyle.Tinted -> {
+                                // Lens: the content under the pill, a little magnified, then a thin rim.
+                                val a = when (st) { SurfaceStyle.Thick -> 0.55f; SurfaceStyle.Tinted -> 0.2f; else -> 0.22f }
+                                drawRoundRect((if (dark) Color.Black else Color.White), at, pill, pr, alpha = a)
+                                if (st == SurfaceStyle.Tinted) drawRoundRect(cs.primary, at, pill, pr, alpha = 0.3f)
+                                drawRoundRect(Color.White, at, pill, pr, alpha = if (dark) 0.35f else 0.85f, style = Stroke(1.dp.toPx()))
+                            }
+                            SurfaceStyle.Frosted -> drawRoundRect(if (dark) Color(0xFF3A3A3C) else Color(0xFFF7F7F9), at, pill, pr, alpha = 0.82f)
+                        }
+                        // Three tab dots on the pill.
+                        for (i in 0 until 3) {
+                            val cx = at.x + pill.width * (0.22f + i * 0.28f)
+                            drawCircle(if (i == 0) cs.primary else cs.onSurface.copy(alpha = 0.35f), radius = pill.height * 0.16f, center = Offset(cx, at.y + pill.height / 2f))
+                        }
+                        drawRoundRect(cs.onSurface, Offset.Zero, size, r, alpha = 0.06f, style = Stroke(0.5.dp.toPx()))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    st.label.replace(" glass", "").replace("Liquid Glass", "Glass"),
+                    style = MochiTheme.textStyles.footnote,
+                    color = if (on) cs.primary else cs.onSurfaceVariant,
+                    maxLines = 1,
+                    minFontScale = 0.8f,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Style page (v0.9.0 test pass): one large live preview. A miniature page of subject cards drifts slowly upward under
+ * a floating tab bar and round +, drawn in the chosen style: glass magnifies what is under it (a lens) with a thin
+ * rim, Thick is heavier, Tinted takes the accent, Frosted is a soft milky sheet, Solid is a plain surface. Switching
+ * styles cross-fades on a spring. Still under Reduce motion.
+ */
+@Composable
+private fun StylePreview(selected: SurfaceStyle, modifier: Modifier = Modifier) {
+    val cs = MochiTheme.colorScheme
+    val app = LocalAppColors.current
+    val reduce = ui.feice.mochi.anim.mochiReduceMotion()
+    val shape = com.basharat.neet.ui.components.cardShape()
+    val bg = MochiDefaultsBg()
+    val card = MochiListDefaults.colors().container
+    val weights = SurfaceStyle.entries.map { st ->
+        androidx.compose.animation.core.animateFloatAsState(if (st == selected) 1f else 0f, spring(1f, 380f), label = "styleW").value
+    }
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "styleDrift")
+    val driftAnim = inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(9000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "drift",
+    )
+    val drift = if (reduce) 0f else driftAnim.value
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(card, shape)
+            .padding(10.dp)
+            .semantics { contentDescription = "Preview of the ${selected.label} style" },
+    ) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .graphicsLayer { clip = true; this.shape = MochiRoundedRectangle(14.dp) }
+                .background(bg),
+        ) {
+            val w = size.width
+            val h = size.height
+            val subjects = listOf(app.physics, app.chemistry, app.botany, app.zoology)
+            val rowH = 46.dp.toPx()
+            val gap = 10.dp.toPx()
+            val period = (rowH + gap) * subjects.size
+            val scroll = drift * period
+            val side = 14.dp.toPx()
+            fun androidx.compose.ui.graphics.drawscope.DrawScope.content() {
+                var i = 0
+                var y = side - scroll
+                while (y < h + period) {
+                    if (y + rowH > -rowH) {
+                        val col = subjects[i % subjects.size]
+                        // Colourful content (a tinted card per subject), so the glass has something to show.
+                        drawRoundRect(card, Offset(side, y), Size(w - side * 2, rowH), CornerRadius(12.dp.toPx()))
+                        drawRoundRect(col, Offset(side, y), Size(w - side * 2, rowH), CornerRadius(12.dp.toPx()), alpha = 0.22f)
+                        drawRoundRect(col, Offset(side + 12.dp.toPx(), y + rowH * 0.3f), Size(rowH * 0.4f, rowH * 0.4f), CornerRadius(rowH * 0.2f))
+                        drawRoundRect(cs.onSurface.copy(alpha = 0.18f), Offset(side + 12.dp.toPx() + rowH * 0.6f, y + rowH * 0.36f), Size((w - side * 2) * (0.62f - (i % 3) * 0.12f), rowH * 0.12f), CornerRadius(4f))
+                        drawRoundRect(col.copy(alpha = 0.9f), Offset(side + 12.dp.toPx() + rowH * 0.6f, y + rowH * 0.58f), Size((w - side * 2) * (0.3f + (i % 2) * 0.18f), rowH * 0.1f), CornerRadius(4f))
+                    }
+                    y += rowH + gap
+                    i++
+                }
+            }
+            content()
+            // Floating bar: a pill with three tabs and a round + beside it, as on the real screen.
+            val barH = 52.dp.toPx()
+            val plusD = barH
+            val barGap = 10.dp.toPx()
+            val pill = Size(w - side * 2 - plusD - barGap, barH)
+            val pillAt = Offset(side, h - barH - 12.dp.toPx())
+            val plusAt = Offset(side + pill.width + barGap, pillAt.y)
+            val shapes = listOf(
+                androidx.compose.ui.geometry.RoundRect(pillAt.x, pillAt.y, pillAt.x + pill.width, pillAt.y + barH, CornerRadius(barH / 2f)),
+                androidx.compose.ui.geometry.RoundRect(plusAt.x, plusAt.y, plusAt.x + plusD, plusAt.y + plusD, CornerRadius(plusD / 2f)),
+            )
+            val dark = cs.isDark
+            SurfaceStyle.entries.forEachIndexed { si, st ->
+                val a = weights[si]
+                if (a <= 0.01f) return@forEachIndexed
+                shapes.forEach { rr ->
+                    val path = androidx.compose.ui.graphics.Path().apply { addRoundRect(rr) }
+                    val c = Offset(rr.left + rr.width / 2f, rr.top + rr.height / 2f)
+                    when (st) {
+                        SurfaceStyle.Solid -> {
+                            drawPath(path, if (dark) Color(0xFF2C2C2E) else Color.White, alpha = a)
+                            drawPath(path, cs.onSurface, alpha = 0.08f * a, style = Stroke(0.5.dp.toPx()))
+                        }
+                        SurfaceStyle.Frosted -> {
+                            drawPath(path, if (dark) Color(0xFF3A3A3C) else Color(0xFFF7F7F9), alpha = 0.9f * a)
+                            drawPath(path, cs.onSurface, alpha = 0.06f * a, style = Stroke(0.5.dp.toPx()))
+                        }
+                        else -> {
+                            // Lens: the content under it, magnified 1.12x about its centre, then the material and a rim.
+                            val veil = when (st) { SurfaceStyle.Thick -> 0.62f; SurfaceStyle.Tinted -> 0.2f; else -> 0.3f }
+                            drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(rr.left, rr.top, rr.right, rr.bottom), androidx.compose.ui.graphics.Paint().apply { alpha = a })
+                            clipPath(path) {
+                                drawRect(bg)
+                                scale(1.12f, 1.12f, pivot = c) { content() }
+                                drawPath(path, if (dark) Color.Black else Color.White, alpha = veil)
+                                if (st == SurfaceStyle.Tinted) drawPath(path, cs.primary, alpha = 0.26f)
+                            }
+                            // Rim: a faint dark edge outside, a bright specular edge inside (reads on light and dark).
+                            drawPath(path, Color.Black, alpha = if (dark) 0.5f else 0.12f, style = Stroke(1.dp.toPx()))
+                            clipPath(path) { drawPath(path, Color.White, alpha = if (dark) 0.28f else 0.95f, style = Stroke(2.5.dp.toPx())) }
+                            drawContext.canvas.restore()
+                        }
+                    }
+                }
+            }
+            // Tabs and the + on top.
+            for (i in 0 until 3) {
+                val cx = pillAt.x + pill.width * (0.18f + i * 0.32f)
+                val cy = pillAt.y + barH / 2f
+                if (i == 0) drawRoundRect(cs.primary.copy(alpha = 0.14f), Offset(cx - pill.width * 0.14f, pillAt.y + 5.dp.toPx()), Size(pill.width * 0.28f, barH - 10.dp.toPx()), CornerRadius((barH - 10.dp.toPx()) / 2f))
+                drawCircle(if (i == 0) cs.primary else cs.onSurface.copy(alpha = 0.4f), radius = 5.dp.toPx(), center = Offset(cx, cy))
+            }
+            val pc = Offset(plusAt.x + plusD / 2f, plusAt.y + plusD / 2f)
+            val arm = 9.dp.toPx()
+            val st = Stroke(2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(cs.primary, Offset(pc.x - arm, pc.y), Offset(pc.x + arm, pc.y), strokeWidth = st.width, cap = st.cap)
+            drawLine(cs.primary, Offset(pc.x, pc.y - arm), Offset(pc.x, pc.y + arm), strokeWidth = st.width, cap = st.cap)
+        }
+    }
+}
+
+@Composable
+private fun MochiDefaultsBg(): Color = ui.feice.mochi.theme.MochiDefaults.groupedBackground()
+
+/** Effects preview: the real fish tank (tap to stir) and a real tick that throws the real confetti. */
+@Composable
+private fun EffectsPreview(modifier: Modifier = Modifier) {
+    val s = LocalSettings.current
+    val cs = MochiTheme.colorScheme
+    val confetti = com.basharat.neet.ui.components.LocalConfetti.current
+    val shape = com.basharat.neet.ui.components.cardShape()
+    var ticked by remember { mutableStateOf(false) }
+    val anchor = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    androidx.compose.runtime.LaunchedEffect(ticked) {
+        if (ticked) { kotlinx.coroutines.delay(1400); ticked = false }
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(MochiListDefaults.colors().container, shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text("Preview", style = MochiTheme.textStyles.footnote, color = cs.onSurfaceVariant, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        com.basharat.neet.ui.components.LiquidProgressBar(
+            progress = 0.62f,
+            color = LocalAppColors.current.physics,
+            key = "preview",
+            label = "Preview",
+            fish = s.progressFish,
+            onTap = {},
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {
+                    if (!ticked) {
+                        ticked = true
+                        val at = anchor[0]?.takeIf { it.isAttached }?.let { c -> c.localToRoot(Offset(c.size.width / 2f, c.size.height / 2f)) }
+                        confetti?.burst(at ?: Offset.Unspecified, com.basharat.neet.ui.components.Burst.Normal)
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RoundCheck(checked = ticked, size = 22.dp, modifier = Modifier.onPlaced { anchor[0] = it })
+            Spacer(Modifier.width(12.dp))
+            Text(if (s.confetti) "Tap to try confetti" else "Confetti is off", style = MochiTheme.textStyles.body, color = cs.onSurface, maxLines = 2)
+        }
+    }
+}
+
+/** Motion preview: a knob that springs across its track with the current speed (or snaps under Reduce motion), with the current haptic. */
+@Composable
+private fun MotionPreview(modifier: Modifier = Modifier) {
+    val s = LocalSettings.current
+    val cs = MochiTheme.colorScheme
+    val feedback = MochiTheme.feedback
+    val reduce = ui.feice.mochi.anim.mochiReduceMotion()
+    val shape = com.basharat.neet.ui.components.cardShape()
+    var right by remember { mutableStateOf(false) }
+    val pos = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(right, reduce, s.speed) {
+        val goal = if (right) 1f else 0f
+        if (reduce) pos.snapTo(goal) else pos.animateTo(goal, spring(0.62f, 380f * s.speed.factor * s.speed.factor))
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(MochiListDefaults.colors().container, shape)
+            .clickable(remember { MutableInteractionSource() }, indication = null) {
+                right = !right
+                feedback.toggle(right)
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text("Tap to try", style = MochiTheme.textStyles.footnote, color = cs.onSurfaceVariant, maxLines = 1)
+        Spacer(Modifier.height(10.dp))
+        val accent = cs.primary
+        val track = LocalAppColors.current.cellEmpty
+        Canvas(Modifier.fillMaxWidth().height(32.dp)) {
+            val h = size.height
+            drawRoundRect(track, Offset.Zero, size, CornerRadius(h / 2f))
+            val knob = h - 6.dp.toPx()
+            val x = 3.dp.toPx() + (size.width - knob - 6.dp.toPx()) * pos.value
+            drawRoundRect(accent, Offset(3.dp.toPx(), 3.dp.toPx()), Size(x + knob - 3.dp.toPx(), knob), CornerRadius(knob / 2f), alpha = 0.22f)
+            drawCircle(accent, radius = knob / 2f, center = Offset(x + knob / 2f, h / 2f))
+        }
+    }
+}
+
+/** "Play it now": the 100 % moment as a preview (Physics colours, no real numbers). */
+@Composable
+private fun CelebrationTryRow() {
+    val celebration = com.basharat.neet.ui.components.LocalCelebration.current
+    val ios = LocalIosPalette.current
+    val s = LocalSettings.current
+    val (lead, style) = leadingFor(SFIcons.PlayCircle, ios.indigo)
+    MochiListRow(
+        title = "Play it now",
+        leading = lead,
+        leadingStyle = style,
+        enabled = s.celebrate,
+        onClick = if (s.celebrate) ({
+            celebration?.play(com.basharat.neet.ui.components.Moment(com.basharat.neet.data.Subject.PHYSICS, 0, 0, replay = true))
+        }) else null,
+        modifier = Modifier.barBlur(),
+    )
 }

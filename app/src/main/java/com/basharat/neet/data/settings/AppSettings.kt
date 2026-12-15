@@ -113,7 +113,25 @@ data class AppSettings(
     val syllabusPercent: Boolean = false,
     /** Launcher icon key (`AppIcon.key`, v0.8.0). Mirrors the enabled activity-alias; the alias wins at launch. */
     val appIcon: String = "classic",
+    /** 100 % celebration (v0.9.0): the big moment when a subject or the whole syllabus is complete. */
+    val celebrate: Boolean = true,
+    // ---- Guide and tips state (v0.9.0). Not "look" settings: Reset all settings keeps them (see [keepState]).
+    /** The first-run guide was finished or skipped. */
+    val guideDone: Boolean = false,
+    /** Local epoch day the guide ended (no contextual tip that same day). */
+    val guideDay: Int = 0,
+    /** Retired contextual tips, one bit per [com.basharat.neet.ui.guide.Tip] (shown once or the gesture was used). */
+    val tipsDone: Int = 0,
+    /** Local epoch day the last tip was shown (at most one tip a day). */
+    val tipDay: Int = 0,
+    /** Which 100 % moments were already celebrated: bit = subject ordinal, bit 4 = whole syllabus. -1 = not set yet. */
+    val celebrated: Int = -1,
 ) {
+    /** Reset all settings resets the look only: the launcher icon, guide / tips progress and celebrations stay. */
+    fun keepState(): AppSettings = AppSettings(
+        appIcon = appIcon, guideDone = guideDone, guideDay = guideDay, tipsDone = tipsDone, tipDay = tipDay, celebrated = celebrated,
+    )
+
     /** Effective font scale: the system scale softened (1.3 -> 1.15) unless the user follows it fully, times the app's own text size. */
     fun fontScale(system: Float): Float {
         val base = if (fullSystemText) system else 1f + (system - 1f) * 0.5f
@@ -138,11 +156,14 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    /** Resets the look; keeps the app icon (that is launcher state, and Reset must not move the home screen icon). */
+    /**
+     * Resets the look; keeps the app icon (that is launcher state, and Reset must not move the home screen icon) and
+     * the guide / tips / celebration progress (v0.9.0: not look settings; "Reset tips" and "Replay guide" reset those).
+     */
     suspend fun reset() = store.edit { prefs ->
-        val icon = prefs[stringPreferencesKey("appIcon")]
+        val kept = prefs.toSettings().keepState()
         prefs.clear()
-        if (icon != null) prefs[stringPreferencesKey("appIcon")] = icon
+        kept.writeTo(prefs)
     }
 }
 
@@ -192,6 +213,12 @@ private fun Preferences.toSettings(): AppSettings {
         classHeaders = bool("classHeaders", d.classHeaders),
         syllabusPercent = bool("syllabusPercent", d.syllabusPercent),
         appIcon = this[stringPreferencesKey("appIcon")] ?: d.appIcon,
+        celebrate = bool("celebrate", d.celebrate),
+        guideDone = bool("guideDone", d.guideDone),
+        guideDay = int("guideDay", d.guideDay),
+        tipsDone = int("tipsDone", d.tipsDone),
+        tipDay = int("tipDay", d.tipDay),
+        celebrated = int("celebrated", d.celebrated),
     )
 }
 
@@ -233,6 +260,12 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[booleanPreferencesKey("classHeaders")] = classHeaders
     p[booleanPreferencesKey("syllabusPercent")] = syllabusPercent
     p[stringPreferencesKey("appIcon")] = appIcon
+    p[booleanPreferencesKey("celebrate")] = celebrate
+    p[booleanPreferencesKey("guideDone")] = guideDone
+    p[intPreferencesKey("guideDay")] = guideDay
+    p[intPreferencesKey("tipsDone")] = tipsDone
+    p[intPreferencesKey("tipDay")] = tipDay
+    p[intPreferencesKey("celebrated")] = celebrated
 }
 
 /**
@@ -266,7 +299,7 @@ class SettingsController(private val repo: SettingsRepository, initial: AppSetti
 
     fun reset() {
         pending?.cancel()
-        current = AppSettings(appIcon = current.appIcon)
+        current = current.keepState()
         scope.launch { repo.reset() }
     }
 }

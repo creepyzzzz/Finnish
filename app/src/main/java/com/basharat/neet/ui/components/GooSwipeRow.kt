@@ -352,6 +352,8 @@ fun GooSwipeRow(
                     }
                     SwipeRowGroup.opened(closeSelf)
                     opened = true
+                    // v0.9.0: a real swipe (the guide's swipe beat completes, the swipe tip retires).
+                    com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.Swiped)
                     // 单协程串行消费最新拖动目标，避免每帧 launch snapTo 与松手 animateTo 竞争 MutatorMutex 导致卡半开
                     var lastClamped = start
                     val dragChannel = Channel<Float>(Channel.CONFLATED)

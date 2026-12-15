@@ -126,6 +126,9 @@ fun NeetApp(quickAddRequests: Int) {
                     confetti.hapticsOn = settings.haptics
                 }
                 val addSheet = remember { AddSheetState() }
+                val guide = remember { com.basharat.neet.ui.guide.GuideController() }
+                val celebration = remember { com.basharat.neet.ui.components.CelebrationState() }
+                CelebrationWatcher(graph, controller, celebration)
                 val anchor = remember { AddButtonAnchor() }
                 var subject by rememberSaveable { mutableIntStateOf(0) }
                 // Quick-add requests from the widget: back to Today, then open the sheet.
@@ -150,7 +153,13 @@ fun NeetApp(quickAddRequests: Int) {
                 val accent = LocalAppColors.current.accent
                 val tabColors = MochiTabBarDefaults.colors(selectedContent = accent)
                 val todayVm = todayViewModel()
-                CompositionLocalProvider(LocalConfetti provides confetti, LocalAddSheet provides addSheet) {
+                CompositionLocalProvider(
+                    LocalConfetti provides confetti,
+                    LocalAddSheet provides addSheet,
+                    com.basharat.neet.ui.guide.LocalGuide provides guide,
+                    com.basharat.neet.ui.components.LocalCelebration provides celebration,
+                    com.basharat.neet.ui.settings.LocalSettingsToast provides toast,
+                ) {
                 ProvideMochiOverscroll {
                     MochiNavHost(nav, Modifier.fillMaxSize()) { route ->
                         when {
@@ -165,7 +174,10 @@ fun NeetApp(quickAddRequests: Int) {
                                     anchor = anchor,
                                     addLabel = "New task",
                                     addIcon = { _ -> SFIcon(SFIcons.Plus, tint = MochiTheme.colorScheme.onSurface, size = 24.dp) },
-                                    onAdd = { addSheet.show() },
+                                    onAdd = {
+                                        com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.AddOpened)
+                                        addSheet.show()
+                                    },
                                 ) { index ->
                                     when (index) {
                                         0 -> TodayScreen(
@@ -194,6 +206,9 @@ fun NeetApp(quickAddRequests: Int) {
                     }
                     GooeyAddSheet(state = addSheet, anchor = anchor, onAdd = { title, subs -> todayVm.add(title, subs) })
                     MochiToastHost(toast)
+                    // v0.9.0: the guide and tips (above sheets and toasts), then the 100 % moment, then confetti.
+                    com.basharat.neet.ui.guide.GuideHost(guide, tabs, nav, addSheet, toast, confetti)
+                    com.basharat.neet.ui.components.CelebrationOverlay(celebration, confetti)
                     val app = LocalAppColors.current
                     val ios = LocalIosPalette.current
                     val palette = remember(app, ios) {
@@ -208,3 +223,43 @@ fun NeetApp(quickAddRequests: Int) {
         }
     }
 }
+
+/**
+ * Watches the syllabus for 100 % moments (v0.9.0) on every path (a tick in the grid or on a chapter page, a column
+ * deleted, an edit): a subject (or the whole syllabus) that becomes complete is celebrated once; one that drops
+ * below 100 % can be celebrated again later. What was celebrated is stored (`celebrated`), so opening the app never
+ * replays it. The first run of v0.9.0 records what is already complete without celebrating.
+ */
+@Composable
+private fun CelebrationWatcher(
+    graph: AppGraph,
+    controller: com.basharat.neet.data.settings.SettingsController,
+    celebration: com.basharat.neet.ui.components.CelebrationState,
+) {
+    LaunchedEffect(graph) {
+        graph.syllabus.snapshot().collect { snap ->
+            if (snap.totalSteps == 0) return@collect
+            var mask = 0
+            snap.subjects.forEach { s -> if (s.totalSteps > 0 && s.steps == s.totalSteps) mask = mask or (1 shl s.subject.ordinal) }
+            if (snap.subjects.all { it.totalSteps > 0 && it.steps == it.totalSteps }) mask = mask or SyllabusBit
+            val stored = controller.current.celebrated
+            if (stored < 0) {
+                controller.set { it.copy(celebrated = mask) }
+                return@collect
+            }
+            val newly = mask and stored.inv()
+            if (newly != 0 && controller.current.celebrate) {
+                val moment = if (newly and SyllabusBit != 0) {
+                    com.basharat.neet.ui.components.Moment(null, snap.subjects.sumOf { it.chapters.size }, snap.totalSteps, replay = false)
+                } else {
+                    val s = snap.subjects.first { newly and (1 shl it.subject.ordinal) != 0 }
+                    com.basharat.neet.ui.components.Moment(s.subject, s.chapters.size, s.totalSteps, replay = false)
+                }
+                celebration.play(moment)
+            }
+            if (mask != stored) controller.set { it.copy(celebrated = mask) }
+        }
+    }
+}
+
+private const val SyllabusBit = 1 shl 4
