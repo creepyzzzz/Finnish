@@ -81,6 +81,52 @@ class TaskRepository(
     }
 
     /**
+     * v0.15.0: COPY top-level tasks (from a past day) to [day]; the originals stay exactly as they were (done state,
+     * subtasks and their ticks), so that day's count never changes. Each copy is a fresh open task at the end of
+     * [day] with the same title and the subtasks that were still unfinished (the finished ones were already done,
+     * so they are not handed out again; all start not done). The time is kept when it is still ahead on [day],
+     * otherwise dropped (no reminder for a moment already past). A task whose title is already on [day] as a
+     * top-level task is skipped (no duplicates from a second tap). Returns how many copies were made and skipped.
+     */
+    suspend fun copyTo(ids: List<Long>, day: LocalDate, nowMinute: Int, today: LocalDate): CopyResult {
+        if (ids.isEmpty()) return CopyResult(0, 0)
+        val target = day.toEpochDay()
+        val result = db.withTransaction {
+            val existing = dao.onDayOnce(target).filter { it.parentId == null }.map { it.title.trim().lowercase() }.toMutableSet()
+            val byId = dao.byIds(ids).associateBy { it.id }
+            var copied = 0
+            var skipped = 0
+            val now = System.currentTimeMillis()
+            var key = dao.maxOrderKey()
+            for (id in ids) {
+                val src = byId[id] ?: continue
+                if (src.parentId != null) continue
+                val norm = src.title.trim().lowercase()
+                if (norm in existing) {
+                    skipped++
+                    continue
+                }
+                val minute = src.dueMinute?.takeIf { day.isAfter(today) || (day == today && it > nowMinute) }
+                key += 1.0
+                val parent = dao.upsert(
+                    TaskEntity(title = src.title, dueEpochDay = target, completedAt = null, createdAt = now, orderKey = key, dueMinute = minute),
+                )
+                dao.subtasks(src.id).filter { it.completedAt == null }.forEach { sub ->
+                    key += 1.0
+                    dao.upsert(TaskEntity(title = sub.title, dueEpochDay = target, completedAt = null, createdAt = now, orderKey = key, parentId = parent))
+                }
+                existing += norm
+                copied++
+            }
+            CopyResult(copied, skipped)
+        }
+        if (result.copied > 0) onChanged()
+        return result
+    }
+
+    data class CopyResult(val copied: Int, val skipped: Int)
+
+    /**
      * v0.14.0: drag-to-reorder. [ids] (siblings: top-level tasks of one day, or subtasks of one list) in their new
      * order get the same set of order keys they already held, sorted, so nothing outside them moves.
      */

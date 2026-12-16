@@ -104,6 +104,8 @@ sealed interface TodayEvent {
     data class Scheduled(val title: String, val whenLabel: String) : TodayEvent
     /** v0.14.0: tasks moved from the day sheet. */
     data class Moved(val count: Int, val whenLabel: String) : TodayEvent
+    /** v0.15.0: tasks copied from a past day ([skipped] were already there). */
+    data class Copied(val count: Int, val skipped: Int, val whenLabel: String) : TodayEvent
 }
 
 private data class Expansion(val collapsedOpen: Set<Long>, val expandedDone: Set<Long>)
@@ -226,6 +228,19 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             graph.tasks.moveTo(ids, day)
             events.send(TodayEvent.Moved(ids.size, whenLabel(day, null)))
+        }
+    }
+
+    /**
+     * v0.15.0: copy unfinished tasks from a past day to [day] (Today / Tomorrow); the past day keeps its originals
+     * untouched. See TaskRepository.copyTo.
+     */
+    fun copyTo(ids: List<Long>, day: LocalDate) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val now = java.time.LocalTime.now()
+            val r = graph.tasks.copyTo(ids, day, now.hour * 60 + now.minute, graph.clock.now())
+            events.send(TodayEvent.Copied(r.copied, r.skipped, dayLabel(day, graph.clock.now())))
         }
     }
 

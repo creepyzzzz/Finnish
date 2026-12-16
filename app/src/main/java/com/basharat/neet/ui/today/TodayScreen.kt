@@ -55,8 +55,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +65,11 @@ import com.basharat.neet.ui.common.todayViewModel
 import com.basharat.neet.ui.components.Burst
 import com.basharat.neet.ui.components.GooSwipeRow
 import com.basharat.neet.ui.components.KeepKeyboardOnAutoScroll
+import com.basharat.neet.ui.components.LocalRowLift
+import com.basharat.neet.ui.components.LocalSegmentDividers
+import com.basharat.neet.ui.components.RowLift
+import com.basharat.neet.ui.components.rememberRowReorderState
+import com.basharat.neet.ui.components.rowReorder
 import com.basharat.neet.ui.components.LocalConfetti
 import com.basharat.neet.ui.components.ProvideBarBlur
 import com.basharat.neet.ui.components.RoundCheck
@@ -93,8 +96,6 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.mochiReduceMotion
-import ui.feice.mochi.basic.MochiContextMenu
-import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiKeyboardToolbar
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.MochiToastState
@@ -103,9 +104,7 @@ import ui.feice.mochi.haptic.MochiFeedbackKind
 import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiSwipeAction
-import ui.feice.mochi.list.mochiReorderable
 import ui.feice.mochi.list.rows
-import ui.feice.mochi.list.rememberMochiReorderState
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.sound.MochiSoundCue
@@ -152,19 +151,14 @@ private fun Modifier.rowDrag(): Modifier {
     return with(d.scope) { this@rowDrag.longPressDraggableHandle(onDragStarted = { d.onStart() }, onDragStopped = { d.onStop() }) }
 }
 
-/** The long-press menu opens a beat after the row lifts for a drag (hold still = menu, move = reorder; as on iOS). */
-private class LongerPress(private val base: ViewConfiguration) : ViewConfiguration by base {
-    override val longPressTimeoutMillis: Long get() = base.longPressTimeoutMillis + 320L
-}
 
 /*
  * Today tab. Main job: see and finish today's general tasks. Focal point: the task list, under the progress view
  * (date wheel or day grid). v0.14.0: only today's tasks (earlier days and scheduled days open from the wheel / grid
  * in the day sheet). Tasks can be plain, or lists with subtasks.
- * Gestures (v0.14.0): tap = tick; swipe right = Complete + Edit (full swipe completes; finished rows: Not done +
- * Edit); swipe left = Delete + Subtask; long press = lift and drag to reorder; long press and hold still = Mochi's
- * context menu (blurred backdrop, a preview of the task, actions). Subtasks: the same swipes, long press = reorder
- * within the list.
+ * Gestures: tap = tick; swipe right = Complete + Edit (full swipe completes; finished rows: Not done + Edit); swipe
+ * left = Delete + Subtask; long press = lift and drag to reorder (v0.15.0: the only long-press action, no context
+ * menu). Subtasks: the same swipes, long press = lift and drag within the list, the same lift as a task.
  */
 @Composable
 fun TodayScreen(
@@ -229,6 +223,16 @@ fun TodayScreen(
                     title = e.title,
                     subtitle = "Planned for ${e.whenLabel}",
                     icon = { tint -> SFIcon(SFIcons.Calendar, tint = tint) },
+                    feedback = MochiFeedbackKind.None,
+                )
+                is TodayEvent.Copied -> currentToast.show(
+                    title = when {
+                        e.count == 0 -> "Already on ${e.whenLabel}"
+                        e.count == 1 -> "Copied to ${e.whenLabel}"
+                        else -> "${e.count} tasks copied to ${e.whenLabel}"
+                    },
+                    subtitle = if (e.count > 0 && e.skipped > 0) "${e.skipped} already there" else null,
+                    icon = { tint -> SFIcon(SFIcons.DocOnDoc, tint = tint) },
                     feedback = MochiFeedbackKind.None,
                 )
                 is TodayEvent.Moved -> currentToast.show(
@@ -348,7 +352,10 @@ fun TodayScreen(
         ReorderableItem(reorder, key = k, enabled = addTarget == NoTarget) { isDragging ->
             val lift by animateFloatAsState(if (isDragging) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "lift")
             val drag = remember(this) { RowDrag(this, ::dragStarted, ::dragStopped) }
-            CompositionLocalProvider(LocalRowDrag provides drag) {
+            // v0.15.0: the lifted row drops its grey press highlight at once.
+            val liftedNow = rememberUpdatedState(isDragging)
+            val rowLift = remember { RowLift { liftedNow.value } }
+            CompositionLocalProvider(LocalRowDrag provides drag, LocalRowLift provides rowLift) {
                 Box(
                     Modifier.graphicsLayer {
                         val s = 1f + 0.03f * lift
@@ -365,22 +372,6 @@ fun TodayScreen(
 
     val guide = com.basharat.neet.ui.guide.LocalGuide.current
     val firstTaskId = open.firstOrNull()?.id
-    val tomorrow = remember(state.todayEpochDay) { java.time.LocalDate.ofEpochDay(state.todayEpochDay).plusDays(1) }
-
-    /** Mochi context-menu items for a task (long press and hold). */
-    fun menuFor(task: TaskUi, at: () -> Offset): List<MochiItem> = buildList {
-        if (task.done) {
-            add(MochiItem("Mark not done", icon = { t -> SFIcon(SFIcons.ArrowUturnLeft, tint = t, size = 18.dp) }, onClick = { reopen(task) }))
-        } else {
-            add(MochiItem(if (task.isList) "Complete all" else "Complete", icon = { t -> SFIcon(SFIcons.Checkmark, tint = t, size = 18.dp) }, onClick = { tickTask(task, at(), linger = false) }))
-        }
-        add(MochiItem("Edit", icon = { t -> SFIcon(SFIcons.Pencil, tint = t, size = 18.dp) }, onClick = { editTask(task) }))
-        if (!task.done) {
-            add(MochiItem("Add subtask", icon = { t -> SFIcon(SFIcons.ListIndent, tint = t, size = 18.dp) }, onClick = { startSubtask(task) }))
-            add(MochiItem("Move to Tomorrow", icon = { t -> SFIcon(SFIcons.Sunrise, tint = t, size = 18.dp) }, onClick = { vm.moveTo(listOf(task.id), tomorrow) }))
-        }
-        add(MochiItem("Delete", destructive = true, divider = true, icon = { t -> SFIcon(SFIcons.Trash, tint = t, size = 18.dp) }, onClick = { vm.delete(task.id) }))
-    }
 
     @Composable
     fun Item(task: TaskUi, swipeDone: Boolean) = Column(
@@ -393,7 +384,6 @@ fun TodayScreen(
             TaskGroup(
                 task = task,
                 editor = editor,
-                menu = { at -> menuFor(task, at) },
                 onToggleExpand = { vm.toggleExpanded(task) },
                 onDoneAll = if (swipeDone && !task.done) ({ at -> tickTask(task, at, linger = false) }) else null,
                 onReopen = if (task.done) ({ reopen(task) }) else null,
@@ -412,7 +402,6 @@ fun TodayScreen(
         } else {
             TaskRow(
                 task = task,
-                menu = { at -> menuFor(task, at) },
                 onTick = { at -> tickTask(task, at) },
                 onUntick = {
                     feedback.toggle(false)
@@ -548,71 +537,9 @@ private fun undoAction(onUndo: () -> Unit, removes: Boolean) = MochiSwipeAction(
     icon = { t -> SFIcon(SFIcons.ArrowCounterclockwise, tint = t, size = 20.dp) },
 )
 
-/**
- * v0.14.0: Mochi's context menu around a task's line (long press and hold still): the backdrop blurs, the row lifts
- * into a preview of the task (title, day and time, subtasks) and the actions grow beside it, slide to select.
- * It opens 320 ms after the reorder lift, so moving the finger first reorders instead (LongerPress).
- */
-@Composable
-private fun TaskMenu(task: TaskUi, items: List<MochiItem>, content: @Composable () -> Unit) {
-    val base = LocalViewConfiguration.current
-    val longer = remember(base) { LongerPress(base) }
-    val corner = cardCorner()
-    CompositionLocalProvider(LocalViewConfiguration provides longer) {
-        MochiContextMenu(
-            items = items,
-            shape = MochiRoundedRectangle(corner),
-            cornerRadius = corner,
-            previewCornerRadius = corner,
-            preview = { TaskPreview(task) },
-        ) {
-            CompositionLocalProvider(LocalViewConfiguration provides base, content = content)
-        }
-    }
-}
-
-/** The lifted preview in the context menu: the task as a small card. */
-@Composable
-private fun TaskPreview(task: TaskUi) {
-    val cs = MochiTheme.colorScheme
-    val styles = MochiTheme.textStyles
-    val today = java.time.LocalDate.now()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundCheck(checked = task.done, size = 22.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(task.title, style = styles.body.emphasized(), color = cs.onSurface, maxLines = 3, modifier = Modifier.weight(1f))
-        }
-        val whenText = buildString {
-            if (task.day != 0L) append(dayLabel(java.time.LocalDate.ofEpochDay(task.day), today))
-            task.minute?.let { append(" · ").append(timeLabel(it)) }
-            if (task.isList) append(" · ${task.subtasksDone} of ${task.subtasks.size} done")
-        }
-        if (whenText.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(whenText, style = styles.footnote, color = cs.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 34.dp))
-        }
-        task.subtasks.take(8).forEach { sub ->
-            Row(Modifier.padding(start = 34.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundCheck(checked = sub.done, size = 16.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(sub.title, style = styles.subhead, color = if (sub.done) cs.onSurfaceVariant else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (task.subtasks.size > 8) {
-            Text("+${task.subtasks.size - 8} more", style = styles.footnote, color = cs.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 34.dp, top = 6.dp))
-        }
-    }
-}
-
 @Composable
 private fun TaskRow(
     task: TaskUi,
-    menu: (() -> Offset) -> List<MochiItem>,
     onTick: (Offset) -> Unit,
     onUntick: () -> Unit,
     onSwipeDone: ((Offset) -> Unit)?,
@@ -632,15 +559,13 @@ private fun TaskRow(
         dividerInset = taskLineDividerInset(),
         modifier = Modifier.rowDrag(),
     ) {
-        TaskMenu(task, menu { anchor.center() }) {
-            TaskLine(
-                title = task.title,
-                done = task.done,
-                onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
-                value = task.minute?.let { timeLabel(it) },
-                leading = { RoundCheck(checked = task.done, modifier = Modifier.onPlaced { anchor.place(it) }) },
-            )
-        }
+        TaskLine(
+            title = task.title,
+            done = task.done,
+            onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
+            value = task.minute?.let { timeLabel(it) },
+            leading = { RoundCheck(checked = task.done, modifier = Modifier.onPlaced { anchor.place(it) }) },
+        )
     }
 }
 
@@ -653,7 +578,6 @@ private fun TaskRow(
 private fun TaskGroup(
     task: TaskUi,
     editor: (@Composable () -> Unit)?,
-    menu: (() -> Offset) -> List<MochiItem>,
     onToggleExpand: () -> Unit,
     onDoneAll: ((Offset) -> Unit)?,
     onReopen: (() -> Unit)?,
@@ -689,15 +613,21 @@ private fun TaskGroup(
         (o.mapNotNull { byId[it] } + task.subtasks.filter { it.id !in o }).toImmutableList()
     }
     LaunchedEffect(task.subtasks) { if (subOrder != null && task.subtasks.map { it.id } == subOrder) subOrder = null }
-    val reorder = rememberMochiReorderState { from, to ->
-        if (from == to) return@rememberMochiReorderState
+    // v0.15.0: the subtask lift is the task lift (RowReorder: solid card-coloured body, card corners, 1.03, 14 dp).
+    val reorder = rememberRowReorderState { from, to ->
+        if (from == to) return@rememberRowReorderState
         val ids = subs.map { it.id }.toMutableList()
-        if (from !in ids.indices || to !in ids.indices) return@rememberMochiReorderState
+        if (from !in ids.indices || to !in ids.indices) return@rememberRowReorderState
         ids.add(to, ids.removeAt(from))
         subOrder = ids
         onReorderSubs(ids)
     }
     val liftColor = MochiListDefaults.colors().container
+    val liftShape = MochiRoundedRectangle(cardCorner())
+    // No hairline across the lifted row: this card's dividers fade out while a subtask is lifted.
+    val dividers = LocalSegmentDividers.current
+    val subDragging = reorder.isDragging
+    LaunchedEffect(subDragging, dividers) { dividers?.hidden = subDragging }
 
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = !task.isList, onAddSubtask = if (!task.done) onStartSubtask else null),
@@ -709,48 +639,49 @@ private fun TaskGroup(
         dividerInset = taskLineDividerInset(),
         modifier = Modifier.rowDrag(),
     ) {
-        TaskMenu(task, menu { anchor.center() }) {
-            TaskLine(
-                title = task.title,
-                done = task.done,
-                onClick = {
-                    feedback.perform(MochiSoundCue.Selection)
-                    onToggleExpand()
-                },
-                value = if (total > 0) "$doneSubs/$total" else task.minute?.let { timeLabel(it) },
-                leading = {
-                    Box(Modifier.onPlaced { anchor.place(it) }) {
-                        if (task.done) {
-                            RoundCheck(checked = true, color = tint)
-                        } else {
-                            MochiProgressRing(
-                                progress = if (total == 0) 0f else doneSubs / total.toFloat(),
-                                size = 22.dp,
-                                strokeWidth = 2.5.dp,
-                                color = tint,
-                            )
-                        }
+        TaskLine(
+            title = task.title,
+            done = task.done,
+            onClick = {
+                feedback.perform(MochiSoundCue.Selection)
+                onToggleExpand()
+            },
+            value = if (total > 0) "$doneSubs/$total" else task.minute?.let { timeLabel(it) },
+            leading = {
+                Box(Modifier.onPlaced { anchor.place(it) }) {
+                    if (task.done) {
+                        RoundCheck(checked = true, color = tint)
+                    } else {
+                        MochiProgressRing(
+                            progress = if (total == 0) 0f else doneSubs / total.toFloat(),
+                            size = 22.dp,
+                            strokeWidth = 2.5.dp,
+                            color = tint,
+                        )
                     }
-                },
-                trailing = {
-                    SFIcon(
-                        SFIcons.ChevronRight,
-                        tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
-                        size = 16.dp,
-                        modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
-                    )
-                },
-            )
-        }
+                }
+            },
+            trailing = {
+                SFIcon(
+                    SFIcons.ChevronRight,
+                    tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
+                    size = 16.dp,
+                    modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
+                )
+            },
+        )
     }
     if (mounted || show) {
         val revealModifier = Modifier.reveal { reveal.value }
         subs.forEachIndexed { index, sub ->
             key(sub.id) {
+                val rowLift = remember(reorder, sub.id) { RowLift { reorder.isActive(sub.id) } }
                 SubtaskRow(
                     sub = sub,
                     tint = tint,
-                    modifier = revealModifier.mochiReorderable(reorder, sub.id, index, liftColor),
+                    lift = rowLift,
+                    // Reorder FIRST: its translation layer sits outside the expand / collapse clip.
+                    modifier = Modifier.rowReorder(reorder, sub.id, index, liftColor, liftShape).then(revealModifier),
                     onTick = { at -> onTickSub(sub, at) },
                     onUntick = { onUntickSub(sub) },
                     onEdit = { onEditSub(sub) },
@@ -778,6 +709,7 @@ private fun Modifier.reveal(fraction: () -> Float): Modifier = this
 private fun SubtaskRow(
     sub: SubtaskUi,
     tint: Color,
+    lift: RowLift,
     modifier: Modifier,
     onTick: (Offset) -> Unit,
     onUntick: () -> Unit,
@@ -806,6 +738,7 @@ private fun SubtaskRow(
         modifier = modifier,
         dividerInset = SubtaskTextInset,
     ) {
+        CompositionLocalProvider(LocalRowLift provides lift) {
         TaskLine(
             title = sub.title,
             done = sub.done,
@@ -822,6 +755,7 @@ private fun SubtaskRow(
                 }
             },
         )
+        }
     }
 }
 

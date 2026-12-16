@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -212,8 +213,11 @@ internal fun DayWheel(
     modifier: Modifier = Modifier,
     showCaption: Boolean = true,
     /** v0.14.0: tap the centred day (not today) = open it; gets the epoch day and the tile's window rect + corner. */
-    onOpenDay: ((day: Long, rect: androidx.compose.ui.geometry.Rect, corner: Float) -> Unit)? = null,
+    onOpenDay: ((day: Long, rect: androidx.compose.ui.geometry.Rect, corner: Float, look: DaySourceLook?) -> Unit)? = null,
 ) {
+    // v0.15.0: the day sheet takes the tapped tile over (container transform): that tile is not drawn meanwhile.
+    val daySheet = if (onOpenDay != null) LocalDaySheet.current else null
+    val centreTile = remember { CentreTile() }
     val density = LocalDensity.current
     val context = LocalContext.current
     val reduce = mochiReduceMotion()
@@ -452,7 +456,7 @@ internal fun DayWheel(
                                             else -> w / 2f
                                         }
                                         settle(0f)
-                                        open(currentData.firstDay + t, androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(w, h)), corner)
+                                        open(currentData.firstDay + t, androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(w, h)), corner, centreTile.look(b, w, h))
                                         return@launch
                                     }
                                 }
@@ -531,7 +535,7 @@ internal fun DayWheel(
                                 val co = canvasCoords[0]
                                 if (onOpenDay != null && center != data.todayIndex && co != null && co.isAttached) {
                                     val r = co.boundsInWindow()
-                                    onOpenDay(data.firstDay + center, androidx.compose.ui.geometry.Rect(r.center, androidx.compose.ui.geometry.Size(1f, 1f)), 0f)
+                                    onOpenDay(data.firstDay + center, androidx.compose.ui.geometry.Rect(r.center, androidx.compose.ui.geometry.Size(1f, 1f)), 0f, null)
                                 }
                                 true
                             },
@@ -564,7 +568,9 @@ internal fun DayWheel(
                 val cy = size.height / 2f
                 // v0.13.0: the tile shape (continuous corners, like iOS); the grid's corner setting is the grid's own.
                 shapes.ensure(cardPx, cardHPx, tile, this)
+                val hidden = daySheet?.hiddenDay
                 for (i in sorted) {
+                    if (hidden != null && hidden == d.firstDay + i) continue
                     val delta = i * itemPx - off
                     val theta = delta / radius
                     val b = DayWheelGeometry.bulge(delta, itemPx, relax)
@@ -601,6 +607,21 @@ internal fun DayWheel(
                         layouts.getOrPut("m" + day.monthValue) { measurer.measure(day.format(MonthShort).uppercase(), monthStyle) }
                     } else {
                         null
+                    }
+                    if (centre && onOpenDay != null) {
+                        // Remember how the centre tile looks, for the day sheet's container transform (plain holder).
+                        val onFill = level >= 0.5f
+                        centreTile.set(
+                            shapes = shapes, cardW = cardPx, cardH = cardHPx, level = level,
+                            base = ink.copy(alpha = (if (cs.isDark) 0.08f else 0.045f) + focus * (if (cs.isDark) 0.05f else 0.03f)),
+                            liquid = app.accent, week = week, date = date, month = month,
+                            weekColor = if (onFill) onLiquid.copy(alpha = 0.82f) else androidx.compose.ui.graphics.lerp(ink2, ink, focus * 0.35f).copy(alpha = 0.75f + 0.25f * focus),
+                            dateColor = if (onFill) onLiquid else ink,
+                            accent = if (onFill) onLiquid else app.accent, circle = circle,
+                            planned = future && (d.planned[d.firstDay + i] ?: 0) > 0, plannedColor = ink2,
+                            rim = ink.copy(alpha = (if (cs.isDark) 0.12f else 0.07f) + focus * (if (cs.isDark) 0.10f else 0.07f)),
+                            alpha = alpha,
+                        )
                     }
                     val canvas = drawContext.canvas.nativeCanvas
                     canvas.save()
@@ -658,6 +679,79 @@ internal fun captionFor(data: DayWheelData, index: Int): String {
 private fun smooth(x: Float): Float {
     val t = x.coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
+}
+
+/**
+ * v0.15.0: the centred tile's look as last drawn (plain holder, written in the draw phase), turned into the day
+ * sheet's starting look when it is tapped.
+ */
+private class CentreTile {
+    private var shapes: CardPaths? = null
+    private var cardW = 0f
+    private var cardH = 0f
+    private var level = 0f
+    private var base = Color.Transparent
+    private var liquid = Color.Transparent
+    private var week: TextLayoutResult? = null
+    private var date: TextLayoutResult? = null
+    private var month: TextLayoutResult? = null
+    private var weekColor = Color.Transparent
+    private var dateColor = Color.Transparent
+    private var accent = Color.Transparent
+    private var circle = false
+    private var planned = false
+    private var plannedColor = Color.Transparent
+    private var rim = Color.Transparent
+    private var alpha = 1f
+
+    fun set(
+        shapes: CardPaths, cardW: Float, cardH: Float, level: Float, base: Color, liquid: Color,
+        week: TextLayoutResult, date: TextLayoutResult, month: TextLayoutResult?, weekColor: Color, dateColor: Color,
+        accent: Color, circle: Boolean, planned: Boolean, plannedColor: Color, rim: Color, alpha: Float,
+    ) {
+        this.rim = rim
+        this.alpha = alpha
+        this.shapes = shapes; this.cardW = cardW; this.cardH = cardH; this.level = level; this.base = base
+        this.liquid = liquid; this.week = week; this.date = date; this.month = month; this.weekColor = weekColor
+        this.dateColor = dateColor; this.accent = accent; this.circle = circle; this.planned = planned
+        this.plannedColor = plannedColor
+    }
+
+    /** The look at bulge [b] (the tile's on-screen size is [w] x [h]). */
+    fun look(b: Float, w: Float, h: Float): DaySourceLook? {
+        val sh = shapes ?: return null
+        val wk = week ?: return null
+        val dt = date ?: return null
+        val mo = month
+        val lv = level
+        val cw = cardW
+        val ch = cardH
+        val wc = weekColor
+        val dc = dateColor
+        val ac = accent
+        val ci = circle
+        val pl = planned
+        val pc = plannedColor
+        val a = alpha
+        return DaySourceLook(
+            base = base.copy(alpha = base.alpha * a),
+            rim = rim.copy(alpha = rim.alpha * a),
+            fill = liquid.copy(alpha = liquid.alpha * a),
+            level = lv,
+            markSize = androidx.compose.ui.geometry.Size(w, h),
+            marks = {
+                scale(b, b, Offset.Zero) {
+                    // The tile's weekday, date and marker only (body and liquid are the morph's own container).
+                    drawCard(
+                        shapes = sh, w = cw, h = ch, level = 0f, slope = 0f, amp = 0f, phase = 0f, alpha = a,
+                        base = Color.Transparent, rim = Color.Transparent, liquid = Color.Transparent,
+                        week = wk, date = dt, month = mo, weekColor = wc, dateColor = dc, accent = ac,
+                        onLiquid = Color.White, today = false, circle = ci, planned = pl, plannedColor = pc,
+                    )
+                }
+            },
+        )
+    }
 }
 
 /** Reused paths for the card shape and its liquid (no allocation per frame). */

@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,8 +69,8 @@ import ui.feice.mochi.picker.MochiDate
 import ui.feice.mochi.picker.MochiDateField
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.picker.MochiTime
-import ui.feice.mochi.picker.MochiTimeField
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.emphasized
 
 /** One subtask field; [id] keeps its focus and text when an earlier one is removed. */
 private data class Draft(val id: Int, val text: String)
@@ -346,35 +347,94 @@ private fun ScheduleRow(
                 },
                 modifier = Modifier.semantics { contentDescription = "Pick a date" },
             )
-            if (minute == null) {
-                MochiChip(
-                    label = "Time",
-                    selected = false,
-                    onClick = { onMinute(defaultMinute()) },
-                    leadingIcon = { SFIcon(SFIcons.Clock, tint = cs.onSurface, size = 16.dp) },
-                )
-            }
-        }
-        if (minute != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SFIcon(SFIcons.BellFill, tint = cs.primary, size = 16.dp)
-                MochiTimeField(
-                    time = MochiTime(minute / 60, minute % 60),
-                    onTimeChange = { t -> onMinute(t.hour * 60 + t.minute) },
-                    minuteInterval = 5,
-                )
-                Spacer(Modifier.weight(1f))
+            // v0.15.0: "Time" opens Mochi's time wheels straight away; nothing is set until Set is tapped.
+            TimeChip(minute = minute, onMinute = onMinute)
+            if (minute != null) {
                 MochiIconButton(
                     onClick = { onMinute(null) },
-                    size = 32.dp,
+                    size = 30.dp,
                     modifier = Modifier.semantics { contentDescription = "Remove time" },
-                ) { SFIcon(SFIcons.Xmark, size = 14.dp, tint = cs.onSurfaceVariant) }
+                ) { SFIcon(SFIcons.Xmark, size = 13.dp, tint = cs.onSurfaceVariant) }
             }
         }
+    }
+}
+
+/**
+ * v0.15.0: the time chip. A Mochi popover button (the same pill and grow-into-panel motion as the Date field) whose
+ * panel holds Mochi's time wheels on a DRAFT time: the next round hour when no time is set yet (see [defaultMinute]),
+ * else the current time. Set = keep it; Cancel or a tap outside = nothing changes (an unset task stays without a
+ * time). With a time set the chip shows it in the accent (bell + "6:00 PM"); tapping it reopens the wheels, and both
+ * the panel's Remove and the x beside the chip clear it.
+ */
+@Composable
+private fun TimeChip(minute: Int?, onMinute: (Int?) -> Unit) {
+    val cs = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    var open by remember { mutableStateOf(false) }
+    var draft by remember { mutableIntStateOf(minute ?: defaultMinute()) }
+    val set = minute != null
+    val format = MochiDateFieldDefaults.timeFormatter()
+    val label = if (minute != null) format(MochiTime(minute / 60, minute % 60)) else "Time"
+    val container = if (set) cs.primary else ui.feice.mochi.theme.MochiDefaults.fill().compositeOver(ui.feice.mochi.theme.MochiDefaults.groupedContainer().copy(alpha = 1f))
+    val content = if (set) cs.onPrimary else cs.onSurface
+    ui.feice.mochi.basic.MochiPopoverButton(
+        expanded = open,
+        onExpandedChange = {
+            // Each opening starts from the saved time, or a fresh suggestion.
+            if (it && !open) draft = minute ?: defaultMinute()
+            open = it
+        },
+        width = 280.dp,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+        colors = ui.feice.mochi.basic.MochiDropdownDefaults.dropdownColors(buttonColor = container, buttonContentColor = content),
+        behavior = ui.feice.mochi.basic.MochiDropdownDefaults.behavior(align = ui.feice.mochi.basic.MochiAlign.End),
+        buttonPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        buttonMinHeight = 34.dp,
+        modifier = Modifier.semantics { contentDescription = if (set) "Time $label, change" else "Add a time" },
+        popover = {
+            ui.feice.mochi.picker.MochiTimePicker(
+                time = MochiTime(draft / 60, draft % 60),
+                onTimeChange = { t -> draft = t.hour * 60 + t.minute },
+                modifier = Modifier.fillMaxWidth(),
+                minuteInterval = 5,
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ui.feice.mochi.basic.MochiButton(
+                    onClick = {
+                        if (set) onMinute(null)
+                        open = false
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MochiButtonStyle.Tonal,
+                ) {
+                    Text(
+                        if (set) "Remove" else "Cancel",
+                        style = styles.body.emphasized(),
+                        color = if (set) ui.feice.mochi.ios.LocalIosPalette.current.red else cs.primary,
+                        maxLines = 1,
+                    )
+                }
+                ui.feice.mochi.basic.MochiButton(
+                    onClick = {
+                        onMinute(draft)
+                        open = false
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MochiButtonStyle.Filled,
+                ) {
+                    Text("Set", style = styles.body.emphasized(), color = cs.onPrimary, maxLines = 1)
+                }
+            }
+        },
+    ) {
+        SFIcon(if (set) SFIcons.BellFill else SFIcons.Clock, tint = content, size = 16.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = styles.body, color = content, maxLines = 1)
     }
 }
 

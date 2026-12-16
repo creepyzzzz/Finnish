@@ -56,6 +56,10 @@ interface TaskDao {
     )
     fun onDay(day: Long): Flow<List<TaskEntity>>
 
+    /** v0.15.0: one day's top-level tasks, once (the copy guard). */
+    @Query("SELECT * FROM task WHERE parentId IS NULL AND dueEpochDay = :day")
+    suspend fun onDayOnce(day: Long): List<TaskEntity>
+
     /** v0.14.0: how many top-level tasks each day from [fromDay] on has (wheel / grid markers for upcoming days). */
     @Query("SELECT dueEpochDay AS day, COUNT(*) AS count FROM task WHERE parentId IS NULL AND dueEpochDay >= :fromDay GROUP BY dueEpochDay")
     fun plannedFrom(fromDay: Long): Flow<List<DayCount>>

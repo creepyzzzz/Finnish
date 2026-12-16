@@ -12,7 +12,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -45,6 +47,17 @@ class CardClip {
 }
 
 val LocalCardClip = androidx.compose.runtime.staticCompositionLocalOf<CardClip?> { null }
+
+/**
+ * v0.15.0: lets a row inside a lazy card segment fade that segment's dividers out while one of its rows is lifted
+ * for a drag (Mochi: `showDividers = !state.isDragging`), so no hairline crosses the lifted row.
+ */
+@androidx.compose.runtime.Stable
+class SegmentDividers {
+    var hidden by androidx.compose.runtime.mutableStateOf(false)
+}
+
+val LocalSegmentDividers = androidx.compose.runtime.staticCompositionLocalOf<SegmentDividers?> { null }
 
 /** The card corner from Settings > Shapes > Cards (8..32 dp; 22 by default). Every grouped card reads this. */
 @Composable
@@ -209,6 +222,7 @@ private fun Segment(
     }
     val clip = remember { CardClip() }
     clip.shape = shape
+    val dividers = remember { SegmentDividers() }
     val cardModifier = (if (last) Modifier else Modifier.coverSpacing(spacing)).onPlaced { clip.coords = it }
     Column(Modifier.fillMaxWidth()) {
         // v0.13.0: headers fade (and blur) as they pass under the top bar, never sitting beside the small title.
@@ -216,14 +230,17 @@ private fun Segment(
         ListCardImpl(
             modifier = cardModifier,
             colors = c,
-            showDividers = true,
+            showDividers = !dividers.hidden,
             animateHeight = false,
             shape = shape,
             topEdge = first,
             bottomEdge = last,
-            staticDividers = true,
+            // Constant until a drag first hides them (then Mochi fades them in 160 ms).
+            staticDividers = false,
             link = link,
-            content = { androidx.compose.runtime.CompositionLocalProvider(LocalCardClip provides clip, content = content) },
+            content = {
+                androidx.compose.runtime.CompositionLocalProvider(LocalCardClip provides clip, LocalSegmentDividers provides dividers, content = content)
+            },
         )
         if (footer != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionFooter(footer, color = c.secondary) }
     }

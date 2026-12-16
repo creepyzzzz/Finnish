@@ -119,6 +119,12 @@ class RowHighlight(private val color: Color) : IndicationNodeFactory {
                             }
                         }
                         is PressInteraction.Release, is PressInteraction.Cancel -> {
+                            // v0.15.0: a row that was lifted for a drag drops its highlight at once (no grey fade).
+                            if (currentValueOf(LocalRowLift)?.lifted?.invoke() == true) {
+                                job?.cancel()
+                                alpha.snapTo(0f)
+                                return@collect
+                            }
                             val shown = alpha.value > 0f || job?.isActive == true
                             job?.cancel()
                             job = launch {
@@ -133,7 +139,9 @@ class RowHighlight(private val color: Color) : IndicationNodeFactory {
         }
 
         override fun ContentDrawScope.draw() {
-            val a = alpha.value
+            // v0.15.0: never grey while the row is lifted for a drag (the long press had lit it).
+            val lifted = currentValueOf(LocalRowLift)?.lifted?.invoke() == true
+            val a = if (lifted) 0f else alpha.value
             if (a > 0f) drawHighlight(a)
             drawContent()
         }

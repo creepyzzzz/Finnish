@@ -83,7 +83,7 @@ private var entrancePlayed = false
 internal fun ProgressCard(state: TodayUiState, planned: Map<Long, Int> = emptyMap(), modifier: Modifier = Modifier) {
     // v0.14.0: a tapped day (past or upcoming) opens the day sheet, grown out of the tapped tile / cell.
     val daySheet = LocalDaySheet.current
-    val openDay: (Long, androidx.compose.ui.geometry.Rect, Float) -> Unit = { day, rect, corner -> daySheet?.show(day, rect, corner) }
+    val openDay: (Long, androidx.compose.ui.geometry.Rect, Float, DaySourceLook?) -> Unit = { day, rect, corner, look -> daySheet?.show(day, rect, corner, look) }
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     val app = LocalAppColors.current
@@ -251,7 +251,7 @@ private fun ActivityGrid(
     todayDone: Int,
     selected: Int,
     onSelect: (Int) -> Unit,
-    onOpen: (Long, androidx.compose.ui.geometry.Rect, Float) -> Unit,
+    onOpen: (Long, androidx.compose.ui.geometry.Rect, Float, DaySourceLook?) -> Unit,
     planned: Map<Long, Int>,
     fixedWeeks: Int,
     corner: Float,
@@ -260,6 +260,7 @@ private fun ActivityGrid(
     val app = LocalAppColors.current
     val ink = MochiTheme.colorScheme.onSurface
     val reduce = mochiReduceMotion()
+    val daySheet = LocalDaySheet.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth
         val fit = floor((width + CellGap) / (TargetCell + CellGap)).toInt().coerceIn(8, ActivityDays / 7)
@@ -321,7 +322,18 @@ private fun ActivityGrid(
                             if (index != todayIndex && co != null && co.isAttached) {
                                 val c = cell.toPx()
                                 val tl = co.localToWindow(Offset(col * step, row * step))
-                                open(activity.firstDay + index, androidx.compose.ui.geometry.Rect(tl, Size(c, c)), c * corner)
+                                // v0.15.0: the cell's own look, so the sheet starts as this cell (container transform).
+                                val look = if (index > todayIndex) {
+                                    val has = (plan[activity.firstDay + index] ?: 0) > 0
+                                    DaySourceLook(
+                                        base = if (has) app.accent.copy(alpha = 0.16f) else Color.Transparent,
+                                        rim = ink.copy(alpha = 0.16f),
+                                    )
+                                } else {
+                                    val n = counts.getOrElse(index) { 0f }
+                                    DaySourceLook(base = app.cellEmpty, fill = app.accent.copy(alpha = cellLevel(n)), level = 1f)
+                                }
+                                open(activity.firstDay + index, androidx.compose.ui.geometry.Rect(tl, Size(c, c)), c * corner, look)
                             }
                         }
                     }
@@ -332,9 +344,11 @@ private fun ActivityGrid(
             val r = CornerRadius(c * corner)
             val a = appear.value
             val list = counts
+            val hidden = daySheet?.hiddenDay
             for (col in 0 until weeks) {
                 for (row in 0 until 7) {
                     val index = indexOf(col, row, weeks, todayIndex, todayDow)
+                    if (hidden != null && hidden == activity.firstDay + index) continue
                     if (index in (todayIndex + 1)..lastIndex) {
                         // v0.14.0: upcoming days of this week: a hairline cell, with a quiet fill when tasks are planned.
                         val x0 = col * (c + g)
@@ -389,13 +403,7 @@ private fun ActivityGrid(
                         }
                     } else {
                         val n = list[index] // subtask-weighted since v0.11.0
-                        val level = when {
-                            n <= 0.05f -> 0f
-                            n <= 1.0f -> 0.3f
-                            n <= 2.0f -> 0.5f
-                            n <= 4.0f -> 0.72f
-                            else -> 0.95f
-                        }
+                        val level = cellLevel(n)
                         drawRoundRect(app.cellEmpty, topLeft, size, r, alpha = t)
                         if (level > 0f) drawRoundRect(app.accent, topLeft, size, r, alpha = level * t)
                     }
@@ -413,6 +421,15 @@ private fun ActivityGrid(
             }
         }
     }
+}
+
+/** Accent strength of a past day's cell from its (subtask-weighted) count. */
+private fun cellLevel(n: Float): Float = when {
+    n <= 0.05f -> 0f
+    n <= 1.0f -> 0.3f
+    n <= 2.0f -> 0.5f
+    n <= 4.0f -> 0.72f
+    else -> 0.95f
 }
 
 /** counts index of the cell at ([col], [row]): the last column is this week, row = weekday (Mon = 0). */

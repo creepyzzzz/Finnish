@@ -700,3 +700,54 @@ Built on v0.13.0 (versionCode 14). Same signing key as v0.13.0 (`FINNISH_SIGNING
 - Untested on a device: everything gesture-related (context menu vs reorder timing, swipe right), the day-sheet morph and
   blur, widget taps and ripple on ColorOS, quick-add over the launcher, reminders on ColorOS (battery restrictions may delay
   inexact alarms), notification permission prompt, Mochi sounds level.
+
+## v0.15.0 changes (16 Dec 2026)
+
+Built on v0.14.0 (versionCode 15, versionName 0.15.0, DB still v4: no schema change). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.14 and keeps
+all data. Not run on a device or emulator (no Limrun); verified by a clean release build and `:app:testReleaseUnitTest`.
+Build tip: if `extractReleaseVersionControlInfo` fails with `DescriptorProtos$FieldOptions`, run `gradle --stop` and
+build again (stale daemon classloader).
+
+- **Subtask reorder, root cause** (owner's screen recording, 16 Dec): the long press greyed the row (press highlight
+  left on), then the lifted subtask and the rows gliding aside were cut off at their own edges (half rows, blank white
+  card where rows should be, rows "vanishing"). In v0.14.0 the row modifier was `reveal { } .mochiReorderable(...)`:
+  `reveal` (expand / collapse) does `clipToBounds()` and a layer, so Mochi's translation layer sat INSIDE each row's
+  own clip; its zIndex was inside that layer too, and Mochi draws its lifted colour in the reorder node itself (outside
+  its translation layer, so it stays at the old slot). The card's dividers were also drawn across the lifted row.
+- **Fix** (`ui/components/RowReorder.kt`, adapted from Mochi `list/MochiReorder.kt`, Apache-2.0): `Modifier.rowReorder`
+  is the FIRST modifier of a subtask row (`rowReorder(...).then(reveal)`), the solid body is a separate draw node inside
+  the translation layer (moves with the row), the lifted row looks like a lifted task: card colour, card-corner
+  `MochiRoundedRectangle`, scale 1.03, 14 dp shadow, clipped; the drag is held inside the list (soft rubber at the
+  ends); sounds Pickup / SoftTick per slot / Settle like tasks. `RowLift` / `LocalRowLift` tell `RowHighlight` the row is
+  lifted, so the grey press highlight drops at once (tasks and subtasks). `SegmentDividers` / `LocalSegmentDividers`
+  (NeetListSection's lazy segment) fade that card's dividers while a subtask is lifted (Mochi's
+  `showDividers = !isDragging`). Order saved with `TaskRepository.reorder` on drop, as before.
+- **No context menu**: `TaskMenu`, `TaskPreview`, `LongerPress` and the menu items are gone. Long press on tasks and
+  subtasks = lift and drag only, at the system long-press time. Actions stay on the swipes. Finished tasks do not reorder
+  (as before), so a long press on them does nothing.
+- **Day sheet container transform** (`DaySheet.kt`): Mochi's lightbox model (`mochiLightboxSource`: source bounds +
+  corner registered, the source hidden while the overlay owns it, one shape grows from it). The wheel / grid pass a
+  `DaySourceLook` (tile body colour, rim, liquid / accent fill and level, and the tile's marks drawn by the wheel's own
+  `drawCard`, `CentreTile` holder written in the draw phase). The sheet starts AS the tile: rect and corner grow on
+  Mochi's Present token (response 0.42, damping 0.86; corner response 0.5 critically damped; both scaled by Motion
+  speed), the tile look gives way to the sheet colour over 0-40 %, the marks scale up and fade by 28 %, the sheet
+  content (final layout in its own cached `graphicsLayer`, scaled with the width) fades in 40-90 %. Close = same
+  functions backwards on a critically damped spring (response 0.36), then the tile reappears
+  (`DaySheetState.hiddenDay`, read by the wheel and grid in the draw phase). Draw phase only per frame. Blur + dim
+  behind as before. Mochi's `MochiShapeMorph` was not used: it morphs `MochiPolygon` outlines (expressive shapes), and
+  a rounded rect to a rounded rect is an exact rect + corner interpolation.
+- **Copy, not move, from past days**: `TaskRepository.copyTo` (+ `TaskDao.onDayOnce`), `TodayViewModel.copyTo`,
+  `TodayEvent.Copied` toast ("Copied to Today", "3 tasks copied to Today", "Already on Today", "1 already there"). The
+  past day keeps its original untouched (done state, subtasks, ticks), so its count never changes. The copy: same title,
+  open, at the end of the day; subtasks = the ones still unfinished, all not done (finished ones are not handed out
+  again); the time is kept only when still ahead on the target day (no reminder for a past moment). Guard: a top-level
+  task with the same title (case-insensitive) already on the target day is skipped. Labels: "Copy to Today" / "Copy to
+  Tomorrow" (row menu, DocOnDoc icon) and "Copy all to Today" / "Tomorrow" (buttons). Upcoming days still MOVE their
+  plan forward ("Move to Today"), since a copy would leave a duplicate planned.
+- **Time chip** (`AddTaskSheet.kt` `TimeChip`): a Mochi `MochiPopoverButton` (same pill + grow-into-panel as the Date
+  field) with `MochiTimePicker` (5-minute steps) on a draft: the next whole hour at least 30 minutes away
+  (`defaultMinute`) when unset, else the set time. Set keeps it; Cancel / tap outside changes nothing. With a time set
+  the chip is accent (bell + time), tapping it reopens the wheels, Remove (in the panel) and the x beside it clear it.
+- Icon added: DocOnDoc (Framework7 `doc_on_doc`, MIT, `work/gen_icons.py`).
+- Untested on a device: everything above (gesture timing, the morph at 120 Hz, the time popover in the + sheet).
