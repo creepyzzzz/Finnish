@@ -1,0 +1,66 @@
+Finnish
+Copyright 2026 Tariq Mir
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes or adapts code and assets from the third-party projects below. Each
+keeps its own licence; the original copyright and licence headers are kept in
+the files that carry adapted code.
+
+--------------------------------------------------------------------------------
+Mochi Compose (feice11/mochi-compose)
+https://github.com/feice11/mochi-compose
+Apache License 2.0. Copyright mochi-compose contributors.
+
+Used as a library, and parts adapted into this repository (headers kept):
+  - ui/components/GooSwipeRow.kt          (from MochiSwipeRow)
+  - ui/components/NeetBarIconDropdown.kt  (from MochiBarIconDropdown)
+  - ui/components/RowReorder.kt           (from list/MochiReorder.kt)
+  - ui/components/KeyboardSafe.kt         (FieldBringer)
+  - ui/today/DayWheel.kt                  (from WheelColumn, MochiWheelPicker.kt)
+  - ui/today/DayWheelGeometry.kt          (from WheelGeometry)
+
+--------------------------------------------------------------------------------
+KoiPondEffect (mejdi14/Android-AGSL-Shader-Playground)
+https://github.com/mejdi14/Android-AGSL-Shader-Playground
+MIT License. Copyright (c) 2025 Mejdi Hafiene.
+
+The koi renderer in ui/fish/Koi.kt is ported from KoiPondEffect.kt. The full
+MIT notice is kept at the top of that file.
+
+--------------------------------------------------------------------------------
+GuideLiquidGlass (Kyant, Kyant0/AndroidLiquidGlass)
+https://github.com/Kyant0/AndroidLiquidGlass
+Apache License 2.0. Copyright Kyant.
+
+Liquid-glass rendering used in the guide. Mochi itself also depends on Kyant's
+Capsule library (Apache License 2.0).
+
+--------------------------------------------------------------------------------
+Framework7 Icons 5.0.5
+https://github.com/framework7io/framework7-icons
+MIT License. Copyright (c) Vladimir Kharlampidi.
+
+The glyph paths in ui/icons/SFIcons.kt are generated from Framework7 Icons.
+
+--------------------------------------------------------------------------------
+Lens click sound
+Freesound #516482, "Old SLR film camera - changing aperture ring" by khenshom
+https://freesound.org/s/516482/
+Creative Commons 0 (CC0 1.0). Trimmed into res/raw/lens_tick_0..2.wav.
+
+--------------------------------------------------------------------------------
+Libraries used through Gradle (not copied into this repository) keep their own
+licences, including AndroidX / Jetpack Compose, Room, Glance, DataStore and
+WorkManager (Apache License 2.0), kotlinx.collections.immutable (Apache
+License 2.0) and sh.calvin.reorderable (Apache License 2.0).
+
+================================================================================
+FONTS: NOT COVERED BY THIS PROJECT'S LICENCE
+
+The fonts in app/src/main/res/font/ (SF Pro Text, SF Pro Display, SF Pro
+Rounded and a digits subset of SF Pro) are Apple Inc.'s fonts. They are
+included under Apple's own font licence, not under the Apache License 2.0, and
+no rights to them are granted by this project. If you reuse or redistribute
+this code, check Apple's licence terms (https://developer.apple.com/fonts/)
+or replace the fonts with ones you are allowed to use.

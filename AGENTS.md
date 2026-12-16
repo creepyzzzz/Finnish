@@ -441,8 +441,8 @@ Compilation is not verification. The owner tests on an OPPO K13 (Android 15, lar
   "Adaptive glass" switch (was "Glass adapts to what's behind", clipped). Reset all settings keeps app icon, guide,
   tips and celebration state (`AppSettings.keepState()`).
 - Syllabus: Mochi `mochiScrollIndicator` (press-and-hold the bar to drag).
-- **Signing (as built for v0.9.0)**: `FINNISH_SIGNING=/workspace/tools/finnish-signing.properties` points at
-  `/workspace/tools/debug.keystore` (alias androiddebugkey, SHA-256 f26e157d...883a0d). That is NOT the
+- **Signing (as built for v0.9.0)**: `FINNISH_SIGNING=<outside the repo>/finnish-signing.properties` points at
+  `<outside the repo>/debug.keystore` (alias androiddebugkey, SHA-256 f26e157d...883a0d). That is NOT the
   2680a031... key the v0.8.0 section names (its `keys/` folder is not in the workspace). Check which certificate is
   on the phone before installing; a mismatch means one more uninstall.
 - Known: a label long-press did not scroll the list at rest on the emulator (top or scrolled, in-list or pinned
@@ -627,8 +627,8 @@ display); about 13 Limrun minutes over two sessions, both instances deleted.
 
 ## v0.14.0 changes (16 Dec 2026)
 
-Built on v0.13.0 (versionCode 14). Same signing key as v0.13.0 (`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`,
-`/workspace/tools/debug.keystore`, SHA-256 f26e157d...), so it installs over v0.13.0. Not run on any device or emulator
+Built on v0.13.0 (versionCode 14). Same signing key as v0.13.0 (`FINNISH_SIGNING=<outside the repo>/finnish-signing.properties`,
+`<outside the repo>/debug.keystore`, SHA-256 f26e157d...), so it installs over v0.13.0. Not run on any device or emulator
 (owner asked for no Limrun); verified by a clean release build, JVM unit tests (`app/src/test/.../V14LogicTest.kt`,
 `./gradlew :app:testReleaseUnitTest`) and the migration replay `work/migration-test/test_migration_v4.py` (project workspace).
 
@@ -704,7 +704,7 @@ Built on v0.13.0 (versionCode 14). Same signing key as v0.13.0 (`FINNISH_SIGNING
 ## v0.15.0 changes (16 Dec 2026)
 
 Built on v0.14.0 (versionCode 15, versionName 0.15.0, DB still v4: no schema change). Same signing key
-(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.14 and keeps
+(`FINNISH_SIGNING=<outside the repo>/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.14 and keeps
 all data. Not run on a device or emulator (no Limrun); verified by a clean release build and `:app:testReleaseUnitTest`.
 Build tip: if `extractReleaseVersionControlInfo` fails with `DescriptorProtos$FieldOptions`, run `gradle --stop` and
 build again (stale daemon classloader).
@@ -755,7 +755,7 @@ build again (stale daemon classloader).
 ## v0.16.0 changes (16 Dec 2026)
 
 Built on v0.15.0 (versionCode 16, versionName 0.16.0, DB still v4: no schema change). Same signing key
-(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.15 and keeps
+(`FINNISH_SIGNING=<outside the repo>/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.15 and keeps
 all data. Not run on a device or emulator (no Limrun); verified by a clean release build and `:app:testReleaseUnitTest`.
 
 - **Pickers under the keyboard, root cause**: the + sheet's Date field (`MochiDateField`) and Time chip
@@ -809,7 +809,7 @@ all data. Not run on a device or emulator (no Limrun); verified by a clean relea
 ## v0.17.0 changes (16 Dec 2026)
 
 Built on v0.16.0 (versionCode 17, versionName 0.17.0, DB still v4: no schema change). Same signing key
-(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.16 and keeps
+(`FINNISH_SIGNING=<outside the repo>/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.16 and keeps
 all data. Not run on a device or emulator (no Limrun); verified by a clean release build and `:app:testReleaseUnitTest`.
 Spec: project workspace `research/badge-tick-spec.md`.
 
@@ -857,7 +857,7 @@ Spec: project workspace `research/badge-tick-spec.md`.
 ## v0.18.0 changes (16 Dec 2026)
 
 Built on v0.17.0 (versionCode 18, versionName 0.18.0, DB still v4: no schema change). Same signing key
-(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.17 and keeps
+(`FINNISH_SIGNING=<path to your signing properties>`, cert SHA-256 f26e157d...), installs over v0.17 and keeps
 all data and settings. Not run on a device or emulator (no Limrun); verified by a clean release build,
 `:app:testReleaseUnitTest` (new `V18UpdaterTest`: version compare) and `apksigner verify`.
 

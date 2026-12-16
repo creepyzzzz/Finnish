@@ -1,14 +1,26 @@
+# Gradle / build output
 .gradle/
 build/
 app/build/
-local.properties
-*.jks
-*.keystore
+.kotlin/
+out/
+
+# IDE
 .idea/
 *.iml
-.kotlin/
-*.apk
-*.aab
-keystore.properties
+
+# Local machine config
+local.properties
+
+# Signing: keystores, keys and their properties files (never commit)
+*.jks
+*.keystore
 *.p12
 *.pem
+keystore.properties
+*.keystore.properties
+*signing*.properties
+
+# Release artifacts
+*.apk
+*.aab

@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in Finnish does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report this. Please check the latest release first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Today
+        2. Swipe a task to the right
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Shown at the bottom of Settings.
+      placeholder: "0.18.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: "e.g. Pixel 8, OPPO K13 5G"
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      description: Add the skin if your phone has one (One UI, ColorOS, MIUI...).
+      placeholder: "e.g. Android 15 / ColorOS 15"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Where did you install the app from?
+      options:
+        - GitHub Releases
+        - Built from source
+        - CI artifact
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, recordings or logs
+      description: Optional. Drag files here. Please remove anything personal.

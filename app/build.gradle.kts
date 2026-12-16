@@ -6,6 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("io.github.takahirom.roborazzi") // test only: README screenshots
 }
 
 // Release signing (v0.8.0): a keystore.properties file OUTSIDE the repo (storeFile, storePassword, keyAlias,
@@ -69,6 +70,8 @@ android {
     }
     androidResources { noCompress += listOf("wav") }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    // Test only: Robolectric needs the merged resources for the README screenshot tests (app/src/test/.../screenshots).
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -114,4 +117,26 @@ dependencies {
 
     // v0.14.0: plain JVM unit tests (scheduling helpers, widget model, reorder keys). No device needed.
     testImplementation("junit:junit:4.13.2")
+
+    // Test only: README screenshots on the JVM (no emulator). Run with
+    // ./gradlew :app:recordRoborazziDebug -Pscreenshots
+    testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test:core-ktx:1.6.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
 }
+
+// Screenshot tests are slow and only feed the README: they run only with -Pscreenshots.
+tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("screenshots")) exclude("**/screenshots/**")
+    maxHeapSize = "2g"
+    // Optional offline Robolectric: -Probolectric.deps=<dir with android-all-instrumented jars>.
+    (project.findProperty("robolectric.deps") as String?)?.let {
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", it)
+    }
+}
+
+roborazzi { outputDir.set(layout.projectDirectory.dir("build/roborazzi")) }
