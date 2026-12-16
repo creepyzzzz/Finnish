@@ -76,7 +76,7 @@ class ReadmeScreenshots {
         compose.mainClock.autoAdvance = false
         settle(3000)
 
-        for (theme in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        for (theme in listOf(ThemeMode.Light)) { // README uses light images only (v0.19)
             graph.settingsController.set { it.copy(theme = theme) }
             val t = theme.name.lowercase()
             tab("Today"); settle(1500)
@@ -140,18 +140,20 @@ class ReadmeScreenshots {
         var left = ms
         while (left > 0) {
             compose.mainClock.advanceTimeBy(50)
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            // Robolectric's clock moves with Compose's, so postDelayed work (v0.19 sheet and tick timing) runs on time.
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS)
             Thread.sleep(10)
             left -= 50
         }
     }
 
     private fun tap(at: Offset) {
-        compose.onRoot().performTouchInput { down(at); advanceEventTime(90); up() }
+        compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].performTouchInput { down(at); advanceEventTime(90); up() }
     }
 
     private fun shot(name: String) {
-        compose.onRoot().captureRoboImage("$out/$name.png")
+        // The whole screen (sheets draw in their own window).
+        com.github.takahirom.roborazzi.captureScreenRoboImage("$out/$name.png")
     }
 
     /** Sample data: a believable week of NEET study, real NCERT chapter names. */
