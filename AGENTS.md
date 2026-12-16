@@ -751,3 +751,57 @@ build again (stale daemon classloader).
   the chip is accent (bell + time), tapping it reopens the wheels, Remove (in the panel) and the x beside it clear it.
 - Icon added: DocOnDoc (Framework7 `doc_on_doc`, MIT, `work/gen_icons.py`).
 - Untested on a device: everything above (gesture timing, the morph at 120 Hz, the time popover in the + sheet).
+
+## v0.16.0 changes (16 Dec 2026)
+
+Built on v0.15.0 (versionCode 16, versionName 0.16.0, DB still v4: no schema change). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.15 and keeps
+all data. Not run on a device or emulator (no Limrun); verified by a clean release build and `:app:testReleaseUnitTest`.
+
+- **Pickers under the keyboard, root cause**: the + sheet's Date field (`MochiDateField`) and Time chip
+  (`MochiPopoverButton`) open Mochi popovers, which are window popups anchored to the chip and placed below it. The
+  sheet sits right on top of the keyboard, so "below the chip" is the keyboard's area and the IME window covers the
+  popup. Fix: no popovers in the sheet any more.
+- **New picker flow** (`AddTaskSheet.kt`, iOS Reminders quick-add style, keyboard and picker share one space):
+  - The Date chip (calendar icon, "Date" or "Tue, 22 Dec") and the Time chip (clock / bell + time) are `MochiChip`s.
+    Tapping one clears focus (keyboard goes down) and opens `PickerDock` at the bottom of the sheet, outside the
+    form's scroll: Mochi's `MochiCalendar` (month view) or `TimeWheels` (Mochi `MochiTimePicker`, 5-minute steps, on a
+    draft; Cancel / Remove + Set).
+  - Height: `SheetSpace.gap` = how far the keyboard pushes the sheet up from its resting place (written by
+    GooeyAddSheet's layout from the IME inset every frame). `PickerDock` height = (P - K) x open + (K - gap), clamped
+    0..P (P = picker height, K = gap when the picker opened, open = critically damped spring 420 / close 520, x speed^2).
+    The keyboard's own animation drives the trade, so the sheet's top edge stays put while keyboard and picker swap;
+    only the extra height the picker needs springs. Closing is also capped at P x open, so it shrinks even if the
+    keyboard does not come back. Date <-> Time switch = AnimatedContent with a spring size transform. Layout phase only.
+    The sheet stays above the tab bar / nav bar (its resting place) and above the IME as before; nothing is a popup.
+  - Tapping a day sets it and (after 220 ms, so the selection lands) closes the dock and refocuses the title with the
+    keyboard. Set does the same. Cancel / Remove too. Tapping the same chip again toggles back to the keyboard.
+    Tapping the title or a subtask field while a picker is open closes the picker (focus brings the keyboard).
+    Back closes an open picker first. Quick chips (Today, Tomorrow, This weekend, Next week) only set the day.
+  - The edit flow is the same sheet. The widget quick-add (`QuickAddActivity`) has only Today / Tomorrow chips (no
+    pickers), which never touch the keyboard: unchanged.
+- **Task reorder looked bad, root cause** (owner's recording, 16 Dec): each task is its own lazy item drawing its own
+  slice of the card (top-rounded / square / bottom-rounded, linked across the list's item spacing). sh.calvin.reorderable
+  moved the live lazy order during the drag, so slices swapped shapes mid-drag, the lifted item kept its slice shape
+  and spacing cut (it was squashed to a thin sliver with a shadow), the card split into pieces with white gaps, the
+  dividers stayed, and finished tasks were not reorderable at all.
+- **Fix: tasks use RowReorder (the subtask model)** in a new card mode: `neetListSection(reorder = SectionReorder(...))`
+  puts `Modifier.rowReorder(..., card = RowCard(restShape, corner, lastIndex))` on each slice (inside its spacing cut,
+  outside the card) and `rowReorderZ` on the lazy item root. The lazy order is NOT changed during the drag (rows glide
+  by translation; the order is saved on drop, as for subtasks). Card mode: row positions in the root frame; the lifted
+  slice = solid card colour, card-corner shape, 1.03, 14 dp shadow, on top (z 1); a gliding slice paints its own resting
+  slice under it and is clipped to the whole card's outline in its moved frame (a middle slice gliding into the first
+  slot takes the top corners); the first-drawn row paints the lifted row's resting slot (card stays whole; the hole is
+  card-coloured, like subtasks); rows gliding down draw above the rows below them (z 0.5+, nearest the top last). The
+  section's dividers fade while a row is lifted. An open swipe row is closed when a row lifts (it makes cards clip).
+  Same sounds, same long-press time. A list with its subtasks open drags as one block (one lazy item). Open tasks and
+  finished tasks (Done section) reorder within their own group (`openReorder` / `doneReorder`; `TaskRepository.reorder`).
+  Disabled while the inline "new subtask" field is open. sh.calvin.reorderable stays for the Edit order page only.
+- **Nested press**: a subtask row sits inside a reorderable task slice; `RowPressClaim` lets the innermost enabled row
+  own a long press (Initial pass runs outer to inner), so holding a subtask lifts the subtask, not the task.
+- **Drop flash fixed** (tasks and subtasks): `RowReorderState.release` hands the new order over, waits one frame
+  (`withFrameNanos`), then switches to the settle, so the new layout and the settle start in the same frame.
+- Copies from a past day: unchanged (only unfinished subtasks come along).
+- Known limits: no auto-scroll while dragging a task (the row is held within the tasks on screen); untested on a
+  device: the dock's keyboard trade on ColorOS's keyboard animation, MochiCalendar tap-to-close timing, card-mode
+  drawing at 120 Hz, long-press vs swipe timing.

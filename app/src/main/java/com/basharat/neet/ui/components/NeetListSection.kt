@@ -86,10 +86,10 @@ fun LazyListScope.neetListSection(
     footer: String? = null,
     colors: MochiListColors? = null,
     /**
-     * v0.14.0: wraps each row's whole lazy item (segment included), given the item's lazy key. Today uses it for
-     * drag-to-reorder (sh.calvin.reorderable's ReorderableItem must be the item's root to lift it above its siblings).
+     * v0.16.0: long-press drag-to-reorder of this section's rows (Today's tasks), on the same RowReorder model as
+     * subtasks. The row keys given to `rows(key = ...)` are the reorder keys; indexes are section positions.
      */
-    wrap: (@Composable androidx.compose.foundation.lazy.LazyItemScope.(key: Any, content: @Composable () -> Unit) -> Unit)? = null,
+    reorder: SectionReorder? = null,
     content: MochiListSectionScope.() -> Unit,
 ) {
     val rows = Rows().apply(content)
@@ -114,15 +114,11 @@ fun LazyListScope.neetListSection(
             contentType = { i -> SectionRowType(iv.contentType(i)) },
         ) { i ->
             val index = iv.start + i
-            val segment: @Composable () -> Unit = {
-                Segment(key, index, index == 0, index == total - 1, header.takeIf { index == 0 }, footer.takeIf { index == total - 1 }, colors) {
-                    iv.content(i)
-                }
-            }
-            if (wrap == null) {
-                segment()
-            } else {
-                wrap(sectionKey(key, iv.key?.invoke(i)?.toString() ?: "#${iv.start + i}"), segment)
+            Segment(
+                key, index, index == 0, index == total - 1, header.takeIf { index == 0 }, footer.takeIf { index == total - 1 }, colors,
+                reorder = reorder, rowKey = iv.key?.invoke(i), lastIndex = total - 1,
+            ) {
+                iv.content(i)
             }
         }
     }
@@ -201,6 +197,9 @@ private fun Segment(
     header: String?,
     footer: String?,
     colors: MochiListColors?,
+    reorder: SectionReorder? = null,
+    rowKey: Any? = null,
+    lastIndex: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val c = colors ?: MochiListDefaults.colors()
@@ -223,14 +222,25 @@ private fun Segment(
     val clip = remember { CardClip() }
     clip.shape = shape
     val dividers = remember { SegmentDividers() }
-    val cardModifier = (if (last) Modifier else Modifier.coverSpacing(spacing)).onPlaced { clip.coords = it }
-    Column(Modifier.fillMaxWidth()) {
+    val r = reorder?.takeIf { rowKey != null }
+    // v0.16.0: the reorder node sits just inside the slice's spacing cut (so it measures the whole visible slice,
+    // spacing included) and outside the card, so the slice (card colour, row, dividers) lifts and glides whole; the
+    // lazy item root takes the draw order (lifted row on top).
+    val reorderModifier = if (r != null) {
+        val rowCard = remember(shape, r.corner, lastIndex) { RowCard(shape, r.corner, lastIndex) }
+        Modifier.rowReorder(r.state, rowKey!!, index, r.color, r.liftShape, r.enabled, rowCard)
+    } else {
+        Modifier
+    }
+    val cardModifier = (if (last) Modifier else Modifier.coverSpacing(spacing)).then(reorderModifier).onPlaced { clip.coords = it }
+    val dragging = r?.state?.isDragging == true
+    Column(Modifier.fillMaxWidth().then(if (r != null) Modifier.rowReorderZ(r.state, rowKey!!) else Modifier)) {
         // v0.13.0: headers fade (and blur) as they pass under the top bar, never sitting beside the small title.
         if (header != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionHeader(header, color = c.secondary) }
         ListCardImpl(
             modifier = cardModifier,
             colors = c,
-            showDividers = !dividers.hidden,
+            showDividers = !dividers.hidden && !dragging,
             animateHeight = false,
             shape = shape,
             topEdge = first,

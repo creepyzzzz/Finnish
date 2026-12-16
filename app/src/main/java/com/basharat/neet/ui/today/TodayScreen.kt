@@ -68,6 +68,8 @@ import com.basharat.neet.ui.components.KeepKeyboardOnAutoScroll
 import com.basharat.neet.ui.components.LocalRowLift
 import com.basharat.neet.ui.components.LocalSegmentDividers
 import com.basharat.neet.ui.components.RowLift
+import com.basharat.neet.ui.components.RowReorderState
+import com.basharat.neet.ui.components.SectionReorder
 import com.basharat.neet.ui.components.rememberRowReorderState
 import com.basharat.neet.ui.components.rowReorder
 import com.basharat.neet.ui.components.LocalConfetti
@@ -91,9 +93,6 @@ import com.basharat.neet.ui.theme.LocalSettings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.roundToInt
-import sh.calvin.reorderable.ReorderableCollectionItemScope
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.MochiKeyboardToolbar
@@ -137,20 +136,6 @@ internal class CheckAnchor {
         return c.localToRoot(Offset(c.size.width / 2f, c.size.height / 2f))
     }
 }
-
-/** v0.14.0: the drag handle of the lazy item a task row lives in (drag-to-reorder), or null outside one. */
-@Stable
-private class RowDrag(val scope: ReorderableCollectionItemScope, val onStart: () -> Unit, val onStop: () -> Unit)
-
-private val LocalRowDrag = staticCompositionLocalOf<RowDrag?> { null }
-
-/** Long press lifts the row for reordering (calvin's handle), on the task's header row only. */
-@Composable
-private fun Modifier.rowDrag(): Modifier {
-    val d = LocalRowDrag.current ?: return this
-    return with(d.scope) { this@rowDrag.longPressDraggableHandle(onDragStarted = { d.onStart() }, onDragStopped = { d.onStop() }) }
-}
-
 
 /*
  * Today tab. Main job: see and finish today's general tasks. Focal point: the task list, under the progress view
@@ -307,74 +292,50 @@ fun TodayScreen(
         )
     }
 
-    // ---- v0.14.0 drag-to-reorder of today's open tasks (sh.calvin.reorderable on the lazy list).
-    // While a drag runs the list shows [order]; on drop it is saved, then cleared once Room shows the same order.
+    // ---- v0.16.0 drag-to-reorder of today's tasks: the same RowReorder model as subtasks (lift 1.03, card colour,
+    // shadow, the others glide aside, sounds), one state per group (open tasks; finished tasks among themselves).
+    // While a drop is being saved the list shows the local order; it is cleared once Room shows the same order.
     var order by remember { mutableStateOf<List<Long>?>(null) }
-    var dragging by remember { mutableStateOf(false) }
-    val open: ImmutableList<TaskUi> = remember(state.open, order) {
-        val o = order ?: return@remember state.open
-        val byId = state.open.associateBy { it.id }
-        (o.mapNotNull { byId[it] } + state.open.filter { it.id !in o }).toImmutableList()
+    var doneOrder by remember { mutableStateOf<List<Long>?>(null) }
+    fun ordered(list: ImmutableList<TaskUi>, o: List<Long>?): ImmutableList<TaskUi> {
+        if (o == null) return list
+        val byId = list.associateBy { it.id }
+        return (o.mapNotNull { byId[it] } + list.filter { it.id !in o }).toImmutableList()
     }
-    LaunchedEffect(state.open, dragging) {
-        if (!dragging && order != null && state.open.map { it.id } == order) order = null
-    }
-    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val todayPrefix = sectionKey("today", "")
-    val reorder = rememberReorderableLazyListState(
-        lazyListState = listState,
-        scrollThresholdPadding = PaddingValues(top = status + 56.dp, bottom = navBottom + 80.dp),
-    ) { from, to ->
-        val a = (from.key as? String)?.takeIf { it.startsWith(todayPrefix) }?.removePrefix(todayPrefix)?.toLongOrNull() ?: return@rememberReorderableLazyListState
-        val b = (to.key as? String)?.takeIf { it.startsWith(todayPrefix) }?.removePrefix(todayPrefix)?.toLongOrNull() ?: return@rememberReorderableLazyListState
-        val ids = (order ?: open.map { it.id }).toMutableList()
-        val i = ids.indexOf(a)
-        val j = ids.indexOf(b)
-        if (i < 0 || j < 0) return@rememberReorderableLazyListState
-        ids.add(j, ids.removeAt(i))
+    val open: ImmutableList<TaskUi> = remember(state.open, order) { ordered(state.open, order) }
+    val done: ImmutableList<TaskUi> = remember(state.done, doneOrder) { ordered(state.done, doneOrder) }
+    LaunchedEffect(state.open) { if (order != null && state.open.map { it.id } == order) order = null }
+    LaunchedEffect(state.done) { if (doneOrder != null && state.done.map { it.id } == doneOrder) doneOrder = null }
+    val openReorder = rememberRowReorderState { from, to ->
+        if (from == to) return@rememberRowReorderState
+        val ids = open.map { it.id }.toMutableList()
+        if (from !in ids.indices || to !in ids.indices) return@rememberRowReorderState
+        ids.add(to, ids.removeAt(from))
         order = ids
-        feedback.perform(MochiSoundCue.SoftTick, scale = 0.7f)
+        vm.reorder(ids)
     }
-    fun dragStarted() {
-        dragging = true
-        feedback.perform(MochiSoundCue.Pickup)
-    }
-    fun dragStopped() {
-        if (!dragging) return
-        dragging = false
-        feedback.perform(MochiSoundCue.Settle, scale = 0.8f)
-        order?.let { if (it != state.open.map { t -> t.id }) vm.reorder(it) }
+    val doneReorder = rememberRowReorderState { from, to ->
+        if (from == to) return@rememberRowReorderState
+        val ids = done.map { it.id }.toMutableList()
+        if (from !in ids.indices || to !in ids.indices) return@rememberRowReorderState
+        ids.add(to, ids.removeAt(from))
+        doneOrder = ids
+        vm.reorder(ids)
     }
     val corner = cardCorner()
-    val lifted = remember(corner) { MochiRoundedRectangle(corner) }
-    val wrapOpen: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Any, @Composable () -> Unit) -> Unit = { k, content ->
-        ReorderableItem(reorder, key = k, enabled = addTarget == NoTarget) { isDragging ->
-            val lift by animateFloatAsState(if (isDragging) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "lift")
-            val drag = remember(this) { RowDrag(this, ::dragStarted, ::dragStopped) }
-            // v0.15.0: the lifted row drops its grey press highlight at once.
-            val liftedNow = rememberUpdatedState(isDragging)
-            val rowLift = remember { RowLift { liftedNow.value } }
-            CompositionLocalProvider(LocalRowDrag provides drag, LocalRowLift provides rowLift) {
-                Box(
-                    Modifier.graphicsLayer {
-                        val s = 1f + 0.03f * lift
-                        scaleX = s
-                        scaleY = s
-                        shadowElevation = 14.dp.toPx() * lift
-                        shape = lifted
-                        clip = lift > 0.01f
-                    },
-                ) { content() }
-            }
-        }
-    }
+    val liftShape = remember(corner) { MochiRoundedRectangle(corner) }
+    val liftColor = MochiListDefaults.colors().container
+    val openSection = SectionReorder(openReorder, enabled = addTarget == NoTarget, color = liftColor, liftShape = liftShape, corner = corner)
+    val doneSection = SectionReorder(doneReorder, enabled = addTarget == NoTarget, color = liftColor, liftShape = liftShape, corner = corner)
 
     val guide = com.basharat.neet.ui.guide.LocalGuide.current
     val firstTaskId = open.firstOrNull()?.id
 
     @Composable
-    fun Item(task: TaskUi, swipeDone: Boolean) = Column(
+    fun Item(task: TaskUi, swipeDone: Boolean, rows: RowReorderState) = CompositionLocalProvider(
+        // A lifted task never keeps its grey press highlight.
+        LocalRowLift provides remember(rows, task.id) { RowLift { rows.isActive(task.id) } },
+    ) { Column(
         Modifier.barBlur().then(
             if (task.id == firstTaskId) Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.FirstTask) else Modifier,
         ),
@@ -414,7 +375,7 @@ fun TodayScreen(
                 onAddSubtask = if (!task.done) ({ startSubtask(task) }) else null,
             )
         }
-    }
+    } }
 
     Box(Modifier.fillMaxSize()) {
         TabReselect { listState.animateScrollToItem(0) }
@@ -431,9 +392,9 @@ fun TodayScreen(
                 item(key = "progress", contentType = "progress") { ProgressCard(state, planned, Modifier.barBlur()) }
 
                 if (open.isNotEmpty()) {
-                    neetListSection("today", wrap = wrapOpen) {
+                    neetListSection("today", reorder = openSection) {
                         rows(open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
-                            Item(task, swipeDone = true)
+                            Item(task, swipeDone = true, rows = openReorder)
                         }
                     }
                 } else {
@@ -443,10 +404,10 @@ fun TodayScreen(
                     }
                 }
 
-                if (state.done.isNotEmpty() && settings.showCompleted) {
-                    neetListSection("done", header = "Done") {
-                        rows(state.done, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
-                            Item(task, swipeDone = false)
+                if (done.isNotEmpty() && settings.showCompleted) {
+                    neetListSection("done", header = "Done", reorder = doneSection) {
+                        rows(done, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
+                            Item(task, swipeDone = false, rows = doneReorder)
                         }
                     }
                 }
@@ -557,7 +518,6 @@ private fun TaskRow(
             else -> leadingActions(doneAction({ onTick(anchor.center()) }, "Complete"), onEdit)
         },
         dividerInset = taskLineDividerInset(),
-        modifier = Modifier.rowDrag(),
     ) {
         TaskLine(
             title = task.title,
@@ -637,7 +597,6 @@ private fun TaskGroup(
             else -> emptyList()
         },
         dividerInset = taskLineDividerInset(),
-        modifier = Modifier.rowDrag(),
     ) {
         TaskLine(
             title = task.title,

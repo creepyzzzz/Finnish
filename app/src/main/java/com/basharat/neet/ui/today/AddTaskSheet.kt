@@ -36,7 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +61,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.min
 import kotlinx.coroutines.delay
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButtonDefaults
@@ -66,7 +73,6 @@ import ui.feice.mochi.basic.Text
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListSectionFooter
 import ui.feice.mochi.picker.MochiDate
-import ui.feice.mochi.picker.MochiDateField
 import ui.feice.mochi.picker.MochiDateFieldDefaults
 import ui.feice.mochi.picker.MochiTime
 import ui.feice.mochi.theme.MochiTheme
@@ -117,6 +123,7 @@ internal fun AddTaskContent(
     onClose: () -> Unit,
     onAdd: (title: String, subtasks: List<String>, day: LocalDate, minute: Int?) -> Unit,
     onEdit: (target: EditTarget, title: String, day: LocalDate, minute: Int?) -> Unit,
+    space: SheetSpace? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val context = LocalContext.current
@@ -133,6 +140,33 @@ internal fun AddTaskContent(
     val feedback = MochiTheme.feedback
     val editing = target != null
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // v0.16.0: the inline picker that takes the keyboard's place (None = the keyboard's turn).
+    var picker by remember { mutableStateOf(SheetPicker.None) }
+    var timeDraft by remember { mutableIntStateOf(defaultMinute()) }
+
+    /** Picker out; [refocus] = the keyboard comes back on the title so typing carries on. */
+    fun closePicker(refocus: Boolean) {
+        picker = SheetPicker.None
+        if (refocus) {
+            runCatching { titleFocus.requestFocus() }
+            keyboard?.show()
+        }
+    }
+
+    /** Picker in, keyboard out: the picker opens in the space the keyboard leaves (see [PickerDock]). */
+    fun openPicker(p: SheetPicker) {
+        if (picker == p) {
+            closePicker(refocus = true)
+            return
+        }
+        if (picker == SheetPicker.None) space?.captureKeyboard()
+        if (p == SheetPicker.Time) timeDraft = minute ?: defaultMinute()
+        picker = p
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
 
     fun reset() {
         title = ""
@@ -193,17 +227,21 @@ internal fun AddTaskContent(
             delay(200)
             runCatching { titleFocus.requestFocus() }
         } else {
+            picker = SheetPicker.None
             focusManager.clearFocus()
             delay(400)
             reset()
         }
     }
+    // Back closes an open picker first (and brings the keyboard back), then the sheet.
+    BackHandler(enabled = open && picker != SheetPicker.None) { closePicker(refocus = true) }
 
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp)) {
     Column(
         Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp),
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState()),
     ) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             MochiBarIconButton(
@@ -239,6 +277,8 @@ internal fun AddTaskContent(
                     focusRequester = titleFocus,
                     imeAction = ImeAction.Done,
                     onReturn = { save(close = editing) },
+                    // Tapping the title while a picker is open: picker away, keyboard up (focus brings it).
+                    onFocused = { if (picker != SheetPicker.None) closePicker(refocus = false) },
                 )
                 if (!editing) {
                     drafts.forEachIndexed { i, draft ->
@@ -258,6 +298,7 @@ internal fun AddTaskContent(
                                 focusRequester = focus,
                                 imeAction = ImeAction.Next,
                                 onReturn = { if (draft.text.isBlank()) save(close = false) else addDraft() },
+                                onFocused = { if (picker != SheetPicker.None) closePicker(refocus = false) },
                             )
                         }
                     }
@@ -292,8 +333,11 @@ internal fun AddTaskContent(
                     today = today,
                     day = day,
                     minute = minute,
+                    picker = picker,
+                    // Quick chips only set the day: the keyboard (or an open picker) stays as it is.
                     onDay = { day = it },
                     onMinute = ::setTime,
+                    onOpenPicker = ::openPicker,
                 )
             }
             MochiListSectionFooter(
@@ -305,7 +349,45 @@ internal fun AddTaskContent(
             )
         }
     }
+        // v0.16.0: the date / time picker, inline at the bottom of the sheet where the keyboard was.
+        PickerDock(picker = picker, space = space) { p ->
+            when (p) {
+                SheetPicker.Date -> ui.feice.mochi.picker.MochiCalendar(
+                    selection = ui.feice.mochi.picker.MochiDateSelection.Single(MochiDate.ofEpochDay(day.toEpochDay())),
+                    onSelectionChange = { sel ->
+                        val d = (sel as? ui.feice.mochi.picker.MochiDateSelection.Single)?.date ?: return@MochiCalendar
+                        day = LocalDate.ofEpochDay(d.epochDay)
+                        // Let the selection circle land, then hand back to the keyboard.
+                        scope.launch {
+                            delay(220)
+                            if (picker == SheetPicker.Date) closePicker(refocus = true)
+                        }
+                    },
+                    min = MochiDate.ofEpochDay(today.toEpochDay()),
+                    max = MochiDate.ofEpochDay(today.plusYears(2).toEpochDay()),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+                SheetPicker.Time -> TimeWheels(
+                    draft = timeDraft,
+                    set = minute != null,
+                    onDraft = { timeDraft = it },
+                    onCancel = {
+                        if (minute != null) setTime(null)
+                        closePicker(refocus = true)
+                    },
+                    onSet = {
+                        setTime(timeDraft)
+                        closePicker(refocus = true)
+                    },
+                )
+                SheetPicker.None -> Unit
+            }
+        }
+    }
 }
+
+/** v0.16.0: which inline picker holds the keyboard's place. */
+internal enum class SheetPicker { None, Date, Time }
 
 private val ChipDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
 
@@ -318,8 +400,10 @@ private fun ScheduleRow(
     today: LocalDate,
     day: LocalDate,
     minute: Int?,
+    picker: SheetPicker,
     onDay: (LocalDate) -> Unit,
     onMinute: (Int?) -> Unit,
+    onOpenPicker: (SheetPicker) -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
     val quick = remember(today) { QuickDay.entries.mapNotNull { q -> q.day(today)?.let { q to it } } }
@@ -333,22 +417,24 @@ private fun ScheduleRow(
             quick.forEach { (q, d) ->
                 MochiChip(label = q.label, selected = d == day, onClick = { onDay(d) })
             }
-            // Any other date: Mochi's compact date field (iOS .compact) opens its month calendar.
-            MochiDateField(
-                date = MochiDate.ofEpochDay(day.toEpochDay()),
-                onDateChange = { onDay(LocalDate.ofEpochDay(it.epochDay)) },
-                min = MochiDate.ofEpochDay(today.toEpochDay()),
-                max = MochiDate.ofEpochDay(today.plusYears(2).toEpochDay()),
-                format = { d -> if (custom) LocalDate.ofEpochDay(d.epochDay).format(ChipDate) else "Date" },
-                colors = if (custom) {
-                    MochiDateFieldDefaults.colors(container = cs.primary, content = cs.onPrimary, activeContent = cs.onPrimary)
-                } else {
-                    MochiDateFieldDefaults.colors()
-                },
-                modifier = Modifier.semantics { contentDescription = "Pick a date" },
+            // v0.16.0: any other date = the month calendar, inline where the keyboard was (no popover under the IME).
+            MochiChip(
+                label = if (custom) day.format(ChipDate) else "Date",
+                selected = custom,
+                onClick = { onOpenPicker(SheetPicker.Date) },
+                leadingIcon = { SFIcon(SFIcons.Calendar, size = 16.dp) },
+                modifier = Modifier.semantics { contentDescription = if (custom) "Date ${day.format(ChipDate)}, change" else "Pick a date" },
             )
-            // v0.15.0: "Time" opens Mochi's time wheels straight away; nothing is set until Set is tapped.
-            TimeChip(minute = minute, onMinute = onMinute)
+            // "Time" opens the wheels inline the same way; nothing is set until Set is tapped.
+            val timeLabel = MochiDateFieldDefaults.timeFormatter()
+            val label = minute?.let { timeLabel(MochiTime(it / 60, it % 60)) } ?: "Time"
+            MochiChip(
+                label = label,
+                selected = minute != null,
+                onClick = { onOpenPicker(SheetPicker.Time) },
+                leadingIcon = { SFIcon(if (minute != null) SFIcons.BellFill else SFIcons.Clock, size = 16.dp) },
+                modifier = Modifier.semantics { contentDescription = if (minute != null) "Time $label, change" else "Add a time" },
+            )
             if (minute != null) {
                 MochiIconButton(
                     onClick = { onMinute(null) },
@@ -360,81 +446,35 @@ private fun ScheduleRow(
     }
 }
 
-/**
- * v0.15.0: the time chip. A Mochi popover button (the same pill and grow-into-panel motion as the Date field) whose
- * panel holds Mochi's time wheels on a DRAFT time: the next round hour when no time is set yet (see [defaultMinute]),
- * else the current time. Set = keep it; Cancel or a tap outside = nothing changes (an unset task stays without a
- * time). With a time set the chip shows it in the accent (bell + "6:00 PM"); tapping it reopens the wheels, and both
- * the panel's Remove and the x beside the chip clear it.
- */
+/** v0.16.0: the time wheels in the dock (5-minute steps) on a draft, with Cancel / Remove and Set. */
 @Composable
-private fun TimeChip(minute: Int?, onMinute: (Int?) -> Unit) {
+private fun TimeWheels(draft: Int, set: Boolean, onDraft: (Int) -> Unit, onCancel: () -> Unit, onSet: () -> Unit) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
-    var open by remember { mutableStateOf(false) }
-    var draft by remember { mutableIntStateOf(minute ?: defaultMinute()) }
-    val set = minute != null
-    val format = MochiDateFieldDefaults.timeFormatter()
-    val label = if (minute != null) format(MochiTime(minute / 60, minute % 60)) else "Time"
-    val container = if (set) cs.primary else ui.feice.mochi.theme.MochiDefaults.fill().compositeOver(ui.feice.mochi.theme.MochiDefaults.groupedContainer().copy(alpha = 1f))
-    val content = if (set) cs.onPrimary else cs.onSurface
-    ui.feice.mochi.basic.MochiPopoverButton(
-        expanded = open,
-        onExpandedChange = {
-            // Each opening starts from the saved time, or a fresh suggestion.
-            if (it && !open) draft = minute ?: defaultMinute()
-            open = it
-        },
-        width = 280.dp,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-        colors = ui.feice.mochi.basic.MochiDropdownDefaults.dropdownColors(buttonColor = container, buttonContentColor = content),
-        behavior = ui.feice.mochi.basic.MochiDropdownDefaults.behavior(align = ui.feice.mochi.basic.MochiAlign.End),
-        buttonPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        buttonMinHeight = 34.dp,
-        modifier = Modifier.semantics { contentDescription = if (set) "Time $label, change" else "Add a time" },
-        popover = {
-            ui.feice.mochi.picker.MochiTimePicker(
-                time = MochiTime(draft / 60, draft % 60),
-                onTimeChange = { t -> draft = t.hour * 60 + t.minute },
-                modifier = Modifier.fillMaxWidth(),
-                minuteInterval = 5,
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ui.feice.mochi.basic.MochiButton(
-                    onClick = {
-                        if (set) onMinute(null)
-                        open = false
-                    },
-                    modifier = Modifier.weight(1f),
-                    style = MochiButtonStyle.Tonal,
-                ) {
-                    Text(
-                        if (set) "Remove" else "Cancel",
-                        style = styles.body.emphasized(),
-                        color = if (set) ui.feice.mochi.ios.LocalIosPalette.current.red else cs.primary,
-                        maxLines = 1,
-                    )
-                }
-                ui.feice.mochi.basic.MochiButton(
-                    onClick = {
-                        onMinute(draft)
-                        open = false
-                    },
-                    modifier = Modifier.weight(1f),
-                    style = MochiButtonStyle.Filled,
-                ) {
-                    Text("Set", style = styles.body.emphasized(), color = cs.onPrimary, maxLines = 1)
-                }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+        ui.feice.mochi.picker.MochiTimePicker(
+            time = MochiTime(draft / 60, draft % 60),
+            onTimeChange = { t -> onDraft(t.hour * 60 + t.minute) },
+            modifier = Modifier.fillMaxWidth(),
+            minuteInterval = 5,
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ui.feice.mochi.basic.MochiButton(onClick = onCancel, modifier = Modifier.weight(1f), style = MochiButtonStyle.Tonal) {
+                Text(
+                    if (set) "Remove" else "Cancel",
+                    style = styles.body.emphasized(),
+                    color = if (set) ui.feice.mochi.ios.LocalIosPalette.current.red else cs.primary,
+                    maxLines = 1,
+                )
             }
-        },
-    ) {
-        SFIcon(if (set) SFIcons.BellFill else SFIcons.Clock, tint = content, size = 16.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = styles.body, color = content, maxLines = 1)
+            ui.feice.mochi.basic.MochiButton(onClick = onSet, modifier = Modifier.weight(1f), style = MochiButtonStyle.Filled) {
+                Text("Set", style = styles.body.emphasized(), color = cs.onPrimary, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -448,6 +488,7 @@ private fun SheetField(
     focusRequester: FocusRequester,
     imeAction: ImeAction,
     onReturn: () -> Unit,
+    onFocused: () -> Unit = {},
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -472,7 +513,10 @@ private fun SheetField(
                     onValueChange(v)
                 }
             },
-            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onFocusChanged { if (it.isFocused) onFocused() },
             textStyle = styles.body.copy(color = cs.onSurface),
             cursorBrush = SolidColor(cs.primary),
             singleLine = true,
@@ -487,5 +531,103 @@ private fun SheetField(
                 }
             },
         )
+    }
+}
+
+/**
+ * v0.16.0: how much of the screen the keyboard takes below the sheet's resting place (window px), written by
+ * GooeyAddSheet's layout every frame the IME inset moves, read by [PickerDock] in layout only.
+ */
+@androidx.compose.runtime.Stable
+internal class SheetSpace {
+    /** The keyboard's share right now: 0 with the keyboard down, its full share with it up. */
+    var gap by androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    /** [gap] at the moment a picker took over from the keyboard (0 when the keyboard was already down). */
+    var captured = 0f
+        private set
+
+    fun captureKeyboard() {
+        captured = gap
+    }
+}
+
+/**
+ * v0.16.0: the inline date / time picker at the bottom of the sheet, sharing one space with the keyboard the way
+ * iOS swaps a keyboard for an input view. Its height is driven by two things at once:
+ * - the keyboard's own animation: as the keyboard goes down by d, the dock grows by d (and the reverse when the
+ *   keyboard comes back), so the sheet's top edge does not move while they trade places;
+ * - a spring ([open]) for whatever the picker needs beyond the keyboard's share (the sheet grows up by that) and for
+ *   the case with no keyboard to trade with.
+ * Visible height = (P - K) * open + (K - gap), clamped to 0..P, where P = the picker's height and K = the keyboard's
+ * share when the picker opened. Layout phase only; the content is clipped and revealed from the top, fading in.
+ * Switching Date <-> Time keeps the dock open and springs between the two heights (AnimatedContent size).
+ */
+@Composable
+internal fun PickerDock(
+    picker: SheetPicker,
+    space: SheetSpace?,
+    content: @Composable (SheetPicker) -> Unit,
+) {
+    val reduce = ui.feice.mochi.anim.mochiReduceMotion()
+    val speed = LocalSettings.current.speed.factor
+    val open = remember { androidx.compose.animation.core.Animatable(0f) }
+    val last = remember { arrayOf(SheetPicker.None) }
+    if (picker != SheetPicker.None) last[0] = picker
+    val showing = if (picker != SheetPicker.None) picker else last[0]
+    val wanted = picker != SheetPicker.None
+    LaunchedEffect(wanted, reduce) {
+        val goal = if (wanted) 1f else 0f
+        if (reduce) {
+            open.snapTo(goal)
+        } else {
+            // Close a touch quicker than open; both critically damped so the sheet edge never bounces.
+            open.animateTo(
+                goal,
+                spring(dampingRatio = 1f, stiffness = (if (wanted) 420f else 520f) * speed * speed, visibilityThreshold = 0.001f),
+            )
+        }
+    }
+    val mounted by remember { androidx.compose.runtime.derivedStateOf { open.value > 0f } }
+    if (!wanted && !mounted) return
+    androidx.compose.ui.layout.Layout(
+        content = {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val o = open.value
+                        alpha = ((o - 0.1f) / 0.6f).coerceIn(0f, 1f)
+                    },
+            ) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = showing,
+                    transitionSpec = {
+                        (
+                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180, delayMillis = 60)) togetherWith
+                                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                            ) using androidx.compose.animation.SizeTransform(clip = false) { _, _ ->
+                            spring(dampingRatio = 1f, stiffness = 420f * speed * speed, visibilityThreshold = IntSize(1, 1))
+                        }
+                    },
+                    label = "picker",
+                ) { p -> content(p) }
+            }
+        },
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
+    ) { ms, c ->
+        val p = ms.first().measure(c.copy(minHeight = 0))
+        val full = p.height.toFloat()
+        val k = space?.captured ?: 0f
+        val gap = space?.gap ?: 0f
+        val o = open.value
+        val traded = (full - k) * o + (k - gap)
+        val visible = when {
+            !wanted && o <= 0.001f -> 0f
+            // Closing: never taller than the spring allows, so it also shrinks if the keyboard does not come back.
+            !wanted -> min(traded, full * o)
+            else -> traded
+        }.coerceIn(0f, full)
+        layout(p.width, visible.toInt()) { p.place(0, 0) }
     }
 }

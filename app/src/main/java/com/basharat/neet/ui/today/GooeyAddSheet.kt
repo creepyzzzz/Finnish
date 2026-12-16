@@ -165,6 +165,8 @@ fun GooeyAddSheet(
     val minTop = with(density) { 12.dp.toPx() }
     // Content size is measured in layout; the draw lambdas read it.
     val geo = remember { SheetGeo() }
+    // v0.16.0: the keyboard's share below the sheet, for the inline date / time picker (PickerDock).
+    val space = remember { SheetSpace() }
     val clip = remember { Path() }
 
     fun progress(): Float = sides.value
@@ -275,7 +277,7 @@ fun GooeyAddSheet(
                             },
                         ),
                 ) {
-                    AddTaskContent(open = state.open, target = state.target, onClose = { state.hide() }, onAdd = onAdd, onEdit = onEdit)
+                    AddTaskContent(open = state.open, target = state.target, onClose = { state.hide() }, onAdd = onAdd, onEdit = onEdit, space = space)
                 }
             },
         ) { m, c ->
@@ -283,7 +285,10 @@ fun GooeyAddSheet(
             val h = c.maxHeight
             val a = anchor.rect
             val imeBottom = ime.getBottom(this).toFloat()
-            val bottomLimit = min(if (a == Rect.Zero) h - margin * 8f else a.top - margin, h - imeBottom - margin)
+            val restBottom = if (a == Rect.Zero) h - margin * 8f else a.top - margin
+            val bottomLimit = min(restBottom, h - imeBottom - margin)
+            // How far the keyboard pushes the sheet up from its resting place right now (0 with it down).
+            space.gap = (restBottom - bottomLimit).coerceAtLeast(0f)
             val topLimit = status.getTop(this) + minTop
             val sheetW = (w - margin * 2f).toInt().coerceAtLeast(0)
             val maxH = (bottomLimit - topLimit).toInt().coerceAtLeast(0)
