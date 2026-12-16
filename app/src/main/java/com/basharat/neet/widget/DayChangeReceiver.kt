@@ -19,6 +19,8 @@ class DayChangeReceiver : BroadcastReceiver() {
             try {
                 scheduleMidnight(context)
                 WidgetRenderer.renderAll(context)
+                // v0.14.0: reminders are lost on reboot and must follow a clock / zone change.
+                com.basharat.neet.notify.Reminders.sync(context)
             } finally {
                 pending.finish()
             }

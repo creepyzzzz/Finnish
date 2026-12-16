@@ -110,7 +110,7 @@ val LocalSettingsController = staticCompositionLocalOf<SettingsController?> { nu
 
 /** Settings sub-pages (pushed with Mochi's side push). Stored nowhere: names only form routes. */
 enum class SettingsPage(val title: String) {
-    Text("Text & Size"), Shapes("Shapes"), Effects("Effects"), Motion("Motion & Haptics"),
+    Text("Text & Size"), Shapes("Shapes"), Effects("Effects"), Motion("Motion & Sound"),
     Today("Today"), Syllabus("Syllabus"), TabBar("Tab Bar"),
     AppIcon("App Icon"),
     Style("Style"), Advanced("Advanced"),
@@ -215,6 +215,7 @@ val LocalSettingsToast = staticCompositionLocalOf<ui.feice.mochi.basic.MochiToas
 @Composable
 fun SettingsSubPage(page: SettingsPage) {
     if (page == SettingsPage.AppIcon) { AppIconPage(); return }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val ios = LocalIosPalette.current
@@ -327,25 +328,37 @@ fun SettingsSubPage(page: SettingsPage) {
                             }
                             row(key = "reduce") { SwitchRow("Reduce motion", SFIcons.Circle, ios.gray, s.reduceMotion) { v -> c.set { it.copy(reduceMotion = v) } } }
                         }
-                        neetListSection("haptics", header = "Haptics", footer = "The small taps you feel on ticks, swipes, menus and toggles. Tap the preview above to feel the strength.") {
-                            row(key = "on") { SwitchRow("Haptics", SFIcons.Waveform, ios.red, s.haptics) { v -> c.set { it.copy(haptics = v) } } }
-                            row(key = "strength") {
-                                SliderRow("Strength", SFIcons.Waveform, ios.orange, "${s.hapticStrength}%", s.hapticStrength.toFloat(), 20f..150f, 0, enabled = s.haptics) { v ->
-                                    c.set { it.copy(hapticStrength = v.toInt()) }
-                                }
+                        // v0.14.0: sound and vibration are separate. In-app sounds (on by default) play on taps,
+                        // ticks, swipes, menus and the date wheel; vibration is a single switch, off by default.
+                        neetListSection(
+                            "sound",
+                            header = "Sound",
+                            footer = "Soft sounds on ticks, swipes, switches, menus and the date wheel. With \u201cPlay on silent\u201d on, they play even when the phone is on silent or Touch sounds are off.",
+                        ) {
+                            row(key = "on") { SwitchRow("In-app sounds", SFIcons.Speaker, ios.pink, s.sounds) { v -> c.set { it.copy(sounds = v) } } }
+                            row(key = "soundsIgnore") {
+                                SwitchRow("Play on silent", SFIcons.Moon, ios.indigo, s.soundsIgnorePhone && s.sounds, enabled = s.sounds) { v -> c.set { it.copy(soundsIgnorePhone = v) } }
                             }
                         }
-                        // v0.13.0: sounds and haptics can ignore the phone's silent / touch settings (both on by default).
                         neetListSection(
-                            "ignorePhone",
-                            header = "Phone settings",
-                            footer = "On: plays even on silent or with Touch sounds or touch vibration off. Haptics play on: date wheel days and edges, ticking tasks and syllabus cells, swipes, the + button, the 100% celebration, switches, menus and the tab bar.",
+                            "vibration",
+                            header = "Vibration",
+                            footer = if (s.vibration) {
+                                "The phone also vibrates on ticks, swipes, menus and the date wheel. \u201cIgnore phone settings\u201d vibrates even with touch vibration off."
+                            } else {
+                                "Off: the app never vibrates. Sounds still play."
+                            },
                         ) {
-                            row(key = "soundsIgnore") {
-                                SwitchRow("In-app sounds: ignore phone settings", SFIcons.Moon, ios.indigo, s.soundsIgnorePhone) { v -> c.set { it.copy(soundsIgnorePhone = v) } }
-                            }
-                            row(key = "hapticsIgnore") {
-                                SwitchRow("Haptics: ignore phone settings", SFIcons.Waveform, ios.pink, s.hapticsIgnorePhone) { v -> c.set { it.copy(hapticsIgnorePhone = v) } }
+                            row(key = "on") { SwitchRow("Vibration", SFIcons.Waveform, ios.red, s.vibration) { v -> c.set { it.copy(vibration = v) } } }
+                            if (s.vibration) {
+                                row(key = "strength") {
+                                    SliderRow("Strength", SFIcons.Waveform, ios.orange, "${s.hapticStrength}%", s.hapticStrength.toFloat(), 20f..150f, 0) { v ->
+                                        c.set { it.copy(hapticStrength = v.toInt()) }
+                                    }
+                                }
+                                row(key = "hapticsIgnore") {
+                                    SwitchRow("Ignore phone settings", SFIcons.Waveform, ios.pink, s.hapticsIgnorePhone) { v -> c.set { it.copy(hapticsIgnorePhone = v) } }
+                                }
                             }
                         }
                     }
@@ -356,7 +369,15 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "graph") { SwitchRow("Activity graph", SFIcons.Grid, ios.green, s.showGraph) { v -> c.set { it.copy(showGraph = v) } } }
                             row(key = "done") { SwitchRow("Completed tasks", SFIcons.ChecklistFill, ios.indigo, s.showCompleted) { v -> c.set { it.copy(showCompleted = v) } } }
                         }
-                        neetListSection("progressUi", header = "Progress view", footer = "Day grid: recent weeks at a glance. Date wheel: spin through your days; each fills as far as you got.") {
+                        // v0.14.0: a notification at a task's time (set in the + sheet).
+                        neetListSection("remind", header = "Reminders", footer = "A notification at the time you give a task. Tasks without a time never notify.") {
+                            row(key = "on") { SwitchRow("Remind at task time", SFIcons.BellFill, ios.red, s.reminders) { v ->
+                                c.set { it.copy(reminders = v) }
+                                // Re-arm or cancel every reminder at once (after the setting applies).
+                                com.basharat.neet.AppGraph.get(appContext).widgetSync.request()
+                            } }
+                        }
+                        neetListSection("progressUi", header = "Progress view", footer = "Day grid: recent weeks at a glance. Date wheel: spin through your days; each fills as far as you got. Tap a day to see its tasks.") {
                             row(key = "ui") {
                                 SegmentRow("Show", SFIcons.CalendarToday, ios.indigo, ProgressUi.entries.map { it.label }, s.progressUi.ordinal) { i ->
                                     c.set { it.copy(progressUi = ProgressUi.entries[i]) }

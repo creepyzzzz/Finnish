@@ -61,7 +61,7 @@ enum class MenuStyle(val label: String) { Wrap("Grow from button"), Detach("Drop
 
 enum class MenuTrigger(val label: String) { Press("Press"), LongPress("Long press") }
 
-/** Accent colours (light, dark). Index 0 is the shipped iOS indigo. Blue is avoided as default (Physics owns it). */
+/** Accent colours (light, dark). Index 0 was the default until v0.13.0 (indigo); v0.14.0 first installs get Blue. */
 val AccentChoices: List<Triple<String, Long, Long>> = listOf(
     Triple("Indigo", 0xFF5856D6, 0xFF5E5CE6),
     Triple("Purple", 0xFFAF52DE, 0xFFBF5AF2),
@@ -75,24 +75,31 @@ val AccentChoices: List<Triple<String, Long, Long>> = listOf(
     Triple("Graphite", 0xFF8E8E93, 0xFF98989D),
 )
 
+/** Index of Blue in [AccentChoices] (the v0.14.0 first-install accent). */
+const val AccentBlue = 8
+
 /**
- * Every user setting. Defaults are the shipped look (compact iOS proportions). Persisted in Preferences DataStore
- * ("settings"); enums are stored by name, so never rename a constant.
+ * Every user setting. Defaults are the first-install look. Persisted in Preferences DataStore ("settings"); enums are
+ * stored by name, so never rename a constant. A default only applies while its key has never been written, so
+ * changing a default (v0.14.0 did) never changes an existing user's choice: SettingsRepository.update writes every
+ * key, so anyone who ever changed a setting keeps all of theirs.
+ * v0.14.0 first-install defaults: Liquid Glass, Date wheel, Blue accent, Shrink while scrolling on, Medium weight,
+ * 32 pt cards and sheet, in-app sounds on (ignoring phone settings), vibration off.
  */
 @Immutable
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.System,
-    val style: SurfaceStyle = SurfaceStyle.Solid,
+    val style: SurfaceStyle = SurfaceStyle.Glass,
     val glassAdaptive: Boolean = true,
-    val accent: Int = 0,
+    val accent: Int = AccentBlue,
     val size: UiSize = UiSize.Regular,
     val textScale: Int = 100,
     val fullSystemText: Boolean = false,
     val rows: RowDensity = RowDensity.Regular,
-    val weight: WeightStyle = WeightStyle.Regular,
+    val weight: WeightStyle = WeightStyle.Medium,
     val icons: IconStyle = IconStyle.Outline,
-    val cardRadius: Int = 22,
-    val sheetRadius: Int = 30,
+    val cardRadius: Int = 32,
+    val sheetRadius: Int = 32,
     val blur: Boolean = true,
     val progressiveBlur: Boolean = true,
     val blurStrength: Int = 60,
@@ -101,14 +108,25 @@ data class AppSettings(
     val confetti: Boolean = true,
     val confettiAmount: Int = 100,
     val progressFish: Boolean = true,
+    /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
     /** v0.13.0: in-app sounds (the wheel click) ignore silent mode, Touch sounds and the ringer. */
     val soundsIgnorePhone: Boolean = true,
     /** v0.13.0: every haptic goes straight to the Vibrator, ignoring the phone's touch-vibration setting. */
     val hapticsIgnorePhone: Boolean = true,
+    /** v0.14.0: in-app sounds (Mochi's interface sounds + the wheel click). On by default. */
+    val sounds: Boolean = true,
+    /**
+     * v0.14.0: the only switch that lets the app vibrate. Off by default (and for everyone updating: a new key), so
+     * no code path vibrates unless the user turns it on. Strength = [hapticStrength], "ignore phone settings" =
+     * [hapticsIgnorePhone].
+     */
+    val vibration: Boolean = false,
+    /** v0.14.0: a notification at a task's time. */
+    val reminders: Boolean = true,
     val tabLabels: TabLabels = TabLabels.All,
-    val tabCollapse: Boolean = false,
+    val tabCollapse: Boolean = true,
     val menuStyle: MenuStyle = MenuStyle.Wrap,
     val menuTrigger: MenuTrigger = MenuTrigger.Press,
     val showStreak: Boolean = true,
@@ -118,7 +136,7 @@ data class AppSettings(
     val cellShape: CellShape = CellShape.Rounded,
     val weekStart: WeekStart = WeekStart.Monday,
     /** v0.11.0: the day grid (default) or the 3D date wheel at the top of Today. */
-    val progressUi: ProgressUi = ProgressUi.Grid,
+    val progressUi: ProgressUi = ProgressUi.Wheel,
     /** v0.13.0: the date wheel's day tiles (rounded square with continuous corners by default). */
     val wheelTile: WheelTile = WheelTile.Rounded,
     val gridCell: GridCell = GridCell.Regular,
@@ -214,6 +232,9 @@ private fun Preferences.toSettings(): AppSettings {
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
         soundsIgnorePhone = bool("soundsIgnorePhone", d.soundsIgnorePhone),
         hapticsIgnorePhone = bool("hapticsIgnorePhone", d.hapticsIgnorePhone),
+        sounds = bool("sounds", d.sounds),
+        vibration = bool("vibration", d.vibration),
+        reminders = bool("reminders", d.reminders),
         tabLabels = enum("tabLabels", d.tabLabels),
         tabCollapse = bool("tabCollapse", d.tabCollapse),
         menuStyle = enum("menuStyle", d.menuStyle),
@@ -265,6 +286,9 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[intPreferencesKey("hapticStrength")] = hapticStrength
     p[booleanPreferencesKey("soundsIgnorePhone")] = soundsIgnorePhone
     p[booleanPreferencesKey("hapticsIgnorePhone")] = hapticsIgnorePhone
+    p[booleanPreferencesKey("sounds")] = sounds
+    p[booleanPreferencesKey("vibration")] = vibration
+    p[booleanPreferencesKey("reminders")] = reminders
     p[stringPreferencesKey("tabLabels")] = tabLabels.name
     p[booleanPreferencesKey("tabCollapse")] = tabCollapse
     p[stringPreferencesKey("menuStyle")] = menuStyle.name

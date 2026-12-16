@@ -31,6 +31,10 @@ import java.util.Locale
 @Immutable
 data class SubtaskUi(val id: Long, val title: String, val done: Boolean)
 
+/** v0.14.0: what the add / edit sheet edits (null = a new task). [isSub] edits only a subtask's title. */
+@Immutable
+data class EditTarget(val id: Long, val title: String, val day: Long, val minute: Int?, val isSub: Boolean)
+
 /** A general daily task, or a task list (a title with subtasks under it, like Google Tasks). */
 @Immutable
 data class TaskUi(
@@ -40,6 +44,9 @@ data class TaskUi(
     val subtasks: ImmutableList<SubtaskUi> = persistentListOf(),
     /** Subtasks showing. Open lists start expanded, done lists start collapsed. */
     val expanded: Boolean = true,
+    /** v0.14.0: the day it is planned on (epoch day) and its time (minutes after midnight), if any. */
+    val day: Long = 0L,
+    val minute: Int? = null,
 ) {
     val isList: Boolean get() = subtasks.isNotEmpty()
     val subtasksDone: Int get() = subtasks.count { it.done }
@@ -93,6 +100,10 @@ sealed interface TodayEvent {
     data class Deleted(val task: DeletedTask) : TodayEvent
     /** A finished list was reopened by a swipe (all its subtasks unticked). [undo] ticks them again. */
     data class Reopened(val title: String, val undo: () -> Unit) : TodayEvent
+    /** v0.14.0: a task was added to (or moved to) another day than today. */
+    data class Scheduled(val title: String, val whenLabel: String) : TodayEvent
+    /** v0.14.0: tasks moved from the day sheet. */
+    data class Moved(val count: Int, val whenLabel: String) : TodayEvent
 }
 
 private data class Expansion(val collapsedOpen: Set<Long>, val expandedDone: Set<Long>)
@@ -128,6 +139,12 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         build(tasks, day, linger, exp, streak, act)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState())
 
+    /** v0.14.0: top-level task counts on each upcoming day (after today): date wheel / grid markers. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val planned: StateFlow<Map<Long, Int>> = graph.clock.today.distinctUntilChanged().flatMapLatest { d ->
+        graph.tasks.plannedFrom(d.toEpochDay() + 1).map { list -> list.associate { it.day to it.count } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     private data class Quad(val tasks: List<TaskEntity>, val day: LocalDate, val linger: Set<Long>, val exp: Expansion)
 
     private fun build(
@@ -155,11 +172,11 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
             val subs = subsByParent[t.id].orEmpty().map { SubtaskUi(it.id, it.title, it.completedAt != null) }.toImmutableList()
             val lingers = isDone && t.id in linger
             val expanded = if (isDone && !lingers) t.id in exp.expandedDone else t.id !in exp.collapsedOpen
-            val ui = TaskUi(t.id, t.title, isDone, subs, expanded)
+            val ui = TaskUi(t.id, t.title, isDone, subs, expanded, t.dueEpochDay, t.dueMinute)
+            // v0.14.0: Today holds today's tasks only (the query); nothing lands in "earlier" any more.
             when {
-                lingers -> if (t.dueEpochDay < today) earlier += ui else open += ui
+                lingers -> open += ui
                 isDone -> done += ui
-                t.dueEpochDay < today -> earlier += ui
                 else -> open += ui
             }
         }
@@ -178,11 +195,62 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         )
     }
 
-    /** A general task for today; with [subtasks] it becomes a list. */
-    fun add(title: String, subtasks: List<String> = emptyList()) {
+    /** A general task for [day] (today by default) at [minute] (or no time); with [subtasks] it becomes a list. */
+    fun add(title: String, subtasks: List<String> = emptyList(), day: LocalDate = graph.clock.now(), minute: Int? = null) {
         if (title.isBlank()) return
-        viewModelScope.launch { graph.tasks.add(title, subtasks) }
+        viewModelScope.launch {
+            graph.tasks.add(title, subtasks, day, minute)
+            if (day != graph.clock.now()) events.send(TodayEvent.Scheduled(title.trim(), whenLabel(day, minute)))
+        }
     }
+
+    /** v0.14.0: the edit sheet saved (title, and for a task its day and time). */
+    fun edit(target: EditTarget, title: String, day: LocalDate, minute: Int?) {
+        viewModelScope.launch {
+            if (title.isNotBlank() && title.trim() != target.title) graph.tasks.setTitle(target.id, title)
+            if (!target.isSub && (day.toEpochDay() != target.day || minute != target.minute)) {
+                graph.tasks.reschedule(target.id, day, minute)
+                if (day.toEpochDay() != target.day && day != graph.clock.now()) events.send(TodayEvent.Scheduled(title.trim(), whenLabel(day, minute)))
+            }
+        }
+    }
+
+    /** v0.14.0: drag-to-reorder (today's tasks, or one list's subtasks), saved at once. */
+    fun reorder(ids: List<Long>) {
+        viewModelScope.launch { graph.tasks.reorder(ids) }
+    }
+
+    /** v0.14.0: move tasks (from the day sheet) to [day]. */
+    fun moveTo(ids: List<Long>, day: LocalDate) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            graph.tasks.moveTo(ids, day)
+            events.send(TodayEvent.Moved(ids.size, whenLabel(day, null)))
+        }
+    }
+
+    fun today(): LocalDate = graph.clock.now()
+
+    /** v0.14.0: one day's tasks for the day sheet, every list expanded. */
+    fun day(epochDay: Long): Flow<ImmutableList<TaskUi>> = graph.tasks.onDay(epochDay).map { rows ->
+        val subs = rows.filter { it.parentId != null }.groupBy { it.parentId }
+        rows.filter { it.parentId == null }.map { t ->
+            TaskUi(
+                t.id, t.title, t.completedAt != null,
+                subs[t.id].orEmpty().map { SubtaskUi(it.id, it.title, it.completedAt != null) }.toImmutableList(),
+                true, t.dueEpochDay, t.dueMinute,
+            )
+        }.toImmutableList()
+    }
+
+    /** v0.14.0: tick / untick from the day sheet (no linger, no toast). */
+    fun setDoneQuiet(id: Long, done: Boolean) {
+        viewModelScope.launch { graph.tasks.setDone(id, done) }
+    }
+
+    /** "Tomorrow", "Today", "Sat, 20 Dec", plus " at 6:30 PM" when timed. */
+    fun whenLabel(day: LocalDate, minute: Int?): String = dayLabel(day, graph.clock.now()) +
+        (minute?.let { " at " + timeLabel(it) } ?: "")
 
     fun addSubtask(parentId: Long, title: String) {
         if (title.isBlank()) return
@@ -310,3 +378,17 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         const val LingerMillis = 900L
     }
 }
+
+private val ShortDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
+
+/** "Today", "Tomorrow", "Yesterday", else "Sat, 20 Dec". */
+internal fun dayLabel(day: LocalDate, today: LocalDate): String = when (day) {
+    today -> "Today"
+    today.plusDays(1) -> "Tomorrow"
+    today.minusDays(1) -> "Yesterday"
+    else -> day.format(ShortDate)
+}
+
+/** A time of day in the phone's 12 / 24-hour style ("6:30 PM" / "18:30"). */
+internal fun timeLabel(minute: Int): String =
+    java.time.LocalTime.of(minute / 60 % 24, minute % 60).format(DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))

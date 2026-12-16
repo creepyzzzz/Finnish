@@ -624,3 +624,79 @@ display); about 13 Limrun minutes over two sessions, both instances deleted.
   (Click / Heavy for delete), the + sheet open / close (Click), the 100 % celebration fuse and climax (Heavy). Each site
   falls back to Mochi's feedback when (b) is off. Haptics switch + Strength still apply. Footer lists where haptics play.
   Not checked on any device (owner stopped emulator tests; the emulator has no vibrator anyway): verify on the phone.
+
+## v0.14.0 changes (16 Dec 2026)
+
+Built on v0.13.0 (versionCode 14). Same signing key as v0.13.0 (`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`,
+`/workspace/tools/debug.keystore`, SHA-256 f26e157d...), so it installs over v0.13.0. Not run on any device or emulator
+(owner asked for no Limrun); verified by a clean release build, JVM unit tests (`app/src/test/.../V14LogicTest.kt`,
+`./gradlew :app:testReleaseUnitTest`) and the migration replay `work/migration-test/test_migration_v4.py` (project workspace).
+
+- **Database v4** (`Migrations.V3_TO_V4`): one nullable column `task.dueMinute` (minutes after local midnight) added with
+  `ALTER TABLE` (every row, id, tick and order kept; old tasks = no time). Schema `app/schemas/.../4.json`. Subtasks never
+  carry a time; `TaskDao.reschedule` moves a task and its subtasks together.
+- **Today = today only**: `TODAY_PARENTS` is `dueEpochDay = :today` (no "From earlier", no "Move all to today" section).
+  Earlier and upcoming days open in the **day sheet**. The widget reads the same query.
+- **Scheduling** (`AddTaskSheet.kt`): under the form, Mochi `MochiChip`s Today / Tomorrow / This weekend (coming Saturday,
+  hidden on weekends) / Next week (next Monday), then Mochi's compact `MochiDateField` (month calendar popover, "Date" until a
+  custom day is picked) and a "Time" chip that turns into Mochi's `MochiTimeField` (wheels, 5-minute steps) with a bell and
+  an x. The day and time stay for the next task while the sheet is open. A task on another day toasts "Planned for ...".
+  The same sheet edits (`AddSheetState.edit(EditTarget)`): title, and for tasks the day and time; subtasks title only.
+- **Reminders** (`notify/Reminders.kt`, `ReminderReceiver`): `Reminders.sync` re-arms every open timed task from Room after
+  each write (inside WidgetSync's 120 ms debounce), on boot / app update / clock or zone change (DayChangeReceiver), and when
+  Settings > Today > "Remind at task time" changes. Exact (`setExactAndAllowWhileIdle`) only when `canScheduleExactAlarms()`,
+  else `setAndAllowWhileIdle` (may be late in deep sleep). Armed ids kept in SharedPreferences "reminders" for cancelling.
+  POST_NOTIFICATIONS is asked the first time a time is set in the sheet (Android 13+), never at launch. Notification: title,
+  "Due at 6:30 PM", tap = app on Today, "Done" action ticks it and redraws the widget. Channel "task_reminders".
+- **Day sheet** (`DaySheet.kt`, `LocalDaySheet`, drawn in NeetApp above the tab bar): tap the CENTRED tile of the date wheel
+  (tap a side tile first spins to it, as before) or any day cell of the grid (today excluded: Today is the page). The tile's
+  rect springs (three springs: rect, corner, drag) into a floating bottom sheet (8 dp margins, sheet corner setting); the
+  page behind blurs with `RenderEffect` on the MochiNavHost (Android 12+, Effects > Blur on, radius 22 dp x progress, read
+  in the graphics layer only) plus a dim. Shows Not done / Planned and Done (with subtasks), tick in place, a Mochi menu per
+  unfinished row (Move to Today / Tomorrow), and "Move all to Today" / "Tomorrow" buttons on past days. Close: x, scrim,
+  back, drag down. Date wheel: today + 30 upcoming days are reachable now (`FutureDays`), upcoming tiles at 72 % and a grey
+  dot when tasks are planned; the grid draws the rest of this week as hairline cells (accent tint when planned).
+- **Keyboard bug root cause**: `MochiLazyLargeTitleScaffold` hides the keyboard whenever `LazyListState.isScrollInProgress`
+  and the IME is visible (iOS dismiss-on-drag), and that flag is also true for programmatic scrolls. A subtask field below
+  the keyboard's top made the list scroll to reveal it (our bringIntoView, BasicTextField's own reveal), so Mochi hid the
+  keyboard at once; focus stayed, so every tap repeated it. Fix (`ui/components/KeyboardSafe.kt`):
+  `KeepKeyboardOnAutoScroll` hands the scaffold a keyboard controller whose `hide()` only acts while a finger is on the page
+  (real drags still dismiss), and `rememberFieldBringer` (Mochi's FieldBringer, Apache-2.0) lifts the field + 72 dp (keyboard
+  toolbar) on the keyboard's own animation clock. The + sheet and quick-add sit above the IME in their own layout (no
+  scaffold), so they were not affected.
+- **Sound, no vibration**: new keys `sounds` (default on), `vibration` (default OFF, also for updating users: a new key),
+  `reminders`. Vibration off = Mochi haptic profile Off, `AppHaptics` off, Confetti haptic off, `LocalHapticFeedback` no-op
+  and `rootView.isHapticFeedbackEnabled = false`. In-app sounds = Mochi's sound cues (`LocalMochiSoundSpec`, volume 0.85,
+  `respectSystemSettings = !soundsIgnorePhone`) + the wheel lens click (`LensClick.enabled`); tick sounds via Confetti
+  (`ToggleOn` / `Success` / `SoftTick`). The wheel's Mochi tick only plays with vibration on (no double sound). Settings page
+  "Motion & Sound": Sound (In-app sounds, Play on silent), Vibration (switch; Strength and Ignore phone settings only when
+  on). The old `haptics` key is kept stored but unread.
+- **First-install defaults** (only keys never written; `SettingsRepository.update` writes every key, so anyone who changed a
+  setting keeps all of theirs): Liquid Glass, Date wheel, Blue (`AccentBlue` = 8), Shrink while scrolling on, Theme
+  System, Size Regular, Rows Regular, Font weight Medium, Cards 32 pt, New task sheet 32 pt, sounds on + play on silent,
+  vibration off. All already existed in Settings.
+- **Swipe right** (TodayScreen `leadingActions`): tasks, lists and subtasks show two quiet gooey icon capsules, mirroring
+  swipe left: Complete (filled accent; Not done on finished rows) nearest the edge, then Edit (pencil). A full swipe runs the
+  first one (complete / not done). Subtasks keep their row (removesRow false).
+- **Reorder + long-press menu**: today's open tasks reorder with sh.calvin.reorderable on the lazy list
+  (`neetListSection(wrap = ...)` puts `ReorderableItem` at the item root; keys = `sectionKey("today", id)`), long press on
+  the row lifts it (scale 1.03, 14 dp shadow, card corner), Mochi sounds Pickup / SoftTick per swap / Settle; the order is
+  saved with `TaskRepository.reorder` (the ids keep their own set of orderKeys). Subtasks reorder within their list with
+  Mochi's `mochiReorderable`. Holding still a beat longer (system long-press + 320 ms, `LongerPress` ViewConfiguration around
+  `MochiContextMenu` only) opens Mochi's context menu: blurred backdrop, the row morphs into a preview card (title, day,
+  time, subtasks), actions Complete / Edit / Add subtask / Move to Tomorrow / Delete, slide to select. Moving first = reorder
+  (the menu cancels past touch slop).
+- **Widget** (`TodayWidget.kt`): header = progress ring (bitmap, accent) + "Today" + "Wed, 16 Dec · 1.5 of 3" (opens the
+  app), + (48 dp target) opens **QuickAddActivity**. Rows: the round check sits in a 48 dp round target with the launcher's
+  ripple; tap = complete (ToggleTaskAction with `CheckKey`), finished tasks stay at the end with a filled accent check (tap
+  = not done); the rest of the row opens the app on Today (`MainActivity.EXTRA_OPEN_TASK`). Open lists show all their
+  subtasks. Three size classes from `LocalSize` (Small < 200 x 150 dp, Large >= 300 x 260). Follows the app Theme
+  (System / Light / Dark) and Accent (`WidgetLook`). Still a scrolling Glance LazyColumn. Redraw debounce 120 ms.
+- **QuickAddActivity**: translucent, own task affinity, not in Recents, `stateAlwaysVisible`; Android 12+ asks the window
+  manager for a 28 dp blur behind (`FLAG_BLUR_BEHIND`, when cross-window blur is enabled) and draws a dim; the sheet springs
+  up with the field focused; Return / check saves (process scope, then widget redraw) and closes; Today / Tomorrow chips.
+- Icons added (`work/gen_icons.py`, Framework7 MIT): Clock, Bell, BellFill, Pencil, Speaker, ArrowTurnDownRight,
+  CalendarBadgePlus, ArrowUturnLeft, Sunrise. Drawables: `ic_notify_tick`, `ic_widget_check`, `ic_widget_tick`.
+- Untested on a device: everything gesture-related (context menu vs reorder timing, swipe right), the day-sheet morph and
+  blur, widget taps and ripple on ColorOS, quick-add over the launcher, reminders on ColorOS (battery restrictions may delay
+  inexact alarms), notification permission prompt, Mochi sounds level.

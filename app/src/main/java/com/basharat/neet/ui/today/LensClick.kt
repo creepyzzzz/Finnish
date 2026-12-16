@@ -35,6 +35,8 @@ internal object LensClick {
     private val mediaReady = BooleanArray(3)
     /** v0.13.0 "In-app sounds: ignore phone settings". */
     @Volatile var ignorePhone = true
+    /** v0.14.0 Settings > "In-app sounds". */
+    @Volatile var enabled = true
     private var useMedia = false
     private var app: Context? = null
     private var last = -1
@@ -117,6 +119,7 @@ internal object LensClick {
 
     /** One detent. [daysPerSec] = how fast the wheel is turning. */
     fun play(daysPerSec: Float) {
+        if (!enabled) return
         val p = pool ?: return
         val now = SystemClock.uptimeMillis()
         if (now - lastPlayMs < 28) return

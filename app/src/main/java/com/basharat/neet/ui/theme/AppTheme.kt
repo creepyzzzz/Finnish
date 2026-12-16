@@ -156,12 +156,15 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
             ui.feice.mochi.theme.mochiGlassMaterials(glass, scrollEdge = edge)
         } ?: MochiMaterials(scrollEdge = edge)
     }
-    val haptics = androidx.compose.runtime.remember(settings.haptics, settings.hapticStrength, settings.hapticsIgnorePhone) {
+    // v0.14.0: vibration is off unless Settings > Vibration is on (off by default). Off = Mochi's haptic profile Off,
+    // so no Mochi control, menu, sheet or slider vibrates; AppHaptics stays off too, and NeetApp silences
+    // LocalHapticFeedback and the window's view haptics. Sounds are separate (LocalMochiSoundSpec in NeetApp).
+    val haptics = androidx.compose.runtime.remember(settings.vibration, settings.hapticStrength, settings.hapticsIgnorePhone) {
         when {
-            !settings.haptics -> MochiHapticSpec(profile = ui.feice.mochi.utils.MochiHapticProfile.Off)
-            // v0.13.0 "Haptics: ignore phone settings": Mochi's own haptics (switches, menus, tab bar, sliders) go
-            // through the Vibrator (composition primitives, else waveform / predefined), never the view's haptic
-            // feedback or OEM routes, ignore the system touch-vibration switch, and are 30 % stronger.
+            !settings.vibration -> MochiHapticSpec(profile = ui.feice.mochi.utils.MochiHapticProfile.Off)
+            // "Vibration: ignore phone settings": Mochi's own haptics go through the Vibrator (composition
+            // primitives, else waveform / predefined), never the view's haptic feedback or OEM routes, ignore the
+            // system touch-vibration switch, and are 30 % stronger.
             settings.hapticsIgnorePhone -> MochiHapticSpec(
                 intensityScale = (settings.hapticStrength / 100f * 1.3f).coerceAtMost(1.5f),
                 backendPolicy = ui.feice.mochi.haptic.MochiHapticBackend.AndroidComposition,
@@ -172,10 +175,11 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
     }
     com.basharat.neet.ui.components.AppHaptics.configure(
         androidx.compose.ui.platform.LocalContext.current,
-        on = settings.haptics && settings.hapticsIgnorePhone,
+        on = settings.vibration && settings.hapticsIgnorePhone,
         strength = settings.hapticStrength / 100f,
     )
     com.basharat.neet.ui.today.LensClick.ignorePhone = settings.soundsIgnorePhone
+    com.basharat.neet.ui.today.LensClick.enabled = settings.sounds
     val motion = androidx.compose.runtime.remember(settings.speed) { motionFor(settings.speed.factor) }
     CompositionLocalProvider(
         LocalMochiLiquidThumbs provides true,

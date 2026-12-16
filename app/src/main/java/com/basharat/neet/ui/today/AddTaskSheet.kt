@@ -1,9 +1,15 @@
 package com.basharat.neet.ui.today
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,10 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,23 +37,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.basharat.neet.ui.components.NeetListCard
 import com.basharat.neet.ui.components.RoundCheck
 import com.basharat.neet.ui.icons.SFIcon
 import com.basharat.neet.ui.icons.SFIcons
+import com.basharat.neet.ui.theme.LocalSettings
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.delay
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipDefaults
+import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.Text
-import com.basharat.neet.ui.components.NeetListCard
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiListSectionFooter
+import ui.feice.mochi.picker.MochiDate
+import ui.feice.mochi.picker.MochiDateField
+import ui.feice.mochi.picker.MochiDateFieldDefaults
+import ui.feice.mochi.picker.MochiTime
+import ui.feice.mochi.picker.MochiTimeField
 import ui.feice.mochi.theme.MochiTheme
 
 /** One subtask field; [id] keeps its focus and text when an earlier one is removed. */
@@ -56,32 +77,79 @@ private data class Draft(val id: Int, val text: String)
 private const val MaxTitle = 120
 private const val MaxSubtasks = 30
 
+/** v0.14.0: the quick day choices under the form. [day] null = not offered today (e.g. "This weekend" on a weekend). */
+internal enum class QuickDay(val label: String) {
+    Today("Today"), Tomorrow("Tomorrow"), Weekend("This weekend"), NextWeek("Next week");
+
+    fun day(today: LocalDate): LocalDate? = when (this) {
+        Today -> today
+        Tomorrow -> today.plusDays(1)
+        // The coming Saturday; not offered on Saturday or Sunday (it would mean today or next week).
+        Weekend -> if (today.dayOfWeek == DayOfWeek.SATURDAY || today.dayOfWeek == DayOfWeek.SUNDAY) null
+        else today.plusDays((DayOfWeek.SATURDAY.value - today.dayOfWeek.value).toLong())
+        // Next Monday.
+        NextWeek -> today.plusDays((8 - today.dayOfWeek.value).toLong())
+    }
+}
+
+/** A sensible first time when the user taps "Time": the next whole hour, at least 30 minutes away. */
+internal fun defaultMinute(now: LocalTime = LocalTime.now()): Int {
+    val m = now.hour * 60 + now.minute + 30
+    return ((m + 59) / 60 * 60).coerceAtMost(23 * 60 + 30) % (24 * 60)
+}
+
 /*
- * New task form, shown inside the gooey sheet that grows out of the tab bar's + (GooeyAddSheet).
- * Header: Cancel (x) on the left, "New task", Add (filled check) on the right. Body: one white card in the
- * Reminders style, the title row with an empty round check, then indented subtask rows and "Add subtask".
- * Return on the title saves and keeps the sheet open for the next task; Return on a filled subtask starts the
- * next subtask, on an empty one saves the whole list.
+ * New task / edit form, shown inside the gooey sheet that grows out of the tab bar's + (GooeyAddSheet).
+ * Header: Cancel (x) on the left, "New task" / "Edit task", Add / Save (filled check) on the right. Body: one card in
+ * the Reminders style, the title row with an empty round check, then indented subtask rows and "Add subtask".
+ * v0.14.0: under the card, the day (Today, Tomorrow, This weekend, Next week, or any date from Mochi's compact date
+ * field with its month calendar) and an optional time (Mochi's compact time field with its wheels). Minimal: one
+ * quiet row of chips, the time hidden behind one "Time" chip until wanted. The first time a time is set, Android 13+
+ * asks for the notification permission (the reminder), never before.
+ * Return on the title saves and keeps the sheet open for the next task (edit: saves and closes); Return on a filled
+ * subtask starts the next subtask, on an empty one saves the whole list.
  */
 @Composable
 internal fun AddTaskContent(
     open: Boolean,
+    target: EditTarget?,
     onClose: () -> Unit,
-    onAdd: (title: String, subtasks: List<String>) -> Unit,
+    onAdd: (title: String, subtasks: List<String>, day: LocalDate, minute: Int?) -> Unit,
+    onEdit: (target: EditTarget, title: String, day: LocalDate, minute: Int?) -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
+    val context = LocalContext.current
+    val settings = LocalSettings.current
     var title by remember { mutableStateOf("") }
     val drafts = remember { mutableStateListOf<Draft>() }
     var nextId by remember { mutableIntStateOf(0) }
     var focusDraft by remember { mutableIntStateOf(-1) }
+    val today = remember(open) { LocalDate.now() }
+    var day by remember { mutableStateOf(today) }
+    var minute by remember { mutableStateOf<Int?>(null) }
     val titleFocus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val feedback = MochiTheme.feedback
+    val editing = target != null
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun reset() {
         title = ""
         drafts.clear()
         focusDraft = -1
+        day = LocalDate.now()
+        minute = null
+    }
+
+    fun setTime(m: Int?) {
+        val first = minute == null && m != null
+        minute = m
+        // The reminder needs the notification permission (Android 13+): ask at the moment a time is first set.
+        if (first && settings.reminders && Build.VERSION.SDK_INT >= 33 &&
+            !com.basharat.neet.notify.Reminders.notificationsAllowed(context)
+        ) {
+            runCatching { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
     }
 
     fun save(close: Boolean) {
@@ -90,9 +158,18 @@ internal fun AddTaskContent(
             if (close) onClose()
             return
         }
-        onAdd(clean, drafts.map { it.text.trim() }.filter { it.isNotEmpty() })
+        if (target != null) {
+            onEdit(target, clean, day, minute)
+            feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
+            onClose()
+            return
+        }
+        onAdd(clean, drafts.map { it.text.trim() }.filter { it.isNotEmpty() }, day, minute)
         feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
-        reset()
+        // Keep the chosen day and time for the next task (adding several for tomorrow is common); clear the text.
+        title = ""
+        drafts.clear()
+        focusDraft = -1
         if (close) onClose() else runCatching { titleFocus.requestFocus() }
     }
 
@@ -104,8 +181,14 @@ internal fun AddTaskContent(
     }
 
     // Focus the title once the blob has mostly grown, so the keyboard rises with the sheet, not against it.
-    LaunchedEffect(open) {
+    LaunchedEffect(open, target) {
         if (open) {
+            if (target != null) {
+                title = target.title
+                drafts.clear()
+                day = LocalDate.ofEpochDay(target.day)
+                minute = target.minute
+            }
             delay(200)
             runCatching { titleFocus.requestFocus() }
         } else {
@@ -127,13 +210,22 @@ internal fun AddTaskContent(
                 modifier = Modifier.semantics { contentDescription = "Cancel" },
             ) { SFIcon(SFIcons.Xmark, size = 18.dp) }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text("New task", style = MochiTheme.textStyles.navTitle, color = cs.onSurface, maxLines = 1)
+                Text(
+                    when {
+                        target == null -> "New task"
+                        target.isSub -> "Edit subtask"
+                        else -> "Edit task"
+                    },
+                    style = MochiTheme.textStyles.navTitle,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                )
             }
             MochiBarIconButton(
                 onClick = { save(close = true) },
                 enabled = title.isNotBlank(),
                 colors = MochiButtonDefaults.colors(MochiButtonStyle.Filled),
-                modifier = Modifier.semantics { contentDescription = "Add" },
+                modifier = Modifier.semantics { contentDescription = if (editing) "Save" else "Add" },
             ) { SFIcon(SFIcons.Checkmark, size = 18.dp) }
         }
         Column(Modifier.animateContentSize(spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = IntSize(1, 1)))) {
@@ -141,57 +233,147 @@ internal fun AddTaskContent(
                 SheetField(
                     value = title,
                     onValueChange = { title = it.take(MaxTitle) },
-                    placeholder = "New task",
+                    placeholder = if (target?.isSub == true) "Subtask" else "New task",
                     indent = false,
                     focusRequester = titleFocus,
                     imeAction = ImeAction.Done,
-                    onReturn = { save(close = false) },
+                    onReturn = { save(close = editing) },
                 )
-                drafts.forEachIndexed { i, draft ->
-                    key(draft.id) {
-                        val focus = remember { FocusRequester() }
-                        LaunchedEffect(focusDraft) {
-                            if (focusDraft == draft.id) {
-                                runCatching { focus.requestFocus() }
-                                focusDraft = -1
+                if (!editing) {
+                    drafts.forEachIndexed { i, draft ->
+                        key(draft.id) {
+                            val focus = remember { FocusRequester() }
+                            LaunchedEffect(focusDraft) {
+                                if (focusDraft == draft.id) {
+                                    runCatching { focus.requestFocus() }
+                                    focusDraft = -1
+                                }
                             }
-                        }
-                        SheetField(
-                            value = draft.text,
-                            onValueChange = { v -> drafts[i] = draft.copy(text = v.take(MaxTitle)) },
-                            placeholder = "Subtask",
-                            indent = true,
-                            focusRequester = focus,
-                            imeAction = ImeAction.Next,
-                            onReturn = { if (draft.text.isBlank()) save(close = false) else addDraft() },
-                        )
-                    }
-                }
-                if (drafts.size < MaxSubtasks) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = ::addDraft,
+                            SheetField(
+                                value = draft.text,
+                                onValueChange = { v -> drafts[i] = draft.copy(text = v.take(MaxTitle)) },
+                                placeholder = "Subtask",
+                                indent = true,
+                                focusRequester = focus,
+                                imeAction = ImeAction.Next,
+                                onReturn = { if (draft.text.isBlank()) save(close = false) else addDraft() },
                             )
-                            .padding(start = MochiListDefaults.RowPadding + 30.dp, end = MochiListDefaults.RowPadding),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SFIcon(SFIcons.PlusCircleFill, tint = cs.primary, size = 20.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            if (drafts.isEmpty()) "Add subtasks" else "Add another subtask",
-                            style = MochiTheme.textStyles.body,
-                            color = cs.primary,
-                            maxLines = 2,
-                        )
+                        }
+                    }
+                    if (drafts.size < MaxSubtasks) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = ::addDraft,
+                                )
+                                .padding(start = MochiListDefaults.RowPadding + 30.dp, end = MochiListDefaults.RowPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SFIcon(SFIcons.PlusCircleFill, tint = cs.primary, size = 20.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                if (drafts.isEmpty()) "Add subtasks" else "Add another subtask",
+                                style = MochiTheme.textStyles.body,
+                                color = cs.primary,
+                                maxLines = 2,
+                            )
+                        }
                     }
                 }
             }
-            MochiListSectionFooter("Return saves and starts the next task. Subtasks turn it into a list.")
+            if (target?.isSub != true) {
+                Spacer(Modifier.padding(top = 10.dp))
+                ScheduleRow(
+                    today = today,
+                    day = day,
+                    minute = minute,
+                    onDay = { day = it },
+                    onMinute = ::setTime,
+                )
+            }
+            MochiListSectionFooter(
+                when {
+                    editing -> "Return saves."
+                    day != today -> "Shows on ${dayLabel(day, today)}, not on Today. Return saves and starts the next task."
+                    else -> "Return saves and starts the next task. Subtasks turn it into a list."
+                },
+            )
+        }
+    }
+}
+
+private val ChipDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
+
+/**
+ * v0.14.0: day chips + Mochi's compact date field (month calendar popover) and an optional time (Mochi's compact time
+ * field, hour / minute wheels). One quiet horizontal row; a second row only once a time is set.
+ */
+@Composable
+private fun ScheduleRow(
+    today: LocalDate,
+    day: LocalDate,
+    minute: Int?,
+    onDay: (LocalDate) -> Unit,
+    onMinute: (Int?) -> Unit,
+) {
+    val cs = MochiTheme.colorScheme
+    val quick = remember(today) { QuickDay.entries.mapNotNull { q -> q.day(today)?.let { q to it } } }
+    val custom = quick.none { it.second == day }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            quick.forEach { (q, d) ->
+                MochiChip(label = q.label, selected = d == day, onClick = { onDay(d) })
+            }
+            // Any other date: Mochi's compact date field (iOS .compact) opens its month calendar.
+            MochiDateField(
+                date = MochiDate.ofEpochDay(day.toEpochDay()),
+                onDateChange = { onDay(LocalDate.ofEpochDay(it.epochDay)) },
+                min = MochiDate.ofEpochDay(today.toEpochDay()),
+                max = MochiDate.ofEpochDay(today.plusYears(2).toEpochDay()),
+                format = { d -> if (custom) LocalDate.ofEpochDay(d.epochDay).format(ChipDate) else "Date" },
+                colors = if (custom) {
+                    MochiDateFieldDefaults.colors(container = cs.primary, content = cs.onPrimary, activeContent = cs.onPrimary)
+                } else {
+                    MochiDateFieldDefaults.colors()
+                },
+                modifier = Modifier.semantics { contentDescription = "Pick a date" },
+            )
+            if (minute == null) {
+                MochiChip(
+                    label = "Time",
+                    selected = false,
+                    onClick = { onMinute(defaultMinute()) },
+                    leadingIcon = { SFIcon(SFIcons.Clock, tint = cs.onSurface, size = 16.dp) },
+                )
+            }
+        }
+        if (minute != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SFIcon(SFIcons.BellFill, tint = cs.primary, size = 16.dp)
+                MochiTimeField(
+                    time = MochiTime(minute / 60, minute % 60),
+                    onTimeChange = { t -> onMinute(t.hour * 60 + t.minute) },
+                    minuteInterval = 5,
+                )
+                Spacer(Modifier.weight(1f))
+                MochiIconButton(
+                    onClick = { onMinute(null) },
+                    size = 32.dp,
+                    modifier = Modifier.semantics { contentDescription = "Remove time" },
+                ) { SFIcon(SFIcons.Xmark, size = 14.dp, tint = cs.onSurfaceVariant) }
+            }
         }
     }
 }

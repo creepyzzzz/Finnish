@@ -38,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -108,10 +110,13 @@ internal data class DayWheelData(
     val todayFraction: Float,
     val todayUnits: Float,
     val todayTotal: Int,
+    /** v0.14.0: top-level tasks planned on each upcoming day, by epoch day (a dot under the date). */
+    val planned: Map<Long, Int> = emptyMap(),
 )
 
 private const val Visible = 7
-private const val FutureDays = 3
+/** v0.14.0: upcoming days you can spin to (and open in the day sheet); was 3 dimmed, unreachable days. */
+internal const val FutureDays = 30
 
 /** Projection rate between iOS .normal (0.48) and .fast (2.39), research §3.6. */
 private val DayDecay = exponentialDecay<Float>(frictionMultiplier = 0.9f)
@@ -202,7 +207,13 @@ private class WheelMotion {
  * a fling. One lens-ring click and one haptic tick per day. Reduce motion = no sensor, flat liquid, quick settle.
  */
 @Composable
-internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCaption: Boolean = true) {
+internal fun DayWheel(
+    data: DayWheelData,
+    modifier: Modifier = Modifier,
+    showCaption: Boolean = true,
+    /** v0.14.0: tap the centred day (not today) = open it; gets the epoch day and the tile's window rect + corner. */
+    onOpenDay: ((day: Long, rect: androidx.compose.ui.geometry.Rect, corner: Float) -> Unit)? = null,
+) {
     val density = LocalDensity.current
     val context = LocalContext.current
     val reduce = mochiReduceMotion()
@@ -210,10 +221,16 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
     val app = LocalAppColors.current
     val cs = MochiTheme.colorScheme
     val tile = LocalSettings.current.wheelTile
+    // v0.14.0: the lens click is the wheel's sound; Mochi's wheel tick (which also plays a tick sound) only when
+    // Vibration is on, so a detent never sounds twice.
+    val vibrate by rememberUpdatedState(LocalSettings.current.vibration)
     val scope = rememberCoroutineScope()
     val motion = remember { WheelMotion() }
-    val count = data.todayIndex + 1
+    // v0.14.0: today plus FutureDays upcoming days are reachable (the wheel still opens on today).
+    val count = data.todayIndex + 1 + FutureDays
     val currentData by rememberUpdatedState(data)
+    val currentOpen by rememberUpdatedState(onOpenDay)
+    val canvasCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
 
     remember(context) { LensClick.preload(context); 0 }
 
@@ -228,7 +245,7 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
             val cardHPx = cardPx * tileRatio(tile)
             val heightPx = cardHPx * (1f + DayWheelGeometry.Bulge) + with(density) { 10.dp.toPx() }
 
-            val offset = remember { Animatable((count - 1).coerceAtLeast(0) * itemPx) }
+            val offset = remember { Animatable(data.todayIndex.coerceAtLeast(0) * itemPx) }
             val lastItemPx = remember { floatArrayOf(itemPx) }
             LaunchedEffect(itemPx) {
                 if (lastItemPx[0] != itemPx && lastItemPx[0] > 0f) {
@@ -303,7 +320,7 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                                 (0.75f / (1f + w / 18f)).coerceAtLeast(0.3f),
                             )
                         ) {
-                            feedback.wheelTick(w)
+                            if (vibrate) feedback.wheelTick(w)
                         }
                         LensClick.play(w)
                     }
@@ -422,6 +439,22 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                                         offset.animateTo(t * itemPx, if (reduce) tween(220) else SettleSpring) { checkTick(value) }
                                         return@launch
                                     }
+                                    // v0.14.0: tap the centred day = open it in the day sheet (today is the page itself).
+                                    val open = currentOpen
+                                    val co = canvasCoords[0]
+                                    if (open != null && t != currentData.todayIndex && co != null && co.isAttached) {
+                                        val b = DayWheelGeometry.bulge(0f, itemPx, 0f)
+                                        val w = cardPx * b
+                                        val h = cardHPx * b
+                                        val tl = co.localToWindow(androidx.compose.ui.geometry.Offset(size.width / 2f - w / 2f, size.height / 2f - h / 2f))
+                                        val corner = when (tile) {
+                                            com.basharat.neet.data.settings.WheelTile.Rounded -> w * 0.30f
+                                            else -> w / 2f
+                                        }
+                                        settle(0f)
+                                        open(currentData.firstDay + t, androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(w, h)), corner)
+                                        return@launch
+                                    }
                                 }
                                 settle(0f)
                             }
@@ -482,6 +515,7 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                     .fillMaxWidth()
                     .height(heightDp)
                     .clipToBounds()
+                    .onGloballyPositioned { canvasCoords[0] = it }
                     .semantics {
                         contentDescription = "Day wheel. $a11y"
                         customActions = listOf(
@@ -491,6 +525,14 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                             },
                             CustomAccessibilityAction("Next day") {
                                 scope.launch { offset.animateTo(((center + 1).coerceAtMost(count - 1)) * itemPx, SettleSpring) }
+                                true
+                            },
+                            CustomAccessibilityAction("Open this day") {
+                                val co = canvasCoords[0]
+                                if (onOpenDay != null && center != data.todayIndex && co != null && co.isAttached) {
+                                    val r = co.boundsInWindow()
+                                    onOpenDay(data.firstDay + center, androidx.compose.ui.geometry.Rect(r.center, androidx.compose.ui.geometry.Size(1f, 1f)), 0f)
+                                }
                                 true
                             },
                         )
@@ -540,7 +582,7 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                     if (!matrix.setPolyToPoly(src, 0, pts, 0, 4)) continue
                     val cosT = cos(theta)
                     val future = i > d.todayIndex
-                    val alpha = ((0.25f + 0.75f * cosT * cosT) * (if (future) 0.45f else 1f)).coerceIn(0f, 1f)
+                    val alpha = ((0.25f + 0.75f * cosT * cosT) * (if (future) 0.72f else 1f)).coerceIn(0f, 1f)
                     val level = when {
                         future -> 0f
                         i == d.todayIndex -> todayLevel.value.coerceIn(0f, 1f)
@@ -584,6 +626,8 @@ internal fun DayWheel(data: DayWheelData, modifier: Modifier = Modifier, showCap
                         onLiquid = onLiquid,
                         today = i == d.todayIndex,
                         circle = circle,
+                        planned = future && (d.planned[d.firstDay + i] ?: 0) > 0,
+                        plannedColor = ink2,
                     )
                     canvas.restore()
                 }
@@ -606,7 +650,7 @@ internal fun captionFor(data: DayWheelData, index: Int): String {
     val day = LocalDate.ofEpochDay(data.firstDay + index)
     return when {
         index == data.todayIndex -> if (data.todayTotal == 0) "Today · nothing planned" else "Today · ${DayProgress.format(data.todayUnits)} of ${data.todayTotal} done"
-        index > data.todayIndex -> "${day.format(CaptionDate)} · upcoming"
+        index > data.todayIndex -> (data.planned[day.toEpochDay()] ?: 0).let { n -> "${day.format(CaptionDate)} · " + if (n == 0) "nothing planned" else if (n == 1) "1 task planned" else "$n tasks planned" }
         else -> "${day.format(CaptionDate)} · ${DayProgress.doneLabel(data.counts.getOrElse(index) { 0f })}"
     }
 }
@@ -664,6 +708,8 @@ private fun DrawScope.drawCard(
     onLiquid: Color,
     today: Boolean,
     circle: Boolean,
+    planned: Boolean = false,
+    plannedColor: Color = Color.Gray,
 ) {
     // v0.13.0: a flat tile (faint body + hairline), weekday word on top, the date big in the middle, and one quiet
     // marker underneath: a dot for today, the month on the 1st. Liquid = how much of that day got done.
@@ -684,6 +730,9 @@ private fun DrawScope.drawCard(
             drawText(month, color = if (onFill) onLiquid.copy(alpha = 0.9f) else accent, topLeft = monthAt, alpha = alpha)
         } else if (today && !circle) {
             drawCircle(if (onFill) onLiquid else accent, dotR, dotC, alpha = alpha)
+        } else if (planned) {
+            // v0.14.0: a quiet grey dot = tasks planned on this upcoming day.
+            drawCircle(plannedColor, dotR, if (circle) Offset(w / 2f, h * 0.84f) else dotC, alpha = alpha * 0.9f)
         }
     }
     marks(false)

@@ -36,12 +36,12 @@ class TaskRepository(
     /** Today's top-level tasks plus all their subtasks, in list order. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun today(): Flow<List<TaskEntity>> = clock.today.distinctUntilChanged().flatMapLatest { day ->
-        dao.today(day.toEpochDay(), clock.startOfDayMillis(day))
+        dao.today(day.toEpochDay())
     }
 
     suspend fun todayOnce(): List<TaskEntity> {
         val day = clock.now()
-        return dao.todayOnce(day.toEpochDay(), clock.startOfDayMillis(day))
+        return dao.todayOnce(day.toEpochDay())
     }
 
     /** Completion times (millis) of top-level tasks since [sinceMillis], for the contribution graph. */
@@ -51,15 +51,66 @@ class TaskRepository(
     fun progressRowsSince(firstDay: LocalDate): Flow<List<TaskEntity>> =
         dao.progressRowsSince(firstDay.toEpochDay(), clock.startOfDayMillis(firstDay))
 
-    /** Adds a general task for [day]; with [subtasks] it becomes a list. Blank subtask titles are skipped. */
-    suspend fun add(title: String, subtasks: List<String> = emptyList(), day: LocalDate = clock.now()): Long {
+    /** v0.14.0: one day's top-level tasks and their subtasks (the day sheet). */
+    fun onDay(day: Long): Flow<List<TaskEntity>> = dao.onDay(day)
+
+    /** v0.14.0: top-level task counts per day from [fromDay] on (markers for upcoming days). */
+    fun plannedFrom(fromDay: Long): Flow<List<com.basharat.neet.data.db.DayCount>> = dao.plannedFrom(fromDay)
+
+    /** v0.14.0: rename a task or subtask. */
+    suspend fun setTitle(id: Long, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        dao.setTitle(id, clean)
+        onChanged()
+    }
+
+    /** v0.14.0: move a top-level task (with its subtasks) to [day], at [minute] after midnight or no time. */
+    suspend fun reschedule(id: Long, day: LocalDate, minute: Int?) {
+        dao.reschedule(id, day.toEpochDay(), minute?.coerceIn(0, 1439))
+        onChanged()
+    }
+
+    /** v0.14.0: move several top-level tasks to [day], keeping each one's time. */
+    suspend fun moveTo(ids: List<Long>, day: LocalDate) {
+        if (ids.isEmpty()) return
+        db.withTransaction {
+            dao.byIds(ids).filter { it.parentId == null }.forEach { dao.reschedule(it.id, day.toEpochDay(), it.dueMinute) }
+        }
+        onChanged()
+    }
+
+    /**
+     * v0.14.0: drag-to-reorder. [ids] (siblings: top-level tasks of one day, or subtasks of one list) in their new
+     * order get the same set of order keys they already held, sorted, so nothing outside them moves.
+     */
+    suspend fun reorder(ids: List<Long>) {
+        if (ids.size < 2) return
+        db.withTransaction {
+            val rows = dao.byIds(ids).associateBy { it.id }
+            val keys = ids.mapNotNull { rows[it]?.orderKey }.sorted()
+            if (keys.size != ids.size) return@withTransaction
+            // Equal keys (old rows) would keep their tie order; spread them so the new order is exact.
+            var prev = Double.NEGATIVE_INFINITY
+            ids.forEachIndexed { i, id ->
+                var k = keys[i]
+                if (k <= prev) k = prev + 1e-6
+                prev = k
+                if (rows[id]?.orderKey != k) dao.setOrderKey(id, k)
+            }
+        }
+        onChanged()
+    }
+
+    /** Adds a general task for [day] (at [minute], or no time); with [subtasks] it becomes a list. Blank subtask titles are skipped. */
+    suspend fun add(title: String, subtasks: List<String> = emptyList(), day: LocalDate = clock.now(), minute: Int? = null): Long {
         val clean = title.trim()
         if (clean.isEmpty()) return -1
         val id = db.withTransaction {
             val now = System.currentTimeMillis()
             var key = dao.maxOrderKey() + 1.0
             val parent = dao.upsert(
-                TaskEntity(title = clean, dueEpochDay = day.toEpochDay(), completedAt = null, createdAt = now, orderKey = key),
+                TaskEntity(title = clean, dueEpochDay = day.toEpochDay(), completedAt = null, createdAt = now, orderKey = key, dueMinute = minute?.coerceIn(0, 1439)),
             )
             subtasks.map { it.trim() }.filter { it.isNotEmpty() }.forEach { sub ->
                 key += 1.0

@@ -1,30 +1,34 @@
 package com.basharat.neet.ui.today
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -36,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -50,49 +55,62 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.basharat.neet.ui.TabReselect
 import com.basharat.neet.ui.common.todayViewModel
 import com.basharat.neet.ui.components.Burst
+import com.basharat.neet.ui.components.GooSwipeRow
+import com.basharat.neet.ui.components.KeepKeyboardOnAutoScroll
 import com.basharat.neet.ui.components.LocalConfetti
+import com.basharat.neet.ui.components.ProvideBarBlur
 import com.basharat.neet.ui.components.RoundCheck
 import com.basharat.neet.ui.components.TaskLine
+import com.basharat.neet.ui.components.barBlur
+import com.basharat.neet.ui.components.cardCorner
+import com.basharat.neet.ui.components.cardShape
+import com.basharat.neet.ui.components.fieldBringer
+import com.basharat.neet.ui.components.neetListSection
+import com.basharat.neet.ui.components.rememberFieldBringer
+import com.basharat.neet.ui.components.sectionKey
 import com.basharat.neet.ui.components.taskLineDividerInset
+import com.basharat.neet.ui.guide.guideTarget
 import com.basharat.neet.ui.icons.SFIcon
 import com.basharat.neet.ui.icons.SFIcons
 import com.basharat.neet.ui.theme.LocalAppColors
 import com.basharat.neet.ui.theme.LocalPageVeil
+import com.basharat.neet.ui.theme.LocalSettings
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
+import sh.calvin.reorderable.ReorderableCollectionItemScope
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.mochiReduceMotion
-import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiContextMenu
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiKeyboardToolbar
 import ui.feice.mochi.basic.MochiProgressRing
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.theme.emphasized
 import ui.feice.mochi.haptic.MochiFeedbackKind
 import ui.feice.mochi.ios.LocalIosPalette
-import ui.feice.mochi.list.MochiListButton
 import ui.feice.mochi.list.MochiListDefaults
 import ui.feice.mochi.list.MochiSwipeAction
-import com.basharat.neet.ui.components.GooSwipeRow
-import com.basharat.neet.ui.components.neetListSection
+import ui.feice.mochi.list.mochiReorderable
 import ui.feice.mochi.list.rows
+import ui.feice.mochi.list.rememberMochiReorderState
 import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
-import com.basharat.neet.ui.TabReselect
-import com.basharat.neet.ui.components.ProvideBarBlur
-import com.basharat.neet.ui.components.barBlur
-import com.basharat.neet.ui.theme.LocalSettings
-import com.basharat.neet.ui.guide.guideTarget
+import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.sound.MochiSoundCue
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.emphasized
 
 /** No inline subtask field open. Any other value = adding a subtask to that task id. */
 private const val NoTarget = -1L
@@ -105,6 +123,15 @@ private val SubtaskTextInset = MochiListDefaults.RowPadding + SubtaskLeading + M
 @Stable
 internal class CheckAnchor {
     var coords: LayoutCoordinates? = null
+
+    /**
+     * v0.14.0: the long-press menu composes a row twice (in place and lifted in the overlay); keep the in-place
+     * copy's coordinates while they are attached so the confetti never starts from a closed overlay.
+     */
+    fun place(c: LayoutCoordinates) {
+        if (coords?.isAttached != true || coords === c) coords = c
+    }
+
     fun center(): Offset {
         val c = coords ?: return Offset.Unspecified
         if (!c.isAttached) return Offset.Unspecified
@@ -112,11 +139,32 @@ internal class CheckAnchor {
     }
 }
 
+/** v0.14.0: the drag handle of the lazy item a task row lives in (drag-to-reorder), or null outside one. */
+@Stable
+private class RowDrag(val scope: ReorderableCollectionItemScope, val onStart: () -> Unit, val onStop: () -> Unit)
+
+private val LocalRowDrag = staticCompositionLocalOf<RowDrag?> { null }
+
+/** Long press lifts the row for reordering (calvin's handle), on the task's header row only. */
+@Composable
+private fun Modifier.rowDrag(): Modifier {
+    val d = LocalRowDrag.current ?: return this
+    return with(d.scope) { this@rowDrag.longPressDraggableHandle(onDragStarted = { d.onStart() }, onDragStopped = { d.onStop() }) }
+}
+
+/** The long-press menu opens a beat after the row lifts for a drag (hold still = menu, move = reorder; as on iOS). */
+private class LongerPress(private val base: ViewConfiguration) : ViewConfiguration by base {
+    override val longPressTimeoutMillis: Long get() = base.longPressTimeoutMillis + 320L
+}
+
 /*
- * Today tab. Main job: see and finish today's general tasks. Focal point: the task list, under one quiet card
- * (today's "3 of 5 done" and the recent-days graph). No syllabus here.
- * Tasks can be plain, or lists with subtasks: the list shows a ring and n/m, expands and collapses, takes new
- * subtasks inline, and completes itself when its last subtask is ticked. Ticks throw tiered confetti.
+ * Today tab. Main job: see and finish today's general tasks. Focal point: the task list, under the progress view
+ * (date wheel or day grid). v0.14.0: only today's tasks (earlier days and scheduled days open from the wheel / grid
+ * in the day sheet). Tasks can be plain, or lists with subtasks.
+ * Gestures (v0.14.0): tap = tick; swipe right = Complete + Edit (full swipe completes; finished rows: Not done +
+ * Edit); swipe left = Delete + Subtask; long press = lift and drag to reorder; long press and hold still = Mochi's
+ * context menu (blurred backdrop, a preview of the task, actions). Subtasks: the same swipes, long press = reorder
+ * within the list.
  */
 @Composable
 fun TodayScreen(
@@ -127,6 +175,7 @@ fun TodayScreen(
 ) {
     val vm = todayViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
+    val planned by vm.planned.collectAsStateWithLifecycle()
     val feedback = MochiTheme.feedback
     val focusManager = LocalFocusManager.current
     val confetti = LocalConfetti.current
@@ -159,7 +208,7 @@ fun TodayScreen(
                         else -> "Done. Tap to undo"
                     },
                     icon = if (e.allDone) ({ tint -> SFIcon(SFIcons.ChecklistFill, tint = tint) }) else null,
-                    feedback = MochiFeedbackKind.None, // the tick already played its haptic
+                    feedback = MochiFeedbackKind.None, // the tick already played its sound
                     onClick = e.undo,
                 )
                 is TodayEvent.Deleted -> currentToast.show(
@@ -176,6 +225,17 @@ fun TodayScreen(
                     feedback = MochiFeedbackKind.None,
                     onClick = e.undo,
                 )
+                is TodayEvent.Scheduled -> currentToast.show(
+                    title = e.title,
+                    subtitle = "Planned for ${e.whenLabel}",
+                    icon = { tint -> SFIcon(SFIcons.Calendar, tint = tint) },
+                    feedback = MochiFeedbackKind.None,
+                )
+                is TodayEvent.Moved -> currentToast.show(
+                    title = if (e.count == 1) "Moved to ${e.whenLabel}" else "${e.count} tasks moved to ${e.whenLabel}",
+                    icon = { tint -> SFIcon(SFIcons.ArrowTurnDownRight, tint = tint) },
+                    feedback = MochiFeedbackKind.None,
+                )
             }
         }
     }
@@ -183,7 +243,7 @@ fun TodayScreen(
     /** Confetti size for completing top-level task [id]: the last one of the day is the big one. */
     fun burstFor(id: Long): Burst {
         val s = vm.state.value
-        val all = s.earlier + s.open + s.done
+        val all = s.open + s.done
         return if (all.isNotEmpty() && all.all { it.id == id || it.done }) Burst.Strong else Burst.Normal
     }
 
@@ -198,10 +258,18 @@ fun TodayScreen(
         vm.setSubtaskDone(task, sub, true)
     }
 
-    /** Swipe right on a finished task or list (v0.11.0): mark it not done, with the untick haptic. */
+    /** Swipe right on a finished task or list (v0.11.0): mark it not done, with the untick sound. */
     fun reopen(task: TaskUi) {
         feedback.toggle(false)
         vm.reopen(task)
+    }
+
+    fun editTask(task: TaskUi) {
+        sheet?.edit(EditTarget(task.id, task.title, task.day.takeIf { it != 0L } ?: state.todayEpochDay, task.minute, isSub = false))
+    }
+
+    fun editSub(sub: SubtaskUi) {
+        sheet?.edit(EditTarget(sub.id, sub.title, state.todayEpochDay, null, isSub = true))
     }
 
     fun save(): Boolean {
@@ -235,8 +303,84 @@ fun TodayScreen(
         )
     }
 
+    // ---- v0.14.0 drag-to-reorder of today's open tasks (sh.calvin.reorderable on the lazy list).
+    // While a drag runs the list shows [order]; on drop it is saved, then cleared once Room shows the same order.
+    var order by remember { mutableStateOf<List<Long>?>(null) }
+    var dragging by remember { mutableStateOf(false) }
+    val open: ImmutableList<TaskUi> = remember(state.open, order) {
+        val o = order ?: return@remember state.open
+        val byId = state.open.associateBy { it.id }
+        (o.mapNotNull { byId[it] } + state.open.filter { it.id !in o }).toImmutableList()
+    }
+    LaunchedEffect(state.open, dragging) {
+        if (!dragging && order != null && state.open.map { it.id } == order) order = null
+    }
+    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val todayPrefix = sectionKey("today", "")
+    val reorder = rememberReorderableLazyListState(
+        lazyListState = listState,
+        scrollThresholdPadding = PaddingValues(top = status + 56.dp, bottom = navBottom + 80.dp),
+    ) { from, to ->
+        val a = (from.key as? String)?.takeIf { it.startsWith(todayPrefix) }?.removePrefix(todayPrefix)?.toLongOrNull() ?: return@rememberReorderableLazyListState
+        val b = (to.key as? String)?.takeIf { it.startsWith(todayPrefix) }?.removePrefix(todayPrefix)?.toLongOrNull() ?: return@rememberReorderableLazyListState
+        val ids = (order ?: open.map { it.id }).toMutableList()
+        val i = ids.indexOf(a)
+        val j = ids.indexOf(b)
+        if (i < 0 || j < 0) return@rememberReorderableLazyListState
+        ids.add(j, ids.removeAt(i))
+        order = ids
+        feedback.perform(MochiSoundCue.SoftTick, scale = 0.7f)
+    }
+    fun dragStarted() {
+        dragging = true
+        feedback.perform(MochiSoundCue.Pickup)
+    }
+    fun dragStopped() {
+        if (!dragging) return
+        dragging = false
+        feedback.perform(MochiSoundCue.Settle, scale = 0.8f)
+        order?.let { if (it != state.open.map { t -> t.id }) vm.reorder(it) }
+    }
+    val corner = cardCorner()
+    val lifted = remember(corner) { MochiRoundedRectangle(corner) }
+    val wrapOpen: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Any, @Composable () -> Unit) -> Unit = { k, content ->
+        ReorderableItem(reorder, key = k, enabled = addTarget == NoTarget) { isDragging ->
+            val lift by animateFloatAsState(if (isDragging) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 500f), label = "lift")
+            val drag = remember(this) { RowDrag(this, ::dragStarted, ::dragStopped) }
+            CompositionLocalProvider(LocalRowDrag provides drag) {
+                Box(
+                    Modifier.graphicsLayer {
+                        val s = 1f + 0.03f * lift
+                        scaleX = s
+                        scaleY = s
+                        shadowElevation = 14.dp.toPx() * lift
+                        shape = lifted
+                        clip = lift > 0.01f
+                    },
+                ) { content() }
+            }
+        }
+    }
+
     val guide = com.basharat.neet.ui.guide.LocalGuide.current
-    val firstTaskId = (state.earlier.firstOrNull() ?: state.open.firstOrNull())?.id
+    val firstTaskId = open.firstOrNull()?.id
+    val tomorrow = remember(state.todayEpochDay) { java.time.LocalDate.ofEpochDay(state.todayEpochDay).plusDays(1) }
+
+    /** Mochi context-menu items for a task (long press and hold). */
+    fun menuFor(task: TaskUi, at: () -> Offset): List<MochiItem> = buildList {
+        if (task.done) {
+            add(MochiItem("Mark not done", icon = { t -> SFIcon(SFIcons.ArrowUturnLeft, tint = t, size = 18.dp) }, onClick = { reopen(task) }))
+        } else {
+            add(MochiItem(if (task.isList) "Complete all" else "Complete", icon = { t -> SFIcon(SFIcons.Checkmark, tint = t, size = 18.dp) }, onClick = { tickTask(task, at(), linger = false) }))
+        }
+        add(MochiItem("Edit", icon = { t -> SFIcon(SFIcons.Pencil, tint = t, size = 18.dp) }, onClick = { editTask(task) }))
+        if (!task.done) {
+            add(MochiItem("Add subtask", icon = { t -> SFIcon(SFIcons.ListIndent, tint = t, size = 18.dp) }, onClick = { startSubtask(task) }))
+            add(MochiItem("Move to Tomorrow", icon = { t -> SFIcon(SFIcons.Sunrise, tint = t, size = 18.dp) }, onClick = { vm.moveTo(listOf(task.id), tomorrow) }))
+        }
+        add(MochiItem("Delete", destructive = true, divider = true, icon = { t -> SFIcon(SFIcons.Trash, tint = t, size = 18.dp) }, onClick = { vm.delete(task.id) }))
+    }
 
     @Composable
     fun Item(task: TaskUi, swipeDone: Boolean) = Column(
@@ -249,9 +393,11 @@ fun TodayScreen(
             TaskGroup(
                 task = task,
                 editor = editor,
+                menu = { at -> menuFor(task, at) },
                 onToggleExpand = { vm.toggleExpanded(task) },
                 onDoneAll = if (swipeDone && !task.done) ({ at -> tickTask(task, at, linger = false) }) else null,
                 onReopen = if (task.done) ({ reopen(task) }) else null,
+                onEdit = { editTask(task) },
                 onDelete = { vm.delete(task.id) },
                 onStartSubtask = { startSubtask(task) },
                 onTickSub = { sub, at -> tickSub(task, sub, at) },
@@ -259,11 +405,14 @@ fun TodayScreen(
                     feedback.toggle(false)
                     vm.setSubtaskDone(task, sub, false)
                 },
+                onEditSub = { sub -> editSub(sub) },
                 onDeleteSub = { sub -> vm.delete(sub.id) },
+                onReorderSubs = { ids -> vm.reorder(ids) },
             )
         } else {
             TaskRow(
                 task = task,
+                menu = { at -> menuFor(task, at) },
                 onTick = { at -> tickTask(task, at) },
                 onUntick = {
                     feedback.toggle(false)
@@ -271,6 +420,7 @@ fun TodayScreen(
                 },
                 onSwipeDone = if (swipeDone) ({ at -> tickTask(task, at, linger = false) }) else null,
                 onReopen = { reopen(task) },
+                onEdit = { editTask(task) },
                 onDelete = { vm.delete(task.id) },
                 onAddSubtask = if (!task.done) ({ startSubtask(task) }) else null,
             )
@@ -279,6 +429,8 @@ fun TodayScreen(
 
     Box(Modifier.fillMaxSize()) {
         TabReselect { listState.animateScrollToItem(0) }
+        // v0.14.0 keyboard fix: see KeepKeyboardOnAutoScroll (programmatic lifts no longer hide the keyboard).
+        KeepKeyboardOnAutoScroll {
         Box(Modifier.fillMaxSize().imePadding()) {
             ProvideBarBlur {
             MochiLazyLargeTitleScaffold(
@@ -287,26 +439,15 @@ fun TodayScreen(
                 subtitle = state.dateLabel.ifEmpty { null },
                 background = LocalPageVeil.current,
             ) {
-                item(key = "progress", contentType = "progress") { ProgressCard(state, Modifier.barBlur()) }
+                item(key = "progress", contentType = "progress") { ProgressCard(state, planned, Modifier.barBlur()) }
 
-                if (state.earlier.isNotEmpty()) {
-                    neetListSection("earlier", header = "From earlier") {
-                        rows(state.earlier, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
-                            Item(task, swipeDone = true)
-                        }
-                        row(key = "move", contentType = "button") {
-                            Box(Modifier.barBlur()) { MochiListButton("Move all to today", onClick = { vm.moveEarlierToToday() }) }
-                        }
-                    }
-                }
-
-                if (state.open.isNotEmpty()) {
-                    neetListSection("today", header = if (state.earlier.isNotEmpty()) "Today" else null) {
-                        rows(state.open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
+                if (open.isNotEmpty()) {
+                    neetListSection("today", wrap = wrapOpen) {
+                        rows(open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = true)
                         }
                     }
-                } else if (state.earlier.isEmpty()) {
+                } else {
                     // No "New task" row since v0.5.0: the tab bar + (and the widget +) is the only way to add.
                     item(key = "empty", contentType = "empty") {
                         TodayEmpty(allDone = state.done.isNotEmpty(), modifier = Modifier.barBlur())
@@ -326,13 +467,14 @@ fun TodayScreen(
             }
             }
         }
+        }
 
         if (editing) {
             MochiKeyboardToolbar(
                 onDone = { finishEditing() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                val parent = (state.earlier + state.open + state.done).firstOrNull { it.id == addTarget }
+                val parent = (state.open + state.done).firstOrNull { it.id == addTarget }
                 Text(
                     text = parent?.let { "Subtask of “${it.title}”" } ?: "Subtask",
                     style = MochiTheme.textStyles.footnote,
@@ -344,7 +486,6 @@ fun TodayScreen(
             }
         }
     }
-
 }
 
 /** Quiet swipe actions: grey capsules faintly tinted with their glyph colour (red Delete, accent Subtask), so Delete never shouts. */
@@ -371,76 +512,159 @@ private fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask
     return listOf(delete, sub)
 }
 
+/**
+ * v0.14.0 swipe right, mirroring swipe left: the first capsule (nearest the edge; a full swipe runs it) is Complete
+ * (filled accent) or, on a finished row, Not done (quiet); the second is Edit (quiet, accent pencil).
+ */
 @Composable
-private fun doneAction(onDone: () -> Unit, label: String) = listOf(
+private fun leadingActions(primary: MochiSwipeAction, onEdit: () -> Unit): List<MochiSwipeAction> = listOf(
+    primary,
     MochiSwipeAction(
-        label = label,
-        color = MochiTheme.colorScheme.primary,
-        onClick = onDone,
-        removesRow = true,
-        icon = { t -> SFIcon(SFIcons.Checkmark, tint = t, size = 20.dp) },
+        label = "Edit",
+        color = androidx.compose.ui.graphics.lerp(LocalAppColors.current.quietAction, MochiTheme.colorScheme.primary, 0.12f),
+        contentColor = MochiTheme.colorScheme.primary,
+        onClick = onEdit,
+        icon = { t -> SFIcon(SFIcons.Pencil, tint = t, size = 20.dp) },
     ),
+)
+
+@Composable
+private fun doneAction(onDone: () -> Unit, label: String, removes: Boolean = true) = MochiSwipeAction(
+    label = label,
+    color = MochiTheme.colorScheme.primary,
+    onClick = onDone,
+    removesRow = removes,
+    icon = { t -> SFIcon(SFIcons.Checkmark, tint = t, size = 20.dp) },
 )
 
 /** Swipe right on something finished: a quiet grey capsule with an accent undo arrow (v0.11.0). */
 @Composable
-private fun undoAction(onUndo: () -> Unit, removes: Boolean) = listOf(
-    MochiSwipeAction(
-        label = "Not done",
-        color = androidx.compose.ui.graphics.lerp(LocalAppColors.current.quietAction, MochiTheme.colorScheme.primary, 0.12f),
-        contentColor = MochiTheme.colorScheme.primary,
-        onClick = onUndo,
-        removesRow = removes,
-        icon = { t -> SFIcon(SFIcons.ArrowCounterclockwise, tint = t, size = 20.dp) },
-    ),
+private fun undoAction(onUndo: () -> Unit, removes: Boolean) = MochiSwipeAction(
+    label = "Not done",
+    color = androidx.compose.ui.graphics.lerp(LocalAppColors.current.quietAction, MochiTheme.colorScheme.primary, 0.12f),
+    contentColor = MochiTheme.colorScheme.primary,
+    onClick = onUndo,
+    removesRow = removes,
+    icon = { t -> SFIcon(SFIcons.ArrowCounterclockwise, tint = t, size = 20.dp) },
 )
+
+/**
+ * v0.14.0: Mochi's context menu around a task's line (long press and hold still): the backdrop blurs, the row lifts
+ * into a preview of the task (title, day and time, subtasks) and the actions grow beside it, slide to select.
+ * It opens 320 ms after the reorder lift, so moving the finger first reorders instead (LongerPress).
+ */
+@Composable
+private fun TaskMenu(task: TaskUi, items: List<MochiItem>, content: @Composable () -> Unit) {
+    val base = LocalViewConfiguration.current
+    val longer = remember(base) { LongerPress(base) }
+    val corner = cardCorner()
+    CompositionLocalProvider(LocalViewConfiguration provides longer) {
+        MochiContextMenu(
+            items = items,
+            shape = MochiRoundedRectangle(corner),
+            cornerRadius = corner,
+            previewCornerRadius = corner,
+            preview = { TaskPreview(task) },
+        ) {
+            CompositionLocalProvider(LocalViewConfiguration provides base, content = content)
+        }
+    }
+}
+
+/** The lifted preview in the context menu: the task as a small card. */
+@Composable
+private fun TaskPreview(task: TaskUi) {
+    val cs = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    val today = java.time.LocalDate.now()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RoundCheck(checked = task.done, size = 22.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(task.title, style = styles.body.emphasized(), color = cs.onSurface, maxLines = 3, modifier = Modifier.weight(1f))
+        }
+        val whenText = buildString {
+            if (task.day != 0L) append(dayLabel(java.time.LocalDate.ofEpochDay(task.day), today))
+            task.minute?.let { append(" · ").append(timeLabel(it)) }
+            if (task.isList) append(" · ${task.subtasksDone} of ${task.subtasks.size} done")
+        }
+        if (whenText.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(whenText, style = styles.footnote, color = cs.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 34.dp))
+        }
+        task.subtasks.take(8).forEach { sub ->
+            Row(Modifier.padding(start = 34.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundCheck(checked = sub.done, size = 16.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(sub.title, style = styles.subhead, color = if (sub.done) cs.onSurfaceVariant else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (task.subtasks.size > 8) {
+            Text("+${task.subtasks.size - 8} more", style = styles.footnote, color = cs.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 34.dp, top = 6.dp))
+        }
+    }
+}
 
 @Composable
 private fun TaskRow(
     task: TaskUi,
+    menu: (() -> Offset) -> List<MochiItem>,
     onTick: (Offset) -> Unit,
     onUntick: () -> Unit,
     onSwipeDone: ((Offset) -> Unit)?,
     onReopen: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onAddSubtask: (() -> Unit)?,
 ) {
-    val cs = MochiTheme.colorScheme
     val anchor = remember { CheckAnchor() }
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = true, onAddSubtask = onAddSubtask),
         leadingActions = when {
-            task.done -> undoAction(onReopen, removes = true)
-            onSwipeDone != null -> doneAction({ onSwipeDone(anchor.center()) }, "Done")
-            else -> emptyList()
+            task.done -> leadingActions(undoAction(onReopen, removes = true), onEdit)
+            onSwipeDone != null -> leadingActions(doneAction({ onSwipeDone(anchor.center()) }, "Complete"), onEdit)
+            else -> leadingActions(doneAction({ onTick(anchor.center()) }, "Complete"), onEdit)
         },
         dividerInset = taskLineDividerInset(),
+        modifier = Modifier.rowDrag(),
     ) {
-        TaskLine(
-            title = task.title,
-            done = task.done,
-            onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
-            leading = { RoundCheck(checked = task.done, modifier = Modifier.onPlaced { anchor.coords = it }) },
-        )
+        TaskMenu(task, menu { anchor.center() }) {
+            TaskLine(
+                title = task.title,
+                done = task.done,
+                onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
+                value = task.minute?.let { timeLabel(it) },
+                leading = { RoundCheck(checked = task.done, modifier = Modifier.onPlaced { anchor.place(it) }) },
+            )
+        }
     }
 }
 
 /**
  * A task list inside one card segment: the header row (ring, title, n/m, chevron), then its subtasks and an
  * "Add subtask" row as sibling rows. Expanding and collapsing animates their height and fade together.
+ * v0.14.0: subtasks reorder within the list with Mochi's long-press reorder (lift, the others glide aside).
  */
 @Composable
 private fun TaskGroup(
     task: TaskUi,
     editor: (@Composable () -> Unit)?,
+    menu: (() -> Offset) -> List<MochiItem>,
     onToggleExpand: () -> Unit,
     onDoneAll: ((Offset) -> Unit)?,
     onReopen: (() -> Unit)?,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onStartSubtask: () -> Unit,
     onTickSub: (SubtaskUi, Offset) -> Unit,
     onUntickSub: (SubtaskUi) -> Unit,
+    onEditSub: (SubtaskUi) -> Unit,
     onDeleteSub: (SubtaskUi) -> Unit,
+    onReorderSubs: (List<Long>) -> Unit,
 ) {
     val cs = MochiTheme.colorScheme
     val feedback = MochiTheme.feedback
@@ -457,57 +681,79 @@ private fun TaskGroup(
     val doneSubs = task.subtasksDone
     val anchor = remember { CheckAnchor() }
 
+    // Subtask order while a drop is being saved (cleared once Room shows the same order).
+    var subOrder by remember(task.id) { mutableStateOf<List<Long>?>(null) }
+    val subs = remember(task.subtasks, subOrder) {
+        val o = subOrder ?: return@remember task.subtasks
+        val byId = task.subtasks.associateBy { it.id }
+        (o.mapNotNull { byId[it] } + task.subtasks.filter { it.id !in o }).toImmutableList()
+    }
+    LaunchedEffect(task.subtasks) { if (subOrder != null && task.subtasks.map { it.id } == subOrder) subOrder = null }
+    val reorder = rememberMochiReorderState { from, to ->
+        if (from == to) return@rememberMochiReorderState
+        val ids = subs.map { it.id }.toMutableList()
+        if (from !in ids.indices || to !in ids.indices) return@rememberMochiReorderState
+        ids.add(to, ids.removeAt(from))
+        subOrder = ids
+        onReorderSubs(ids)
+    }
+    val liftColor = MochiListDefaults.colors().container
+
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = !task.isList, onAddSubtask = if (!task.done) onStartSubtask else null),
         leadingActions = when {
-            onReopen != null -> undoAction(onReopen, removes = true)
-            onDoneAll != null -> doneAction({ onDoneAll(anchor.center()) }, "Done all")
+            onReopen != null -> leadingActions(undoAction(onReopen, removes = true), onEdit)
+            onDoneAll != null -> leadingActions(doneAction({ onDoneAll(anchor.center()) }, "Complete all"), onEdit)
             else -> emptyList()
         },
         dividerInset = taskLineDividerInset(),
+        modifier = Modifier.rowDrag(),
     ) {
-        TaskLine(
-            title = task.title,
-            done = task.done,
-            onClick = {
-                feedback.perform(MochiSoundCue.Selection)
-                onToggleExpand()
-            },
-            value = if (total > 0) "$doneSubs/$total" else null,
-            leading = {
-                Box(Modifier.onPlaced { anchor.coords = it }) {
-                    if (task.done) {
-                        RoundCheck(checked = true, color = tint)
-                    } else {
-                        MochiProgressRing(
-                            progress = if (total == 0) 0f else doneSubs / total.toFloat(),
-                            size = 22.dp,
-                            strokeWidth = 2.5.dp,
-                            color = tint,
-                        )
+        TaskMenu(task, menu { anchor.center() }) {
+            TaskLine(
+                title = task.title,
+                done = task.done,
+                onClick = {
+                    feedback.perform(MochiSoundCue.Selection)
+                    onToggleExpand()
+                },
+                value = if (total > 0) "$doneSubs/$total" else task.minute?.let { timeLabel(it) },
+                leading = {
+                    Box(Modifier.onPlaced { anchor.place(it) }) {
+                        if (task.done) {
+                            RoundCheck(checked = true, color = tint)
+                        } else {
+                            MochiProgressRing(
+                                progress = if (total == 0) 0f else doneSubs / total.toFloat(),
+                                size = 22.dp,
+                                strokeWidth = 2.5.dp,
+                                color = tint,
+                            )
+                        }
                     }
-                }
-            },
-            trailing = {
-                SFIcon(
-                    SFIcons.ChevronRight,
-                    tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
-                    size = 16.dp,
-                    modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
-                )
-            },
-        )
+                },
+                trailing = {
+                    SFIcon(
+                        SFIcons.ChevronRight,
+                        tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
+                        size = 16.dp,
+                        modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
+                    )
+                },
+            )
+        }
     }
     if (mounted || show) {
         val revealModifier = Modifier.reveal { reveal.value }
-        task.subtasks.forEach { sub ->
+        subs.forEachIndexed { index, sub ->
             key(sub.id) {
                 SubtaskRow(
                     sub = sub,
                     tint = tint,
-                    modifier = revealModifier,
+                    modifier = revealModifier.mochiReorderable(reorder, sub.id, index, liftColor),
                     onTick = { at -> onTickSub(sub, at) },
                     onUntick = { onUntickSub(sub) },
+                    onEdit = { onEditSub(sub) },
                     onDelete = { onDeleteSub(sub) },
                 )
             }
@@ -535,14 +781,18 @@ private fun SubtaskRow(
     modifier: Modifier,
     onTick: (Offset) -> Unit,
     onUntick: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val cs = MochiTheme.colorScheme
     val app = LocalAppColors.current
     val red = LocalIosPalette.current.red
     val anchor = remember { CheckAnchor() }
     GooSwipeRow(
-        leadingActions = if (sub.done) undoAction(onUntick, removes = false) else emptyList(),
+        // v0.14.0: subtasks swipe right too (Complete / Not done + Edit); the row stays (a list keeps its subtasks).
+        leadingActions = leadingActions(
+            if (sub.done) undoAction(onUntick, removes = false) else doneAction({ onTick(anchor.center()) }, "Complete", removes = false),
+            onEdit,
+        ),
         actions = listOf(
             MochiSwipeAction(
                 label = "Delete",
@@ -567,7 +817,7 @@ private fun SubtaskRow(
                         checked = sub.done,
                         color = tint,
                         size = 20.dp,
-                        modifier = Modifier.onPlaced { anchor.coords = it },
+                        modifier = Modifier.onPlaced { anchor.place(it) },
                     )
                 }
             },
@@ -621,7 +871,11 @@ private fun AddSubtaskRow(onClick: () -> Unit) {
     }
 }
 
-/** The inline subtask field. Return saves and keeps the field focused for the next one; Return on empty closes it. */
+/**
+ * The inline subtask field. Return saves and keeps the field focused for the next one; Return on empty closes it.
+ * v0.14.0: lifted above the keyboard and its toolbar on the keyboard's own clock (rememberFieldBringer), inside
+ * KeepKeyboardOnAutoScroll so that lift no longer makes Mochi's scaffold hide the keyboard.
+ */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun QuickAddRow(
@@ -633,21 +887,17 @@ private fun QuickAddRow(
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     val focus = remember { FocusRequester() }
-    val bring = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
-    val imeVisible = WindowInsets.isImeVisible
+    // Field + the keyboard toolbar (about 56 dp) + air.
+    val bringer = rememberFieldBringer(focused, margin = 72.dp)
 
     LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(imeVisible) {
-        delay(60)
-        bring.bringIntoView()
-    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = MochiListDefaults.RowMinHeight)
-            .bringIntoViewRequester(bring)
+            .fieldBringer(bringer)
             .padding(start = MochiListDefaults.RowPadding + 16.dp, end = MochiListDefaults.RowPadding)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

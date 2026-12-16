@@ -27,8 +27,8 @@ android {
         applicationId = "com.basharat.neet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.13.0"
+        versionCode = 14
+        versionName = "0.14.0"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"
@@ -111,4 +111,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
+    // v0.14.0: plain JVM unit tests (scheduling helpers, widget model, reorder keys). No device needed.
+    testImplementation("junit:junit:4.13.2")
 }

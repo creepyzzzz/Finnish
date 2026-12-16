@@ -18,7 +18,7 @@ import java.time.ZoneId
  */
 object Migrations {
 
-    val ALL: Array<Migration> get() = arrayOf(V1_TO_V2, V2_TO_V3)
+    val ALL: Array<Migration> get() = arrayOf(V1_TO_V2, V2_TO_V3, V3_TO_V4)
 
     /**
      * v0.2.0 -> v0.3.0:
@@ -28,6 +28,16 @@ object Migrations {
      *    The unused `icon` column goes (icons now follow the column name).
      * 2. Tasks become general: `subject` and `chapterId` are dropped (titles, dates, order, subtasks kept).
      */
+    /**
+     * v0.14.0: tasks can be scheduled at a time of day. One nullable column added in place (ALTER TABLE keeps every
+     * row, id, tick and order exactly as it was); existing tasks get NULL = no time. Matches schemas/.../4.json.
+     */
+    val V3_TO_V4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `task` ADD COLUMN `dueMinute` INTEGER")
+        }
+    }
+
     val V2_TO_V3 = object : Migration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
             data class OldColumn(val id: Long, val name: String, val position: Int)

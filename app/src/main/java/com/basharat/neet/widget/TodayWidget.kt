@@ -11,12 +11,15 @@ import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.color.ColorProvider as DayNight
+import androidx.compose.ui.graphics.toArgb
+import androidx.glance.unit.ColorProvider
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.compose.ui.graphics.Color
-import androidx.glance.color.ColorProvider
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
@@ -47,44 +50,67 @@ import com.basharat.neet.R
 import com.basharat.neet.data.db.TaskEntity
 
 val TaskIdKey = ActionParameters.Key<Long>("taskId")
+/** v0.14.0: the state a circle tap sets (true = complete, false = not done). */
+val CheckKey = ActionParameters.Key<Boolean>("check")
 val QuickAddKey = ActionParameters.Key<Boolean>(MainActivity.EXTRA_QUICK_ADD)
+/** v0.14.0: a row tap opens the app on Today (the id rides along as MainActivity.EXTRA_OPEN_TASK). */
+val OpenTaskKey = ActionParameters.Key<Long>(MainActivity.EXTRA_OPEN_TASK)
+
+/** v0.14.0: the widget follows the app's Theme (System / Light / Dark) and Accent. */
+internal data class WidgetLook(val theme: com.basharat.neet.data.settings.ThemeMode, val accentDay: Color, val accentNight: Color) {
+    companion object {
+        fun from(s: com.basharat.neet.data.settings.AppSettings): WidgetLook {
+            val c = com.basharat.neet.data.settings.AccentChoices[s.accent.coerceIn(0, com.basharat.neet.data.settings.AccentChoices.lastIndex)]
+            return WidgetLook(s.theme, Color(c.second), Color(c.third))
+        }
+        val Default = from(com.basharat.neet.data.settings.AppSettings())
+    }
+}
 
 /**
- * Home-screen widget content: today's open tasks with real checkboxes, task lists shown as a header with
- * their open subtasks (tickable) under it, a done count, and a + that opens quick add.
+ * Home-screen widget content (v0.14.0): today's date and a progress ring with "1.5 of 3", open tasks with real
+ * round checks (tap the circle = done, right on the home screen), lists as a header with their subtasks (tickable),
+ * finished tasks at the end (tap the filled check = not done), and a + that opens the quick-add sheet over the home
+ * screen. Tapping a row anywhere else opens the app on Today. Scrolls (Glance LazyColumn); three size classes.
  *
  * This GlanceAppWidget is used only as a renderer: [WidgetRenderer] composes it in-process with
  * `runComposition` and pushes the RemoteViews itself. No Glance session, no WorkManager job, so ColorOS
  * freezing the app after a broadcast can't leave the widget stuck on its loading layout.
  */
-class TodayWidget(private val tasks: List<TaskEntity>) : GlanceAppWidget(errorUiLayout = R.layout.widget_fallback) {
+class TodayWidget internal constructor(
+    private val tasks: List<TaskEntity>,
+    private val look: WidgetLook = WidgetLook.Default,
+) : GlanceAppWidget(errorUiLayout = R.layout.widget_fallback) {
+
+    constructor(tasks: List<TaskEntity>) : this(tasks, WidgetLook.Default)
 
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks)) } }
+        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks), WidgetColors.of(look)) } }
     }
 }
 
-/** What the widget shows, flattened into rows. */
-/** [done] is subtask-weighted since v0.11.0 ("1.5 of 3"), see DayProgress. */
-internal data class WidgetModel(val rows: List<WidgetRow>, val done: Float, val total: Int) {
+/** What the widget shows, flattened into rows. [done] is subtask-weighted since v0.11.0 ("1.5 of 3"), see DayProgress. */
+internal data class WidgetModel(val rows: List<WidgetRow>, val done: Float, val total: Int, val openCount: Int) {
     companion object {
         fun from(tasks: List<TaskEntity>): WidgetModel {
             val top = tasks.filter { it.parentId == null }
             val subs = tasks.filter { it.parentId != null }.groupBy { it.parentId }
             val rows = ArrayList<WidgetRow>()
+            val finished = ArrayList<WidgetRow>()
             for (t in top) {
-                if (t.completedAt != null) continue
                 val children = subs[t.id].orEmpty()
+                val target = if (t.completedAt != null) finished else rows
                 if (children.isEmpty()) {
-                    rows += WidgetRow.Plain(t)
+                    target += WidgetRow.Plain(t)
                 } else {
-                    rows += WidgetRow.Header(t, children.count { it.completedAt != null }, children.size)
-                    children.filter { it.completedAt == null }.forEach { rows += WidgetRow.Sub(it) }
+                    target += WidgetRow.Header(t, children.count { it.completedAt != null }, children.size)
+                    // An open list shows all its subtasks (ticked ones can be unticked); a finished list folds.
+                    if (t.completedAt == null) children.forEach { target += WidgetRow.Sub(it) }
                 }
             }
-            return WidgetModel(rows, done = com.basharat.neet.data.DayProgress.units(tasks), total = top.size)
+            return WidgetModel(rows + finished, done = com.basharat.neet.data.DayProgress.units(tasks), total = top.size, openCount = top.count { it.completedAt == null })
         }
     }
 }
@@ -105,78 +131,178 @@ internal sealed interface WidgetRow {
     }
 }
 
-/** The app palette (ui/theme/AppTheme.kt), light / dark: iOS card, label, secondary label, indigo accent, open ring. */
-private object WidgetColors {
-    val surface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF1C1C1E))
-    val label = ColorProvider(day = Color(0xFF000000), night = Color(0xFFFFFFFF))
-    val secondary = ColorProvider(day = Color(0x993C3C43), night = Color(0x99EBEBF5))
-    val primary = ColorProvider(day = Color(0xFF5856D6), night = Color(0xFF5E5CE6))
-    val box = ColorProvider(day = Color(0x593C3C43), night = Color(0x59EBEBF5))
-    val onPrimary = ColorProvider(day = Color.White, night = Color.White)
+/** The app palette (ui/theme/AppTheme.kt), light / dark, with the chosen accent; fixed when the app's Theme is Light or Dark. */
+internal class WidgetColors(
+    val surface: ColorProvider,
+    val label: ColorProvider,
+    val secondary: ColorProvider,
+    val primary: ColorProvider,
+    val box: ColorProvider,
+    val onPrimary: ColorProvider,
+    val track: ColorProvider,
+    val ringAccent: Pair<Color, Color>,
+    val ringTrack: Pair<Color, Color>,
+    /** null = follow the phone (Theme System); true / false = the app's fixed Dark / Light. */
+    val forceNight: Boolean?,
+) {
+    companion object {
+        private fun pick(look: WidgetLook, day: Color, night: Color): ColorProvider = when (look.theme) {
+            com.basharat.neet.data.settings.ThemeMode.System -> DayNight(day = day, night = night)
+            com.basharat.neet.data.settings.ThemeMode.Light -> DayNight(day = day, night = day)
+            com.basharat.neet.data.settings.ThemeMode.Dark -> DayNight(day = night, night = night)
+        }
+
+        fun of(look: WidgetLook): WidgetColors {
+            val trackDay = Color(0x1F3C3C43)
+            val trackNight = Color(0x2EEBEBF5)
+            return WidgetColors(
+                surface = pick(look, Color(0xFFFFFFFF), Color(0xFF1C1C1E)),
+                label = pick(look, Color(0xFF000000), Color(0xFFFFFFFF)),
+                secondary = pick(look, Color(0x993C3C43), Color(0x99EBEBF5)),
+                primary = pick(look, look.accentDay, look.accentNight),
+                box = pick(look, Color(0x593C3C43), Color(0x59EBEBF5)),
+                onPrimary = DayNight(day = Color.White, night = Color.White),
+                track = pick(look, trackDay, trackNight),
+                ringAccent = look.accentDay to look.accentNight,
+                ringTrack = trackDay to trackNight,
+                forceNight = when (look.theme) {
+                    com.basharat.neet.data.settings.ThemeMode.System -> null
+                    com.basharat.neet.data.settings.ThemeMode.Light -> false
+                    com.basharat.neet.data.settings.ThemeMode.Dark -> true
+                },
+            )
+        }
+    }
+}
+
+private enum class WidgetSize { Small, Medium, Large }
+
+/** The progress ring, drawn into a bitmap (Glance has no determinate ring). Light and dark copies, the theme picks one. */
+private fun ringBitmap(fraction: Float, sizePx: Int, strokePx: Float, accent: Color, track: Color): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = strokePx
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+    val inset = strokePx / 2f + 0.5f
+    val r = android.graphics.RectF(inset, inset, sizePx - inset, sizePx - inset)
+    p.color = track.toArgb()
+    c.drawArc(r, 0f, 360f, false, p)
+    val f = fraction.coerceIn(0f, 1f)
+    if (f > 0.001f) {
+        p.color = accent.toArgb()
+        c.drawArc(r, -90f, 360f * f, false, p)
+    }
+    return bmp
 }
 
 @Composable
-private fun TodayWidgetContent(model: WidgetModel) {
+private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors) {
     val context = LocalContext.current
+    val size = LocalSize.current
+    val kind = when {
+        size.width < 200.dp || size.height < 150.dp -> WidgetSize.Small
+        size.width >= 300.dp && size.height >= 260.dp -> WidgetSize.Large
+        else -> WidgetSize.Medium
+    }
+    val small = kind == WidgetSize.Small
+    val fraction = if (model.total == 0) 0f else model.done / model.total
+    val ringDp = if (small) 26 else 32
+    val dpx = context.resources.displayMetrics.density
+    val ringPx = (ringDp * dpx).toInt().coerceAtLeast(8)
+    val stroke = (if (small) 3f else 3.5f) * dpx
+    val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val useNight = colors.forceNight ?: night
+    val ring = ringBitmap(
+        fraction, ringPx, stroke,
+        if (useNight) colors.ringAccent.second else colors.ringAccent.first,
+        if (useNight) colors.ringTrack.second else colors.ringTrack.first,
+    )
+    val dateText = java.time.LocalDate.now().format(
+        java.time.format.DateTimeFormatter.ofPattern(if (small) "EEE d MMM" else "EEE, d MMM", java.util.Locale.getDefault()),
+    )
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(WidgetColors.surface)
+            .background(colors.surface)
             .cornerRadius(R.dimen.widget_radius)
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = if (small) 12.dp else 16.dp, end = 8.dp, top = if (small) 10.dp else 12.dp, bottom = 6.dp),
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>()),
+                modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to 0L))),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = context.getString(R.string.widget_title),
-                    style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp, color = WidgetColors.label),
-                    maxLines = 1,
-                )
-                Spacer(GlanceModifier.size(8.dp))
-                if (model.total > 0) {
+                Box(contentAlignment = Alignment.Center, modifier = GlanceModifier.size(ringDp.dp)) {
+                    Image(
+                        provider = ImageProvider(ring),
+                        contentDescription = context.getString(R.string.widget_count, com.basharat.neet.data.DayProgress.format(model.done), model.total),
+                        modifier = GlanceModifier.size(ringDp.dp),
+                    )
+                    if (model.total > 0 && model.openCount == 0) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_widget_tick),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(colors.primary),
+                            modifier = GlanceModifier.size((ringDp - 10).dp),
+                        )
+                    }
+                }
+                Spacer(GlanceModifier.size(if (small) 8.dp else 10.dp))
+                Column {
                     Text(
-                        text = context.getString(R.string.widget_count, com.basharat.neet.data.DayProgress.format(model.done), model.total),
-                        style = TextStyle(fontSize = 14.sp, color = WidgetColors.secondary),
+                        text = context.getString(R.string.widget_title),
+                        style = TextStyle(fontWeight = FontWeight.Bold, fontSize = if (small) 15.sp else 17.sp, color = colors.label),
+                        maxLines = 1,
+                    )
+                    val count = context.getString(R.string.widget_count, com.basharat.neet.data.DayProgress.format(model.done), model.total)
+                    Text(
+                        text = when {
+                            model.total == 0 -> dateText
+                            small -> count
+                            else -> "$dateText · $count"
+                        },
+                        style = TextStyle(fontSize = if (small) 12.sp else 13.sp, color = colors.secondary),
                         maxLines = 1,
                     )
                 }
             }
+            // + : the quick-add sheet over the home screen (QuickAddActivity), never the full app.
             Box(
                 modifier = GlanceModifier
-                    .size(40.dp)
-                    .cornerRadius(20.dp)
-                    .clickable(actionStartActivity<MainActivity>(actionParametersOf(QuickAddKey to true))),
+                    .size(48.dp)
+                    .cornerRadius(24.dp)
+                    .clickable(actionStartActivity<com.basharat.neet.QuickAddActivity>()),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = GlanceModifier.size(34.dp).cornerRadius(17.dp).background(WidgetColors.primary),
+                    modifier = GlanceModifier.size(if (small) 32.dp else 36.dp).cornerRadius(18.dp).background(colors.primary),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         provider = ImageProvider(R.drawable.ic_widget_plus),
                         contentDescription = context.getString(R.string.add_task),
-                        colorFilter = ColorFilter.tint(WidgetColors.onPrimary),
-                        modifier = GlanceModifier.size(20.dp),
+                        colorFilter = ColorFilter.tint(colors.onPrimary),
+                        modifier = GlanceModifier.size(if (small) 18.dp else 20.dp),
                     )
                 }
             }
         }
-        Spacer(GlanceModifier.height(4.dp))
+        Spacer(GlanceModifier.height(if (small) 2.dp else 6.dp))
         if (model.rows.isEmpty()) {
             Box(
-                modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()),
+                modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to 0L))),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
                     text = context.getString(if (model.total == 0) R.string.widget_empty else R.string.widget_all_done),
-                    style = TextStyle(fontSize = 15.sp, color = WidgetColors.secondary),
+                    style = TextStyle(fontSize = 15.sp, color = colors.secondary),
                     maxLines = 2,
                 )
             }
@@ -184,9 +310,9 @@ private fun TodayWidgetContent(model: WidgetModel) {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                 items(model.rows, itemId = { it.id }) { row ->
                     when (row) {
-                        is WidgetRow.Plain -> TaskCheck(row.task, indent = false)
-                        is WidgetRow.Sub -> TaskCheck(row.task, indent = true)
-                        is WidgetRow.Header -> ListHeader(row)
+                        is WidgetRow.Plain -> TaskCheck(row.task, indent = false, small = small, colors = colors)
+                        is WidgetRow.Sub -> TaskCheck(row.task, indent = true, small = small, colors = colors)
+                        is WidgetRow.Header -> ListHeader(row, colors)
                     }
                 }
             }
@@ -194,66 +320,108 @@ private fun TodayWidgetContent(model: WidgetModel) {
     }
 }
 
-/** An open task: the iOS round check and its title. Tapping the row ticks it (ToggleTaskAction). */
+/**
+ * A task: the iOS round check in a 48 dp touch target (tap = done / not done, right here, with the launcher's pressed
+ * ripple) and its title (tap = open the app on Today).
+ */
 @Composable
-private fun TaskCheck(task: TaskEntity, indent: Boolean) {
+private fun TaskCheck(task: TaskEntity, indent: Boolean, small: Boolean, colors: WidgetColors) {
+    val done = task.completedAt != null
+    val context = LocalContext.current
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .cornerRadius(12.dp)
-            .clickable(actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)))
-            .padding(start = if (indent) 26.dp else 2.dp, top = 7.dp, bottom = 7.dp, end = 8.dp),
+            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to task.id)))
+            .padding(start = if (indent) 18.dp else 0.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            provider = ImageProvider(R.drawable.ic_widget_circle),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(WidgetColors.box),
-            modifier = GlanceModifier.size(if (indent) 20.dp else 22.dp),
-        )
-        Spacer(GlanceModifier.size(12.dp))
+        Box(
+            modifier = GlanceModifier
+                .size(48.dp)
+                .cornerRadius(24.dp)
+                .clickable(actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id, CheckKey to !done))),
+            contentAlignment = Alignment.Center,
+        ) {
+            val s = if (indent) 20.dp else 22.dp
+            if (done) {
+                Box(contentAlignment = Alignment.Center, modifier = GlanceModifier.size(s)) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_check),
+                        contentDescription = context.getString(R.string.widget_mark_open, task.title),
+                        colorFilter = ColorFilter.tint(colors.primary),
+                        modifier = GlanceModifier.size(s),
+                    )
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_tick),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(colors.onPrimary),
+                        modifier = GlanceModifier.size(s),
+                    )
+                }
+            } else {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_circle),
+                    contentDescription = context.getString(R.string.widget_mark_done, task.title),
+                    colorFilter = ColorFilter.tint(colors.box),
+                    modifier = GlanceModifier.size(s),
+                )
+            }
+        }
         Text(
             text = task.title,
-            style = TextStyle(fontSize = 15.sp, color = WidgetColors.label),
+            style = TextStyle(fontSize = if (small) 14.sp else 15.sp, color = if (done) colors.secondary else colors.label),
             maxLines = 2,
             modifier = GlanceModifier.defaultWeight(),
         )
+        val minute = task.dueMinute
+        if (minute != null && !done) {
+            Spacer(GlanceModifier.size(6.dp))
+            Text(
+                text = java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)),
+                style = TextStyle(fontSize = 12.sp, color = colors.secondary),
+                maxLines = 1,
+            )
+        }
     }
 }
 
-/** A task list's title with its progress; tapping it opens the app. Its open subtasks follow, indented. */
+/** A task list's title with its progress; tapping it opens the app. Its subtasks follow, indented. */
 @Composable
-private fun ListHeader(row: WidgetRow.Header) {
+private fun ListHeader(row: WidgetRow.Header, colors: WidgetColors) {
+    val done = row.task.completedAt != null
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .padding(start = 4.dp, top = 8.dp, bottom = 2.dp, end = 8.dp)
-            .clickable(actionStartActivity<MainActivity>()),
+            .cornerRadius(12.dp)
+            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to row.task.id)))
+            .padding(start = 14.dp, top = 8.dp, bottom = 4.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = row.task.title,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = WidgetColors.label),
+            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (done) colors.secondary else colors.label),
             maxLines = 2,
             modifier = GlanceModifier.defaultWeight(),
         )
         Spacer(GlanceModifier.size(8.dp))
         Text(
             text = "${row.done}/${row.total}",
-            style = TextStyle(fontSize = 13.sp, color = WidgetColors.secondary),
+            style = TextStyle(fontSize = 13.sp, color = if (done) colors.primary else colors.secondary),
             maxLines = 1,
         )
     }
 }
 
 /**
- * Checkbox tap on the widget: write to Room, then redraw every widget right here, inside the broadcast
- * (the app may be frozen again as soon as this returns).
+ * Circle tap on the widget: write to Room, then redraw every widget right here, inside the broadcast
+ * (the app may be frozen again as soon as this returns). v0.14.0: the tap carries the state to set, so a ticked
+ * row unticks.
  */
 class ToggleTaskAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[TaskIdKey] ?: return
-        val checked = parameters[ToggleableStateKey] ?: true
+        val checked = parameters[CheckKey] ?: parameters[ToggleableStateKey] ?: true
         AppGraph.get(context).tasks.setDone(id, checked)
         WidgetRenderer.renderAll(context)
     }

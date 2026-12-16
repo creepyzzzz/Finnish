@@ -56,6 +56,8 @@ class ConfettiState {
     internal var view: View? = null
     /** Mochi's adaptive haptics (O-Haptics on OPPO); falls back to the view's CONFIRM when null. */
     internal var haptic: ui.feice.mochi.haptic.MochiHaptic? = null
+    /** v0.14.0: the tick's sound (Mochi's cues, governed by Settings > In-app sounds); plays with or without vibration. */
+    internal var sound: ui.feice.mochi.sound.MochiSound? = null
     /** Settings: confetti on/off, amount (1 = shipped), and whether the tick haptic plays. */
     var enabled = true
     var amount = 1f
@@ -67,6 +69,13 @@ class ConfettiState {
     fun burst(rootPosition: Offset, kind: Burst = Burst.Normal) {
         val v = view
         val h = haptic
+        sound?.play(
+            when (kind) {
+                Burst.Strong -> ui.feice.mochi.sound.MochiSoundCue.Success
+                Burst.Normal -> ui.feice.mochi.sound.MochiSoundCue.ToggleOn
+                else -> ui.feice.mochi.sound.MochiSoundCue.SoftTick
+            },
+        )
         when {
             !hapticsOn -> Unit
             // v0.13.0: straight to the Vibrator, clearly felt (heavy click for the day's last tick).
@@ -168,11 +177,13 @@ fun ConfettiOverlay(state: ConfettiState, palette: List<Color>, modifier: Modifi
     val density = LocalDensity.current.density
     val view = LocalView.current
     val haptic = ui.feice.mochi.theme.MochiTheme.haptic
+    val sound = ui.feice.mochi.sound.rememberMochiSound()
     SideEffect {
         state.palette = palette
         state.density = density
         state.view = view
         state.haptic = haptic
+        state.sound = sound
     }
     LaunchedEffect(state.generation) {
         if (state.particles.isEmpty()) return@LaunchedEffect

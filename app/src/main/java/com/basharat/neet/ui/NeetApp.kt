@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -93,7 +94,7 @@ private fun appTabs(filled: Boolean, motion: TabIconMotion) = persistentListOf(
  * top), the gooey add-task sheet, one toast host outside the nav host, and the confetti overlay drawn last.
  */
 @Composable
-fun NeetApp(quickAddRequests: Int) {
+fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
     val context = LocalContext.current
     val graph = remember { AppGraph.get(context) }
     val controller = graph.settingsController
@@ -107,9 +108,21 @@ fun NeetApp(quickAddRequests: Int) {
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
+    // v0.14.0: in-app sounds = Mochi's interface sounds (the cues its controls and our feedback calls play), on by
+    // default; "ignore phone settings" plays them even on silent / with Touch sounds off (Mochi's media-stream path).
+    val soundSpec = remember(settings.sounds, settings.soundsIgnorePhone) {
+        if (settings.sounds) MochiSoundSpec(enabled = true, volumeScale = 0.85f, respectSystemSettings = !settings.soundsIgnorePhone) else MochiSoundSpec.Off
+    }
+    // v0.14.0: with Vibration off nothing in the window may vibrate: Compose's own haptics (text selection, long
+    // press) get a no-op, and the window's views stop system haptic feedback.
+    val view = androidx.compose.ui.platform.LocalView.current
+    SideEffect { view.rootView.isHapticFeedbackEnabled = settings.vibration }
+    val hostHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = remember(settings.vibration, hostHaptic) { if (settings.vibration) hostHaptic else NoHaptics }
     CompositionLocalProvider(
         LocalDensity provides density,
-        LocalMochiSoundSpec provides MochiSoundSpec.Off,
+        LocalMochiSoundSpec provides soundSpec,
+        androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
         LocalSettings provides settings,
         LocalSettingsController provides controller,
     ) {
@@ -123,9 +136,22 @@ fun NeetApp(quickAddRequests: Int) {
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion
                     confetti.amount = settings.confettiAmount / 100f
-                    confetti.hapticsOn = settings.haptics
+                    confetti.hapticsOn = settings.vibration
+                }
+                val appSound = ui.feice.mochi.sound.rememberMochiSound()
+                SideEffect {
+                    com.basharat.neet.ui.components.AppHaptics.sound = { k ->
+                        appSound.play(
+                            when (k) {
+                                com.basharat.neet.ui.components.AppHaptics.Kind.Tick -> ui.feice.mochi.sound.MochiSoundCue.Tick
+                                com.basharat.neet.ui.components.AppHaptics.Kind.Click -> ui.feice.mochi.sound.MochiSoundCue.Snap
+                                com.basharat.neet.ui.components.AppHaptics.Kind.Heavy -> ui.feice.mochi.sound.MochiSoundCue.ThresholdActivate
+                            },
+                        )
+                    }
                 }
                 val addSheet = remember { AddSheetState() }
+                val daySheet = remember { com.basharat.neet.ui.today.DaySheetState() }
                 val guide = remember { com.basharat.neet.ui.guide.GuideController() }
                 val celebration = remember { com.basharat.neet.ui.components.CelebrationState() }
                 CelebrationWatcher(graph, controller, celebration)
@@ -135,6 +161,13 @@ fun NeetApp(quickAddRequests: Int) {
                 val handled = rememberSaveable { mutableIntStateOf(0) }
                 LaunchedEffect(quickAddRequests) {
                     if (quickAddRequests > handled.intValue) {
+                        if (nav.canPop) nav.popTo(0)
+                        tabs.select(0)
+                    }
+                }
+                // v0.14.0: a widget row or a reminder opens the app on Today.
+                LaunchedEffect(openTodayRequests) {
+                    if (openTodayRequests > 0) {
                         if (nav.canPop) nav.popTo(0)
                         tabs.select(0)
                     }
@@ -156,12 +189,32 @@ fun NeetApp(quickAddRequests: Int) {
                 CompositionLocalProvider(
                     LocalConfetti provides confetti,
                     LocalAddSheet provides addSheet,
+                    com.basharat.neet.ui.today.LocalDaySheet provides daySheet,
                     com.basharat.neet.ui.guide.LocalGuide provides guide,
                     com.basharat.neet.ui.components.LocalCelebration provides celebration,
                     com.basharat.neet.ui.settings.LocalSettingsToast provides toast,
                 ) {
                 ProvideMochiOverscroll {
-                    MochiNavHost(nav, Modifier.fillMaxSize()) { route ->
+                    // v0.14.0: the page blurs behind the day sheet (Android 12+, Effects > Blur on), following its morph.
+                    val blurOn = settings.blur && android.os.Build.VERSION.SDK_INT >= 31
+                    val blurMax = with(density) { 22.dp.toPx() }
+                    MochiNavHost(
+                        nav,
+                        Modifier.fillMaxSize().then(
+                            if (blurOn) {
+                                Modifier.graphicsLayer {
+                                    val p = daySheet.progress
+                                    renderEffect = if (p > 0.01f) {
+                                        androidx.compose.ui.graphics.BlurEffect(blurMax * p, blurMax * p, androidx.compose.ui.graphics.TileMode.Clamp)
+                                    } else {
+                                        null
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    ) { route ->
                         when {
                             route == Routes.ROOT -> NeetPage {
                                 NeetTabScaffold(
@@ -204,7 +257,13 @@ fun NeetApp(quickAddRequests: Int) {
                                 SettingsSubPage(SettingsPage.valueOf(route.removePrefix(Routes.SETTINGS)))
                         }
                     }
-                    GooeyAddSheet(state = addSheet, anchor = anchor, onAdd = { title, subs -> todayVm.add(title, subs) })
+                    GooeyAddSheet(
+                        state = addSheet,
+                        anchor = anchor,
+                        onAdd = { title, subs, day, minute -> todayVm.add(title, subs, day, minute) },
+                        onEdit = { target, title, day, minute -> todayVm.edit(target, title, day, minute) },
+                    )
+                    com.basharat.neet.ui.today.DaySheet(daySheet, todayVm)
                     MochiToastHost(toast)
                     // v0.9.0: the guide and tips (above sheets and toasts), then the 100 % moment, then confetti.
                     com.basharat.neet.ui.guide.GuideHost(guide, tabs, nav, addSheet, toast, confetti)
@@ -263,3 +322,8 @@ private fun CelebrationWatcher(
 }
 
 private const val SyllabusBit = 1 shl 4
+
+/** v0.14.0: Compose haptics with Vibration off. */
+private object NoHaptics : androidx.compose.ui.hapticfeedback.HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) = Unit
+}

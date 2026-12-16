@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -79,7 +80,10 @@ private var entrancePlayed = false
  * and pulses once on every tick. Tap a day to read its count. One Canvas, draw-phase animation only.
  */
 @Composable
-internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
+internal fun ProgressCard(state: TodayUiState, planned: Map<Long, Int> = emptyMap(), modifier: Modifier = Modifier) {
+    // v0.14.0: a tapped day (past or upcoming) opens the day sheet, grown out of the tapped tile / cell.
+    val daySheet = LocalDaySheet.current
+    val openDay: (Long, androidx.compose.ui.geometry.Rect, Float) -> Unit = { day, rect, corner -> daySheet?.show(day, rect, corner) }
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     val app = LocalAppColors.current
@@ -91,7 +95,7 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
         // v0.12.0: the date wheel sits straight on the page (no card, no summary line, no caption): the tiles' liquid
         // carries the progress. Edge to edge (the list's 16 dp side insets are bled into).
         DayWheel(
-            data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total) {
+            data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total, planned) {
                 DayWheelData(
                     firstDay = state.activity.firstDay,
                     todayIndex = (state.todayEpochDay - state.activity.firstDay).toInt().coerceAtLeast(0),
@@ -100,10 +104,12 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
                     todayFraction = state.fraction,
                     todayUnits = state.doneUnits,
                     todayTotal = state.total,
+                    planned = planned,
                 )
             },
             modifier = modifier.bleed(16.dp).padding(vertical = 4.dp),
             showCaption = false,
+            onOpenDay = openDay,
         )
         return
     }
@@ -149,7 +155,7 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
         if (settings.progressUi == com.basharat.neet.data.settings.ProgressUi.Wheel && state.activity.counts.isNotEmpty()) {
             // v0.11.0 alternative: the 3D date wheel, edge to edge across the card (into its 16 dp side padding).
             DayWheel(
-                data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total) {
+                data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total, planned) {
                     DayWheelData(
                         firstDay = state.activity.firstDay,
                         todayIndex = (state.todayEpochDay - state.activity.firstDay).toInt().coerceAtLeast(0),
@@ -158,9 +164,11 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
                         todayFraction = state.fraction,
                         todayUnits = state.doneUnits,
                         todayTotal = state.total,
+                        planned = planned,
                     )
                 },
                 modifier = Modifier.bleed(16.dp),
+                onOpenDay = openDay,
             )
             return@Column
         }
@@ -171,6 +179,8 @@ internal fun ProgressCard(state: TodayUiState, modifier: Modifier = Modifier) {
             todayDone = Math.round(state.doneUnits * 10f),
             selected = selected,
             onSelect = { selected = if (selected == it) -1 else it },
+            onOpen = openDay,
+            planned = planned,
             fixedWeeks = settings.graphWeeks,
             corner = settings.cellShape.corner,
             sundayFirst = settings.weekStart == WeekStart.Sunday,
@@ -241,6 +251,8 @@ private fun ActivityGrid(
     todayDone: Int,
     selected: Int,
     onSelect: (Int) -> Unit,
+    onOpen: (Long, androidx.compose.ui.geometry.Rect, Float) -> Unit,
+    planned: Map<Long, Int>,
     fixedWeeks: Int,
     corner: Float,
     sundayFirst: Boolean,
@@ -285,19 +297,33 @@ private fun ActivityGrid(
         val counts by rememberUpdatedState(activity.counts)
         val sel by rememberUpdatedState(selected)
         val path = remember { Path() }
+        val coords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+        val plan by rememberUpdatedState(planned)
+        val open by rememberUpdatedState(onOpen)
+        val lastIndex = todayIndex + (6 - todayDow) // v0.14.0: the rest of this week is drawn too (upcoming days)
 
         Canvas(
             Modifier
                 .fillMaxWidth()
                 .height(height)
-                .semantics { contentDescription = "Tasks finished each day, last $weeks weeks" }
+                .onGloballyPositioned { coords[0] = it }
+                .semantics { contentDescription = "Tasks finished each day, last $weeks weeks. Tap a day to open it." }
                 .pointerInput(weeks, todayIndex, todayDow) {
                     detectTapGestures { p ->
                         val step = (cell + CellGap).toPx()
                         val col = (p.x / step).toInt().coerceIn(0, weeks - 1)
                         val row = (p.y / step).toInt().coerceIn(0, 6)
                         val index = indexOf(col, row, weeks, todayIndex, todayDow)
-                        if (index in 0..todayIndex) onSelect(index)
+                        if (index in 0..lastIndex) {
+                            if (index <= todayIndex) onSelect(index)
+                            // v0.14.0: any day but today opens its day sheet, grown out of the cell.
+                            val co = coords[0]
+                            if (index != todayIndex && co != null && co.isAttached) {
+                                val c = cell.toPx()
+                                val tl = co.localToWindow(Offset(col * step, row * step))
+                                open(activity.firstDay + index, androidx.compose.ui.geometry.Rect(tl, Size(c, c)), c * corner)
+                            }
+                        }
                     }
                 },
         ) {
@@ -309,6 +335,18 @@ private fun ActivityGrid(
             for (col in 0 until weeks) {
                 for (row in 0 until 7) {
                     val index = indexOf(col, row, weeks, todayIndex, todayDow)
+                    if (index in (todayIndex + 1)..lastIndex) {
+                        // v0.14.0: upcoming days of this week: a hairline cell, with a quiet fill when tasks are planned.
+                        val x0 = col * (c + g)
+                        val y0 = row * (c + g)
+                        val tf = ((a * 1.6f - (col + row * 0.5f) / (weeks + 3.5f)) / 0.6f).coerceIn(0f, 1f)
+                        if (tf > 0f) {
+                            val has = (plan[activity.firstDay + index] ?: 0) > 0
+                            if (has) drawRoundRect(app.accent, Offset(x0, y0), Size(c, c), r, alpha = 0.16f * tf)
+                            drawRoundRect(ink.copy(alpha = 0.16f), Offset(x0 + 0.5f, y0 + 0.5f), Size(c - 1f, c - 1f), r, style = Stroke(1.dp.toPx()), alpha = tf)
+                        }
+                        continue
+                    }
                     if (index < 0 || index > todayIndex || index >= list.size) continue
                     // Entrance wave: left to right with a slight downward lag.
                     val delay = (col + row * 0.5f) / (weeks + 3.5f)

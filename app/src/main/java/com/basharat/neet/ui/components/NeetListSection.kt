@@ -72,6 +72,11 @@ fun LazyListScope.neetListSection(
     header: String? = null,
     footer: String? = null,
     colors: MochiListColors? = null,
+    /**
+     * v0.14.0: wraps each row's whole lazy item (segment included), given the item's lazy key. Today uses it for
+     * drag-to-reorder (sh.calvin.reorderable's ReorderableItem must be the item's root to lift it above its siblings).
+     */
+    wrap: (@Composable androidx.compose.foundation.lazy.LazyItemScope.(key: Any, content: @Composable () -> Unit) -> Unit)? = null,
     content: MochiListSectionScope.() -> Unit,
 ) {
     val rows = Rows().apply(content)
@@ -92,16 +97,26 @@ fun LazyListScope.neetListSection(
     rows.intervals.forEach { iv ->
         items(
             count = iv.count,
-            key = { i -> "mochi-section:$key:" + (iv.key?.invoke(i)?.toString() ?: "#${iv.start + i}") },
+            key = { i -> sectionKey(key, iv.key?.invoke(i)?.toString() ?: "#${iv.start + i}") },
             contentType = { i -> SectionRowType(iv.contentType(i)) },
         ) { i ->
             val index = iv.start + i
-            Segment(key, index, index == 0, index == total - 1, header.takeIf { index == 0 }, footer.takeIf { index == total - 1 }, colors) {
-                iv.content(i)
+            val segment: @Composable () -> Unit = {
+                Segment(key, index, index == 0, index == total - 1, header.takeIf { index == 0 }, footer.takeIf { index == total - 1 }, colors) {
+                    iv.content(i)
+                }
+            }
+            if (wrap == null) {
+                segment()
+            } else {
+                wrap(sectionKey(key, iv.key?.invoke(i)?.toString() ?: "#${iv.start + i}"), segment)
             }
         }
     }
 }
+
+/** The lazy key of a row in a [neetListSection] (v0.14.0: shared with drag-to-reorder). */
+fun sectionKey(section: Any, row: String): String = "mochi-section:$section:$row"
 
 /** Drop-in for Mochi's `MochiListCard` with the settings corner. */
 @Composable

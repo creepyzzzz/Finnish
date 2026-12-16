@@ -69,6 +69,11 @@ data class TaskEntity(
     val createdAt: Long,
     val orderKey: Double,
     val parentId: Long? = null,
+    /**
+     * v0.14.0: optional time on [dueEpochDay], minutes after local midnight (0..1439). Null = no time (an all-day
+     * task). A task with a time gets a reminder at that moment (Reminders). Subtasks never carry a time.
+     */
+    val dueMinute: Int? = null,
 )
 
 /** A local day on which something was studied (a task, subtask or cell ticked). Feeds the streak. */

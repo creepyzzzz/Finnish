@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Re-arms the widget's midnight refresh after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- v0.14.0: task reminders. Notifications are asked for the first time a task gets a time (Android 13+).
+         Exact alarms are used only when the system grants them; otherwise the reminder is inexact. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:allowBackup="true"
@@ -269,5 +273,22 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- v0.14.0: task reminders (explicit intents only). -->
+        <receiver
+            android:name=".notify.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- v0.14.0: the widget's + opens this small sheet over the home screen (Google Tasks style): its own task,
+             never in Recents, translucent, keyboard up at once. The app itself does not open. -->
+        <activity
+            android:name=".QuickAddActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.basharat.neet.quickadd"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.NeetTracker.QuickAdd"
+            android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
     </application>
 </manifest>

@@ -4,6 +4,9 @@
     <string name="widget_count">%1$s of %2$d</string>
     <string name="widget_empty">Nothing planned. Tap + to add.</string>
     <string name="widget_all_done">All done for today</string>
+    <string name="widget_nothing_short">Nothing planned</string>
+    <string name="widget_mark_done">Mark %1$s done</string>
+    <string name="widget_mark_open">Mark %1$s not done</string>
     <string name="widget_description">Today\'s tasks and task lists with checkboxes</string>
     <string name="widget_open">Tap to open Finnish</string>
     <string name="widget_preview_count">1 of 4</string>

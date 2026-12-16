@@ -9,6 +9,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 
 /**
+ * v0.14.0: only active when Settings > Vibration is on (off by default) AND "Vibration: ignore phone settings" is on.
  * v0.13.0 "Haptics: ignore phone settings" (Settings > Motion & Haptics, on by default): the app's own key haptics
  * sent straight to the Vibrator, so they fire on silent and do not depend on the system touch-vibration switch or the
  * view's haptic-feedback setting (ColorOS made Mochi's view / O-Haptics routes weak or absent).
@@ -29,6 +30,9 @@ object AppHaptics {
     private var probed = false
     private var prim = BooleanArray(3)
     private var lastMs = 0L
+
+    /** v0.14.0: the matching sound, played with each vibration (set by NeetApp; Mochi's cues). */
+    @Volatile var sound: ((Kind) -> Unit)? = null
 
     fun configure(context: Context, on: Boolean, strength: Float) {
         this.on = on
@@ -63,6 +67,7 @@ object AppHaptics {
         val now = SystemClock.uptimeMillis()
         if (kind == Kind.Tick && now - lastMs < 22) return true
         lastMs = now
+        sound?.invoke(kind)
         val v = vib() ?: return true
         val s = (scale * strength).coerceIn(0.1f, 1f)
         val effect: VibrationEffect = runCatching {

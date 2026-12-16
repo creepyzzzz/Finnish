@@ -7,14 +7,16 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
-/** Top-level tasks on Today's list: due today, or overdue and still open, or completed since the start of today. */
+/**
+ * Top-level tasks on Today's list. v0.14.0: due today only. Earlier days (finished or not) live on their own day
+ * (date wheel / day grid -> day sheet), and tasks scheduled for a later day appear on Today when that day comes.
+ */
 private const val TODAY_PARENTS = """
-    parentId IS NULL AND (
-        dueEpochDay = :today
-        OR (dueEpochDay < :today AND completedAt IS NULL)
-        OR (completedAt IS NOT NULL AND completedAt >= :startOfToday)
-    )
+    parentId IS NULL AND dueEpochDay = :today
 """
+
+/** Number of top-level tasks planned on one day (date wheel markers). */
+data class DayCount(val day: Long, val count: Int)
 
 @Dao
 interface TaskDao {
@@ -23,13 +25,13 @@ interface TaskDao {
         "SELECT * FROM task WHERE ($TODAY_PARENTS) " +
             "OR parentId IN (SELECT id FROM task WHERE $TODAY_PARENTS) ORDER BY orderKey, id",
     )
-    fun today(today: Long, startOfToday: Long): Flow<List<TaskEntity>>
+    fun today(today: Long): Flow<List<TaskEntity>>
 
     @Query(
         "SELECT * FROM task WHERE ($TODAY_PARENTS) " +
             "OR parentId IN (SELECT id FROM task WHERE $TODAY_PARENTS) ORDER BY orderKey, id",
     )
-    suspend fun todayOnce(today: Long, startOfToday: Long): List<TaskEntity>
+    suspend fun todayOnce(today: Long): List<TaskEntity>
 
     /** Completion times of top-level tasks since [sinceMillis] (the contribution graph). */
     @Query("SELECT completedAt FROM task WHERE parentId IS NULL AND completedAt IS NOT NULL AND completedAt >= :sinceMillis")
@@ -46,6 +48,34 @@ interface TaskDao {
             "OR parentId IN (SELECT parentId FROM task WHERE parentId IS NOT NULL AND completedAt IS NOT NULL AND completedAt >= :sinceMillis)",
     )
     fun progressRowsSince(firstDay: Long, sinceMillis: Long): Flow<List<TaskEntity>>
+
+    /** v0.14.0: one day's top-level tasks (any state) plus all their subtasks: the day sheet. */
+    @Query(
+        "SELECT * FROM task WHERE (parentId IS NULL AND dueEpochDay = :day) " +
+            "OR parentId IN (SELECT id FROM task WHERE parentId IS NULL AND dueEpochDay = :day) ORDER BY orderKey, id",
+    )
+    fun onDay(day: Long): Flow<List<TaskEntity>>
+
+    /** v0.14.0: how many top-level tasks each day from [fromDay] on has (wheel / grid markers for upcoming days). */
+    @Query("SELECT dueEpochDay AS day, COUNT(*) AS count FROM task WHERE parentId IS NULL AND dueEpochDay >= :fromDay GROUP BY dueEpochDay")
+    fun plannedFrom(fromDay: Long): Flow<List<DayCount>>
+
+    /** v0.14.0: open top-level tasks with a time, from [fromDay] on (reminders to arm). */
+    @Query("SELECT * FROM task WHERE parentId IS NULL AND completedAt IS NULL AND dueMinute IS NOT NULL AND dueEpochDay >= :fromDay ORDER BY dueEpochDay, dueMinute LIMIT 500")
+    suspend fun timedOpenFrom(fromDay: Long): List<TaskEntity>
+
+    @Query("UPDATE task SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String)
+
+    /** Moves a top-level task (and its subtasks, which follow their parent's day) to [day] at [minute] (null = no time). */
+    @Query("UPDATE task SET dueEpochDay = :day, dueMinute = CASE WHEN parentId IS NULL THEN :minute ELSE NULL END WHERE id = :id OR parentId = :id")
+    suspend fun reschedule(id: Long, day: Long, minute: Int?)
+
+    @Query("UPDATE task SET orderKey = :key WHERE id = :id")
+    suspend fun setOrderKey(id: Long, key: Double)
+
+    @Query("SELECT * FROM task WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<Long>): List<TaskEntity>
 
     @Query("SELECT COALESCE(MAX(orderKey), 0) FROM task")
     suspend fun maxOrderKey(): Double

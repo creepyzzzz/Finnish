@@ -18,6 +18,8 @@ class MainActivity : ComponentActivity() {
 
     /** Bumped each time the widget's + (or any quick-add intent) arrives; Today reacts to each new value. */
     private val quickAddRequests = mutableIntStateOf(0)
+    /** v0.14.0: bumped when a widget row or a reminder asks for the app (it opens on Today). */
+    private val openTodayRequests = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         mochiEnableEdgeToEdge() // must run before super.onCreate
@@ -27,7 +29,7 @@ class MainActivity : ComponentActivity() {
         runCatching { WorkManager.getInstance(applicationContext).cancelUniqueWork("neet-midnight-refresh") }
         DayChangeReceiver.scheduleMidnight(applicationContext)
         if (savedInstanceState == null) handleIntent(intent)
-        setContent { NeetApp(quickAddRequests = quickAddRequests.intValue) }
+        setContent { NeetApp(quickAddRequests = quickAddRequests.intValue, openTodayRequests = openTodayRequests.intValue) }
         // Recents shows the task root's icon (this activity = Classic); show the chosen launcher icon instead.
         val icon = com.basharat.neet.data.AppIcons.byKey(AppGraph.get(applicationContext).settingsController.current.appIcon)
         if (icon != com.basharat.neet.data.AppIcons.default) com.basharat.neet.data.AppIconSwitcher.applyTaskDescription(this, icon)
@@ -76,6 +78,10 @@ class MainActivity : ComponentActivity() {
                     ui.feice.mochi.theme.MochiTopBarStyle.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
             }
         }
+        if (intent?.hasExtra(EXTRA_OPEN_TASK) == true) {
+            intent.removeExtra(EXTRA_OPEN_TASK)
+            openTodayRequests.intValue++
+        }
         if (intent?.getBooleanExtra(EXTRA_QUICK_ADD, false) == true) {
             intent.removeExtra(EXTRA_QUICK_ADD)
             quickAddRequests.intValue++
@@ -96,5 +102,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_QUICK_ADD = "quickAdd"
+        /** v0.14.0: a task id from a widget row or a reminder; the app opens on Today. */
+        const val EXTRA_OPEN_TASK = "openTask"
     }
 }

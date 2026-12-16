@@ -17,7 +17,7 @@ import com.basharat.neet.data.seed.NcertSyllabus
         TaskEntity::class,
         StudyDayEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class NeetDatabase : RoomDatabase() {

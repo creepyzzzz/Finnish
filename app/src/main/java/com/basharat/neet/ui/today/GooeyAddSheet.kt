@@ -66,8 +66,21 @@ import kotlin.math.min
 class AddSheetState {
     var open by mutableStateOf(false)
         private set
+    /** v0.14.0: what is being edited (swipe right > Edit, or the long-press menu); null = a new task. */
+    var target by mutableStateOf<EditTarget?>(null)
+        private set
 
-    fun show() { open = true }
+    fun show() {
+        target = null
+        open = true
+    }
+
+    /** v0.14.0: the same sheet, filled with [t] (title, and for a task its day and time). */
+    fun edit(t: EditTarget) {
+        target = t
+        open = true
+    }
+
     fun hide() { open = false }
 }
 
@@ -88,7 +101,8 @@ val LocalAddSheet = staticCompositionLocalOf<AddSheetState?> { null }
 fun GooeyAddSheet(
     state: AddSheetState,
     anchor: AddButtonAnchor,
-    onAdd: (title: String, subtasks: List<String>) -> Unit,
+    onAdd: (title: String, subtasks: List<String>, day: java.time.LocalDate, minute: Int?) -> Unit,
+    onEdit: (target: EditTarget, title: String, day: java.time.LocalDate, minute: Int?) -> Unit,
 ) {
     val reduce = mochiReduceMotion()
     val settings = LocalSettings.current
@@ -261,7 +275,7 @@ fun GooeyAddSheet(
                             },
                         ),
                 ) {
-                    AddTaskContent(open = state.open, onClose = { state.hide() }, onAdd = onAdd)
+                    AddTaskContent(open = state.open, target = state.target, onClose = { state.hide() }, onAdd = onAdd, onEdit = onEdit)
                 }
             },
         ) { m, c ->

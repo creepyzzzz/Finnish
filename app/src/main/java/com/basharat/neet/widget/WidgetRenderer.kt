@@ -56,8 +56,10 @@ object WidgetRenderer {
                 Log.e(TAG, "Could not read tasks", t)
                 null
             }
+            // v0.14.0: the widget follows the app's Theme and Accent.
+            val look = runCatching { WidgetLook.from(AppGraph.get(app).settingsController.current) }.getOrDefault(WidgetLook.Default)
             for (id in ids) {
-                val views = if (tasks == null) fallback(app) else compose(app, manager, provider, id, tasks)
+                val views = if (tasks == null) fallback(app) else compose(app, manager, provider, id, tasks, look)
                 runCatching { manager.updateAppWidget(id, views) }.onFailure { Log.e(TAG, "updateAppWidget failed", it) }
             }
         }
@@ -70,11 +72,12 @@ object WidgetRenderer {
         provider: ComponentName,
         appWidgetId: Int,
         tasks: List<TaskEntity>,
+        look: WidgetLook,
     ): RemoteViews = try {
         withTimeout(6_000) {
             val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
             val options = manager.getAppWidgetOptions(appWidgetId) ?: Bundle()
-            TodayWidget(tasks).runComposition(
+            TodayWidget(tasks, look).runComposition(
                 context = context,
                 id = glanceId,
                 options = options,
