@@ -805,3 +805,51 @@ all data. Not run on a device or emulator (no Limrun); verified by a clean relea
 - Known limits: no auto-scroll while dragging a task (the row is held within the tasks on screen); untested on a
   device: the dock's keyboard trade on ColorOS's keyboard animation, MochiCalendar tap-to-close timing, card-mode
   drawing at 120 Hz, long-press vs swipe timing.
+
+## v0.17.0 changes (16 Dec 2026)
+
+Built on v0.16.0 (versionCode 17, versionName 0.17.0, DB still v4: no schema change). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.16 and keeps
+all data. Not run on a device or emulator (no Limrun); verified by a clean release build and `:app:testReleaseUnitTest`.
+Spec: project workspace `research/badge-tick-spec.md`.
+
+- **Badge tick** (`ui/components/RoundCheck.kt`, same `RoundCheck` API, so every call site got it): syllabus chapter
+  ticks (Syllabus strip `StageCircle`, ChapterScreen), Today tasks and subtasks, the list "done" check, the day sheet,
+  the guide and the Settings previews. Not the widget (Glance) and not the App Icon picker selection badge
+  (`badge = false` keeps the v0.16 plain check there).
+  - Empty: the hairline circle as before (tasks grey; syllabus = the subject colour at 50 % via `ringColor`).
+    Done: Mochi's `Cookie7Sided` (+6 % so it weighs like the circle), flat subject colour (syllabus) or accent
+    (tasks), white tick, a faint specular edge along the top inside the outline (vertical white 34 % -> 0 by 60 %).
+  - Shape: one shared `MochiShapeMorph(Circle, Cookie7Sided)`, `writePath` into remembered Paths every frame
+    (no allocation; Mochi turns the outBack overshoot into a small scale).
+  - Award timeline, base ms at Motion speed Normal (clock scaled by `Speed.factor`): morph 20-320 (outBack);
+    lift 0-170 to 1.6x (outCubic) with a soft radial shadow growing under it; colour pours in 60-260 (the filled
+    cookie grows 50 -> 100 % from the centre); 3D turn 40-430 (rotationY 0 -> 360, inOutCubic, cameraDistance 5, back
+    face mirrored in the draw so the tick never reads backwards); tick draws 200-430 (short stroke then long); drop
+    400-490 (inQuad, 1.6 -> 1); cloth press at 490: damped wobble exp(-t/70) sin(2 pi t/190), scaleX +28 %·d,
+    scaleY -32 %·d (peak about 1.14 x 0.84 at ~45 ms, then a small tall overshoot), sinks 6 %, a darker contact
+    under it and a soft ripple ring in the badge colour (r 0.5 -> 0.84 w, 320 ms); settle done by ~760; one light band
+    sweeps across 480-780 (white 42 % peak, filled through the outline, no clipPath). Total 790 ms.
+  - Rapid taps: an award within 520 ms of the previous one plays the short version (lift 1.35x, clock x1.35, ~585 ms).
+  - Untick: 220 ms calm reverse (tick un-draws in 120, colour drains, cookie back to circle, any lift/turn eases
+    home to the nearest whole turn). Interruptible both ways: each new state captures the pose on screen and starts
+    from it. Effects > Ticks > **Badge animation** off (new key `tickBadge`, default on) or Reduce motion: 200 ms quick
+    fill + morph + tick, no lift/turn/press/shine.
+  - Performance: one `Animatable` clock + mode state per badge; all values derived inside `graphicsLayer {}` (scale,
+    squash, rotationY) and two Canvas draw lambdas (the ground canvas: shadow, dent, ripple, own layer, not turned;
+    the badge canvas). No recomposition per frame; only the badge whose `checked` changed animates (a badge composed
+    already ticked, e.g. scrolled in or moved to Done, is static). Brushes built once per size except the sweep band.
+  - Press squish: `mochiPressDeform(0.84, 1.5 dp)` on the badge for Today task and subtask rows (`press = true`); the
+    syllabus 44 dp target's deform went 0.96 -> 0.9.
+- **Tick sound at the tick draw** (`TickSound` in RoundCheck.kt): tick taps hand their sound to `TickSound.defer`
+  (Confetti `burst(..., tickSound = true)` for Today / guide / Settings preview; Syllabus, ChapterScreen and the day
+  sheet wrap `feedback.toggle(true)`); the badge that starts its award claims it and plays it at the tick-draw start
+  (200 ms / speed, shorter in the rapid version); unclaimed (row gone, off screen) it plays after the same delay.
+  `deferMs` = 0 with the badge off or Reduce motion (sound at the tap, as before). Untick sounds unchanged. Sounds and
+  cues are the same as v0.16; no vibration added (vibration still only with the Vibration switch).
+- Swipe complete: the row's badge plays if it is still on screen (it is driven by the task's done state).
+- Not built (from the spec, not in the decisions): the card dimming behind the lifted badge, a real card-surface
+  cloth shader (the dent is drawn around the badge), the row-wide shimmer when a chapter's 6th tick completes, the
+  tilt-reactive resting sheen. The list header (progress ring) turning into a done badge does not play the award.
+- Untested on a device: all of it (feel, the turn's perspective at cameraDistance 5, the shadow in dark mode, clip of
+  the 1.6x lift inside the syllabus strip's fade mask when it scrolls, sound timing vs Room latency).

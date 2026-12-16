@@ -132,9 +132,9 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                         title = column.name,
                         value = at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(TickDate) },
                         leading = { SFIcon(columnIcon(column.name), tint = color) },
-                        trailing = { RoundCheck(checked = done, color = color, size = 24.dp) },
+                        trailing = { RoundCheck(checked = done, color = color, size = 24.dp, ringColor = color.copy(alpha = color.alpha * 0.5f)) },
                         onClick = {
-                            feedback.toggle(!done)
+                            if (!done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
                             vm.setCell(chapter, index, !done)
                         },
                         modifier = com.basharat.neet.ui.components.BarBlurModifier

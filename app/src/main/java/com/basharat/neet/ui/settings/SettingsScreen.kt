@@ -309,6 +309,9 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "on") { SwitchRow("Celebrate 100%", SFIcons.Sparkles, ios.indigo, s.celebrate) { v -> c.set { it.copy(celebrate = v) } } }
                             row(key = "try") { CelebrationTryRow() }
                         }
+                        neetListSection("ticks", header = "Ticks", footer = "Each tick lifts off the card, turns while the tick draws, presses back in and shines. Off: a quick fill.") {
+                            row(key = "badge") { SwitchRow("Badge animation", SFIcons.CheckmarkSeal, ios.green, s.tickBadge) { v -> c.set { it.copy(tickBadge = v) } } }
+                        }
                         neetListSection("confetti", header = "Confetti", footer = "A small burst each time you tick a task. A bigger one for the last task of the day.") {
                             row(key = "on") { SwitchRow("Confetti on ticks", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
                             row(key = "amount") {
@@ -1018,7 +1021,7 @@ private fun EffectsPreview(modifier: Modifier = Modifier) {
                     if (!ticked) {
                         ticked = true
                         val at = anchor[0]?.takeIf { it.isAttached }?.let { c -> c.localToRoot(Offset(c.size.width / 2f, c.size.height / 2f)) }
-                        confetti?.burst(at ?: Offset.Unspecified, com.basharat.neet.ui.components.Burst.Normal)
+                        confetti?.burst(at ?: Offset.Unspecified, com.basharat.neet.ui.components.Burst.Normal, tickSound = true)
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,

@@ -138,6 +138,12 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     confetti.amount = settings.confettiAmount / 100f
                     confetti.hapticsOn = settings.vibration
                 }
+                // v0.17.0: with the badge award on, tick sounds wait for the tick to draw (RoundCheck TickSound).
+                val badgeReduce = ui.feice.mochi.anim.mochiReduceMotion()
+                SideEffect {
+                    com.basharat.neet.ui.components.TickSound.deferMs =
+                        if (settings.tickBadge && !badgeReduce) (200f / settings.speed.factor).toLong() else 0L
+                }
                 val appSound = ui.feice.mochi.sound.rememberMochiSound()
                 SideEffect {
                     com.basharat.neet.ui.components.AppHaptics.sound = { k ->

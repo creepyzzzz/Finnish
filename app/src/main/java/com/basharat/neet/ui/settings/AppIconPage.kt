@@ -231,7 +231,7 @@ private fun IconTile(icon: AppIcon, isSelected: Boolean, onClick: () -> Unit) {
                     .background(MochiListDefaults.colors().container, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                RoundCheck(checked = isSelected, size = 20.dp)
+                RoundCheck(checked = isSelected, size = 20.dp, badge = false)
             }
         }
         Spacer(Modifier.height(6.dp))

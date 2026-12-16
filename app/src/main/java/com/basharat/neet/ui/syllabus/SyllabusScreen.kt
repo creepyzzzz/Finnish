@@ -706,20 +706,23 @@ internal fun StageCircle(
     Box(
         modifier = modifier
             .height(44.dp)
-            .mochiPressDeform()
+            .mochiPressDeform(scale = 0.9f)
             .toggleable(
                 value = checked,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Checkbox,
                 onValueChange = { next ->
-                    if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Click, if (next) 1f else 0.6f)) feedback.toggle(next)
+                    if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Click, if (next) 1f else 0.6f)) {
+                        // v0.17.0: the tick sound lands when the badge draws its tick.
+                        if (next) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
+                    }
                     onToggle(next)
                 },
             )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        RoundCheck(checked = checked, color = color, size = size)
+        RoundCheck(checked = checked, color = color, size = size, ringColor = color.copy(alpha = color.alpha * 0.5f))
     }
 }

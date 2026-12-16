@@ -442,7 +442,7 @@ private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayView
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(remember { MutableInteractionSource() }, indication = null) {
-                feedback.toggle(!task.done)
+                if (!task.done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
                 vm.setDoneQuiet(task.id, !task.done)
             }
             .padding(start = MochiListDefaults.RowPadding, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -488,7 +488,7 @@ private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayView
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .clickable(remember { MutableInteractionSource() }, indication = null) {
-                    feedback.toggle(!sub.done)
+                    if (!sub.done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
                     vm.setDoneQuiet(sub.id, !sub.done)
                 }
                 .padding(start = MochiListDefaults.RowPadding + 34.dp, end = MochiListDefaults.RowPadding, top = 4.dp, bottom = 4.dp),

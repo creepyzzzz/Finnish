@@ -66,16 +66,17 @@ class ConfettiState {
     internal var generation by mutableIntStateOf(0)
 
     /** Celebrate at [rootPosition]. Plays the crisp confirm haptic as well. */
-    fun burst(rootPosition: Offset, kind: Burst = Burst.Normal) {
+    fun burst(rootPosition: Offset, kind: Burst = Burst.Normal, tickSound: Boolean = false) {
         val v = view
         val h = haptic
-        sound?.play(
-            when (kind) {
-                Burst.Strong -> ui.feice.mochi.sound.MochiSoundCue.Success
-                Burst.Normal -> ui.feice.mochi.sound.MochiSoundCue.ToggleOn
-                else -> ui.feice.mochi.sound.MochiSoundCue.SoftTick
-            },
-        )
+        val cue = when (kind) {
+            Burst.Strong -> ui.feice.mochi.sound.MochiSoundCue.Success
+            Burst.Normal -> ui.feice.mochi.sound.MochiSoundCue.ToggleOn
+            else -> ui.feice.mochi.sound.MochiSoundCue.SoftTick
+        }
+        // v0.17.0: a tick's sound plays when its badge draws the tick (TickSound); celebrations play at once.
+        val s = sound
+        if (tickSound) TickSound.defer { s?.play(cue) } else s?.play(cue)
         when {
             !hapticsOn -> Unit
             // v0.13.0: straight to the Vibrator, clearly felt (heavy click for the day's last tick).

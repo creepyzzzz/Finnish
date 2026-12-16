@@ -237,13 +237,13 @@ fun TodayScreen(
     }
 
     fun tickTask(task: TaskUi, at: Offset, linger: Boolean = true) {
-        confetti?.burst(at, burstFor(task.id))
+        confetti?.burst(at, burstFor(task.id), tickSound = true)
         vm.setDone(task, true, linger = linger)
     }
 
     fun tickSub(task: TaskUi, sub: SubtaskUi, at: Offset) {
         val completesList = !task.done && task.subtasks.all { it.id == sub.id || it.done }
-        confetti?.burst(at, if (completesList) burstFor(task.id) else Burst.Small)
+        confetti?.burst(at, if (completesList) burstFor(task.id) else Burst.Small, tickSound = true)
         vm.setSubtaskDone(task, sub, true)
     }
 
@@ -524,7 +524,7 @@ private fun TaskRow(
             done = task.done,
             onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
             value = task.minute?.let { timeLabel(it) },
-            leading = { RoundCheck(checked = task.done, modifier = Modifier.onPlaced { anchor.place(it) }) },
+            leading = { RoundCheck(checked = task.done, press = true, modifier = Modifier.onPlaced { anchor.place(it) }) },
         )
     }
 }
@@ -709,6 +709,7 @@ private fun SubtaskRow(
                         checked = sub.done,
                         color = tint,
                         size = 20.dp,
+                        press = true,
                         modifier = Modifier.onPlaced { anchor.place(it) },
                     )
                 }

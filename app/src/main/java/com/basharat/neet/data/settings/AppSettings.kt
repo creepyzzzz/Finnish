@@ -108,6 +108,8 @@ data class AppSettings(
     val confetti: Boolean = true,
     val confettiAmount: Int = 100,
     val progressFish: Boolean = true,
+    /** v0.17.0: ticks play the badge award (lift, spin, cloth press, shine). Off = a quick fill. */
+    val tickBadge: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
@@ -228,6 +230,7 @@ private fun Preferences.toSettings(): AppSettings {
         confetti = bool("confetti", d.confetti),
         confettiAmount = int("confettiAmount", d.confettiAmount).coerceIn(25, 200),
         progressFish = bool("progressFish", d.progressFish),
+        tickBadge = bool("tickBadge", d.tickBadge),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
         soundsIgnorePhone = bool("soundsIgnorePhone", d.soundsIgnorePhone),
@@ -282,6 +285,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[booleanPreferencesKey("confetti")] = confetti
     p[intPreferencesKey("confettiAmount")] = confettiAmount
     p[booleanPreferencesKey("progressFish")] = progressFish
+    p[booleanPreferencesKey("tickBadge")] = tickBadge
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
     p[booleanPreferencesKey("soundsIgnorePhone")] = soundsIgnorePhone

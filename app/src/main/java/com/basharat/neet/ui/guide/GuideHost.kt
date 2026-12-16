@@ -396,7 +396,7 @@ private fun Story(
                         success = success,
                         reduce = reduce,
                         modifier = Modifier.onPlaced { cardBox[0] = it },
-                        onTick = { at -> confetti?.burst(at, Burst.Normal); complete() },
+                        onTick = { at -> confetti?.burst(at, Burst.Normal, tickSound = true); complete() },
                         onSwipeAction = { complete() },
                         onNext = { if (!success) { haptic.lightClick(); currentNext() } },
                         onSkip = onSkip,
