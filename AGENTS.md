@@ -853,3 +853,89 @@ Spec: project workspace `research/badge-tick-spec.md`.
   tilt-reactive resting sheen. The list header (progress ring) turning into a done badge does not play the award.
 - Untested on a device: all of it (feel, the turn's perspective at cameraDistance 5, the shadow in dark mode, clip of
   the 1.6x lift inside the syllabus strip's fade mask when it scrolls, sound timing vs Room latency).
+
+## v0.18.0 changes (16 Dec 2026)
+
+Built on v0.17.0 (versionCode 18, versionName 0.18.0, DB still v4: no schema change). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.17 and keeps
+all data and settings. Not run on a device or emulator (no Limrun); verified by a clean release build,
+`:app:testReleaseUnitTest` (new `V18UpdaterTest`: version compare) and `apksigner verify`.
+
+### A. In-app updater (GitHub Releases, `update/`)
+- Source: `https://api.github.com/repos/creepyzzzz/Finnish/releases/latest`, no auth (the repo must be public; a 404
+  = no releases / private = quietly nothing). `Updater.Repo` holds the repo name. Manifest gained `INTERNET` and
+  `REQUEST_INSTALL_PACKAGES` and the `.update.InstallReceiver` (not exported). Activity aliases untouched.
+- `Updater` (one per process, `AppGraph.updater`): `phase` (Compose state: Idle, Checking, UpToDate, CheckFailed,
+  Offer, Downloading, NeedsPermission, Installing, Failed) and `sheetWanted`.
+  - Automatic check: `UpdateHost` (in NeetApp, after the DaySheet) calls `checkOnStart` once the first-run guide is
+    done, only with **Check automatically** on (new key `autoUpdate`, default true), at most every 12 h (last check
+    time in SharedPreferences `updater` / `lastCheck`, NOT in the settings DataStore; written only when GitHub
+    answered, so an offline launch retries next time). Silent unless there is an update.
+  - Manual: Settings > Updates > Check for updates (always runs; the row value says Up to date / x.y.z available /
+    Downloading n% / Couldn't check, plus a toast with the reason: offline, GitHub rate limit 403/429, other error).
+  - Compare: `Updater.compareVersions` is semver-aware (numeric parts, missing = 0, pre-release < release, build
+    metadata ignored). `tag_name` vX.Y.Z vs `BuildConfig.VERSION_NAME`. Drafts and pre-releases are ignored; the asset
+    is the first `.apk` (a `finnish-*.apk` wins).
+  - Sheet (`UpdateSheet.kt`, a `MochiSheet` Medium/Large with `MochiSheetScaffold` + header "Update" and a close
+    button): the current app icon, "Finnish x.y.z", "You have 0.18.0 · 12.3 MB", "What's new" card with the release
+    body rendered simply (# headings, - * + and 1. lists, **bold**, `code`, links as text, images dropped; empty body
+    = "Small fixes and improvements."), then the step area (cross-fades): Later / Update -> progress bar + "Downloading
+    4.1 of 12.3 MB" + Cancel -> "Checking it's really Finnish..." -> "Android will ask you to confirm the update." Drag
+    away / scrim / back / close = Later (a running download keeps going and the installer opens when it is ready).
+  - Download: HttpURLConnection, redirects followed by hand (keeps the Range header), into `cacheDir/updates/
+    finnish-<tag>.apk.part`, resumed with `Range` (206) when a part exists, size checked against the asset size, then
+    renamed. Older files in `updates/` are deleted; the folder is cleared when a check finds nothing newer.
+  - Verify before installing (refuse otherwise, file deleted, plain message): `getPackageArchiveInfo` package name =
+    ours, versionCode > installed, and the SHA-256 set of `signingInfo.apkContentsSigners` (API 28+; `signatures`
+    below) equals the running app's.
+  - Install: if `canRequestPackageInstalls()` is false the sheet explains in one paragraph and **Allow** opens
+    `ACTION_MANAGE_UNKNOWN_APP_SOURCES` for the package; on return (`ON_RESUME`) it continues by itself. Then a
+    `PackageInstaller` session (MODE_FULL_INSTALL, `USER_ACTION_NOT_REQUIRED` on API 31+, which only skips the prompt
+    once Finnish is the installer of record) commits to `InstallReceiver` (explicit, FLAG_MUTABLE): PENDING_USER_ACTION
+    starts the system confirm, ABORTED returns to Update/Later, other failures show a plain reason with Try again.
+- `scripts/release.sh <version> <apk> [notes.md]` (not run by agents; the owner runs it): creates release `vX.Y.Z`
+  on `creepyzzzz/Finnish` (`FINNISH_REPO` overrides) targeting the current HEAD with the notes file (or the last commit
+  subject), reusing the release if the tag already has one, replaces/uploads the asset `finnish-vX.Y.Z.apk` to
+  uploads.github.com. Needs curl + jq. Auth: optional `GITHUB_TOKEN` (Bearer); without it the request goes out bare,
+  which works in the Hark sandbox because the proxy injects GitHub auth. Warns if apksigner says the APK is not signed
+  with f26e157d. No secrets in the script.
+  Release flow: build + verify the APK -> `scripts/release.sh 0.19.0 out/finnish-v0.19.0.apk notes.md` -> phones on
+  0.18.0+ see it within 12 h or at once via Check for updates. Always bump versionCode (the updater refuses an equal
+  or lower one) and always sign with the Finnish key.
+
+### B. Settings information architecture (iOS Settings style)
+Top level now has only toggle, value (picker) and disclosure rows of one height, a short plain footer under every
+group, and the live preview card on top. Every row keeps a coloured icon: a filled tile with Icon style = Filled,
+a coloured symbol with Outline (the stored default; Icon style is a real setting, so it was not overridden).
+No stored key or default changed (new key: `autoUpdate`, default true). `SettingsPage` (route names only) changed:
+Style, TextSize, Shapes, Bars, AppIcon, Today, Motion, Effects, Vibration.
+
+| v0.18.0 group (top level) | Rows | Sub-page contents |
+|---|---|---|
+| Appearance | Theme (picker), Accent (swatches), Style >, Text & Size > (value = text %), Shapes & Icons >, Bars & Menus >, App Icon > | Style: big preview, 5 style tiles, Adaptive glass. Text & Size: preview; Text size (stepper), Font weight, Follow system text size; Interface size, Row height. Shapes & Icons: preview; Cards / New task sheet corners; Day cells; Icon style. Bars & Menus: tab bar Labels, Shrink while scrolling; top bar Blur, Progressive blur, Blur strength; Menus open, Open with. App Icon: unchanged picker. |
+| Today | Progress view (Date wheel / Day grid picker), Remind at task time (switch), More for Today > | Today Screen: preview; Show: Study streak, Progress view, Completed tasks; Date wheel: Tiles + live wheel; Day grid: Weeks shown, Week starts on. |
+| Syllabus | Tick size (picker), Show percentage, Class 11 and 12 headers | (none) |
+| Motion & Effects | Motion > (value Normal / Reduced), Effects > (value All on / n of 4 on / Off) | Motion: tap-to-try preview; Speed; Reduce motion. Effects: fish + confetti preview; Badge animation; Confetti + Amount; Fish in progress bar; Celebrate 100% + Play it now. |
+| Sound & Vibration | In-app sounds, Play on silent, Vibration > (value On/Off) | Vibration: Vibration, Strength, Ignore phone settings (the last two only when on). |
+| Widget | Add widget to Home Screen (pin request; toast with the manual steps where pinning isn't supported) | |
+| Updates | Version (value), Check for updates, Check automatically | (update sheet) |
+| Help | Replay the guide, Reset tips | |
+| (reset) | Reset to defaults (confirm dialog; same keep-state rules as before: tasks, syllabus, app icon, guide/tips/celebration progress stay) | |
+| (credits) | Version line + Koi (MIT) and Framework7 Icons (MIT) attributions, unchanged | |
+
+Before (v0.17.0) -> now:
+- Look: Theme, Accent, App Icon, Style -> Appearance (same rows, App Icon moved to the end of the group).
+- Text and size: Text size, Interface size (both duplicated on "More text options") -> one Text & Size page.
+- Screens > Today (incl. Reminders, Progress view segment) -> Today group (Progress view + Reminders at top level, the
+  rest under More for Today; "Activity graph" switch renamed "Progress view" because it hides the wheel too; the
+  "Activity graph" section renamed "Day grid").
+- Screens > Syllabus page -> its three rows at top level.
+- Screens > Tab Bar page + Advanced > Menus + Effects > Top bar blur -> Bars & Menus.
+- Feel > Motion & Sound (speed, reduce, sounds, vibration) -> Motion page + Sound & Vibration group + Vibration page.
+- Feel > Effects (minus the top-bar blur) -> Motion & Effects > Effects.
+- Advanced (icon style, corners, day cells, menus) -> Shapes & Icons + Bars & Menus. The unlinked duplicate
+  Shapes page and the "Advanced" page are gone.
+- New: Widget, Updates. "Reset all settings" -> "Reset to defaults" with a footer.
+- Untested on a device: all of B (layout at the owner's large font/display size, the icon/colour choices, toast on
+  phones without pin support), and all of A (no release exists yet to test against; signature check and
+  PackageInstaller flow on ColorOS 15, the unknown-sources round trip, resuming a broken download).

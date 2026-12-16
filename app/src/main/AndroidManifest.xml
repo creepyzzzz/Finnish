@@ -9,6 +9,10 @@
          Exact alarms are used only when the system grants them; otherwise the reminder is inexact. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- v0.18.0: in-app updater. Reads GitHub Releases and installs a newer, same-key APK through PackageInstaller
+         (the user allows "Install unknown apps" for Finnish once; the system still asks before each update). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -277,6 +281,11 @@
         <!-- v0.14.0: task reminders (explicit intents only). -->
         <receiver
             android:name=".notify.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- v0.18.0: the update's PackageInstaller session result (explicit intent only). -->
+        <receiver
+            android:name=".update.InstallReceiver"
             android:exported="false" />
 
         <!-- v0.14.0: the widget's + opens this small sheet over the home screen (Google Tasks style): its own task,

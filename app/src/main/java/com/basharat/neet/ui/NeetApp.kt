@@ -270,6 +270,8 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                         onEdit = { target, title, day, minute -> todayVm.edit(target, title, day, minute) },
                     )
                     com.basharat.neet.ui.today.DaySheet(daySheet, todayVm)
+                    // v0.18.0: the update sheet (GitHub Releases) and the once-per-launch check.
+                    com.basharat.neet.update.UpdateHost()
                     MochiToastHost(toast)
                     // v0.9.0: the guide and tips (above sheets and toasts), then the 100 % moment, then confetti.
                     com.basharat.neet.ui.guide.GuideHost(guide, tabs, nav, addSheet, toast, confetti)
