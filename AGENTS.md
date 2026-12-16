@@ -857,7 +857,7 @@ Spec: project workspace `research/badge-tick-spec.md`.
 ## v0.18.0 changes (16 Dec 2026)
 
 Built on v0.17.0 (versionCode 18, versionName 0.18.0, DB still v4: no schema change). Same signing key
-(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.17 and keeps
+(`FINNISH_SIGNING=<path to your signing properties>`, cert SHA-256 f26e157d...), installs over v0.17 and keeps
 all data and settings. Not run on a device or emulator (no Limrun); verified by a clean release build,
 `:app:testReleaseUnitTest` (new `V18UpdaterTest`: version compare) and `apksigner verify`.
 
