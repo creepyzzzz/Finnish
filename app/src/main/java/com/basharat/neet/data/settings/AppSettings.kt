@@ -149,6 +149,8 @@ data class AppSettings(
     val appIcon: String = "classic",
     /** 100 % celebration (v0.9.0): the big moment when a subject or the whole syllabus is complete. */
     val celebrate: Boolean = true,
+    /** v0.18.0: look for a new version on GitHub Releases when the app starts (at most every 12 h). */
+    val autoUpdate: Boolean = true,
     // ---- Guide and tips state (v0.9.0). Not "look" settings: Reset all settings keeps them (see [keepState]).
     /** The first-run guide was finished or skipped. */
     val guideDone: Boolean = false,
@@ -256,6 +258,7 @@ private fun Preferences.toSettings(): AppSettings {
         syllabusPercent = bool("syllabusPercent", d.syllabusPercent),
         appIcon = this[stringPreferencesKey("appIcon")] ?: d.appIcon,
         celebrate = bool("celebrate", d.celebrate),
+        autoUpdate = bool("autoUpdate", d.autoUpdate),
         guideDone = bool("guideDone", d.guideDone),
         guideDay = int("guideDay", d.guideDay),
         tipsDone = int("tipsDone", d.tipsDone),
@@ -311,6 +314,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[booleanPreferencesKey("syllabusPercent")] = syllabusPercent
     p[stringPreferencesKey("appIcon")] = appIcon
     p[booleanPreferencesKey("celebrate")] = celebrate
+    p[booleanPreferencesKey("autoUpdate")] = autoUpdate
     p[booleanPreferencesKey("guideDone")] = guideDone
     p[intPreferencesKey("guideDay")] = guideDay
     p[intPreferencesKey("tipsDone")] = tipsDone

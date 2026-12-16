@@ -34,6 +34,9 @@ class AppGraph private constructor(context: Context) {
         com.basharat.neet.data.settings.SettingsController(settings, initial).also { if (initial != stored) it.saveNow() }
     }
 
+    /** v0.18.0: in-app updater (GitHub Releases). */
+    val updater by lazy { com.basharat.neet.update.Updater(appContext) }
+
     companion object {
         @Volatile private var instance: AppGraph? = null
 
