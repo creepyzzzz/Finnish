@@ -1,0 +1,144 @@
+# Changelog
+
+All notable changes to Finnish are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (pre-1.0: minor versions may change behaviour).
+
+## [Unreleased]
+
+## [0.18.0] - 2026-12-16
+
+### Added
+- In-app updater: checks GitHub Releases (at most every 12 hours when automatic checks are on, or on demand),
+  downloads the new APK, verifies the package name, a newer version code and the same signing certificate, then
+  hands it to the system installer.
+
+### Changed
+- Settings reorganised, with a new place for updates.
+
+## [0.17.0] - 2026-12-16
+
+### Added
+- Badge tick: every round check (syllabus ticks, tasks, subtasks) morphs into a seven-sided badge, lifts, turns
+  while the tick draws, presses back in like cloth, settles and shines once. Untick plays a calm reverse.
+- Effects > Ticks > Badge animation switch (also off with Reduce motion).
+
+### Changed
+- The tick sound now lands with the tick draw instead of the tap.
+
+## [0.16.0] - 2026-12-16
+
+### Changed
+- Date and time pickers in the + sheet open inline where the keyboard was; keyboard and picker share one space.
+- Task reorder on Today rebuilt: a solid lifted card, the list card stays whole, dividers fade while dragging.
+- Finished tasks can be reordered within Done.
+
+### Fixed
+- Pickers no longer open underneath the keyboard.
+- A long press on a subtask lifts the subtask, not its parent task.
+- No flash when a dragged row is dropped.
+
+## [0.15.0] - 2026-12-16
+
+### Changed
+- Subtask reorder rebuilt with the same lift as tasks.
+- Long press is now reorder only (the long-press menu is gone; actions stay on the swipes).
+- The day sheet grows out of the tapped date tile.
+- Past days copy unfinished tasks to Today or Tomorrow instead of moving them.
+- The Time chip opens the time wheels directly.
+
+### Fixed
+- Cut-off rows and white patches while reordering subtasks.
+
+## [0.14.0] - 2026-12-16
+
+### Added
+- Schedule tasks for future days (Today, Tomorrow, This weekend, Next week, or any date) with an optional time.
+- Reminders at the task's time, with a Done action in the notification.
+- Day sheet: open any past or upcoming day from the date wheel or the day grid.
+- Swipe right on a task for Complete and Edit; drag to reorder.
+- Home-screen widget is now touchable (tick tasks, quick add from the +).
+- In-app sounds.
+
+### Changed
+- Today shows only today's tasks.
+- Vibration is off by default; sounds are used instead.
+- New first-install defaults (Liquid Glass, date wheel, blue accent).
+- Database version 4 (adds an optional task time; existing data is kept).
+
+### Fixed
+- The keyboard closing by itself when a field scrolled into view.
+
+## [0.13.0] - 2026-12-15
+
+### Added
+- Date wheel tile shapes: Rounded square, Pill or Circle, with weekday and date on each tile.
+- "Ignore phone settings" switches for in-app sounds and haptics.
+
+### Changed
+- The guide's Tickfish swims laps near each highlighted box.
+- The 100% celebration uses tall, condensed lock-screen numerals.
+- Section headers fade under the top bar.
+
+## [0.12.0] - 2026-12-15
+
+### Added
+- Koi pond in the Syllabus progress bar: tap to feed the fish, drag to stir the water, lily pads and caustic light.
+- Tickfish swims in the guide.
+
+### Changed
+- Koi steer naturally, turning in wide arcs.
+- Minimal date wheel and a tidier Settings main page.
+
+## [0.11.0] - 2026-12-15
+
+### Added
+- Date wheel: a 3D wheel of days that fills with each day's progress (an alternative to the day grid).
+- Swipe right to undo a finished task, list or subtask.
+
+### Changed
+- Progress counts subtasks fairly: a list with half its subtasks done counts as half a task.
+- The press highlight follows the card's rounded corners.
+
+## [0.10.0] - 2026-12-15
+
+### Changed
+- Realistic koi for every fish in the app (ported from KoiPondEffect).
+- Tickfish is a straight, living fish that bends into a tick only at key moments.
+- Calmer text in the 100% celebration.
+
+### Fixed
+- A visible seam where the fins meet the body.
+
+## [0.9.0] - 2026-12-15
+
+### Added
+- Tickfish guided tour on first launch, plus one-a-day contextual tips.
+- Full-screen celebration when a subject or the whole syllabus reaches 100%.
+- Draggable scroll bar on the Syllabus.
+
+### Changed
+- Settings redesigned into Look, Size and text, Screens, Feel, Help and Advanced.
+
+## [0.8.0] - 2026-12-14
+
+### Added
+- New name, Finnish, and the Tickfish icon.
+- App icon picker with 16 Tickfish icons, including themed (monochrome) icons on Android 13+.
+
+### Changed
+- New release signing key. Updating from an older build needs one uninstall (local data is lost once).
+
+[Unreleased]: https://github.com/creepyzzzz/Finnish/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.18.0
+[0.17.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.17.0
+[0.16.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.16.0
+[0.15.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.15.0
+[0.14.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.14.0
+[0.13.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.13.0
+[0.12.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.12.0
+[0.11.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.11.0
+[0.10.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.10.0
+[0.9.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.9.0
+[0.8.0]: https://github.com/creepyzzzz/Finnish/releases/tag/v0.8.0

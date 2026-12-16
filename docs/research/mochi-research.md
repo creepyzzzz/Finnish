@@ -3,8 +3,8 @@
 Researched 13 Dec 2026 (IST). Sources: the mochi-compose repo at `main` commit `b22d6a5` (12 Dec 2026) and tag `v0.3.0`, both downloaded and read locally; Maven Central; JitPack; Google Maven; official NCERT textbook PDFs; Android Developers docs; Things/Todoist help pages. Code marked **(from source)** is copied from those files. Code marked **(proposed)** is my design for this app, written against the APIs I found.
 
 Local copies of the library (for grep while building):
-- `/workspace/projects/a841c397-d4b2-4545-9bcc-adae97185478/work/mochi-compose-main/` (main, b22d6a5)
-- `/workspace/projects/a841c397-d4b2-4545-9bcc-adae97185478/work/mochi-compose-0.3.0/` (release tag)
+- `<project workspace>/work/mochi-compose-main/` (main, b22d6a5)
+- `<project workspace>/work/mochi-compose-0.3.0/` (release tag)
 
 ---
 

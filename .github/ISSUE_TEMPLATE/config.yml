@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/creepyzzzz/Finnish/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
+  - name: Download the latest release
+    url: https://github.com/creepyzzzz/Finnish/releases/latest
+    about: Check whether the problem is already fixed in the newest version.
