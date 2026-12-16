@@ -939,3 +939,80 @@ Before (v0.17.0) -> now:
 - Untested on a device: all of B (layout at the owner's large font/display size, the icon/colour choices, toast on
   phones without pin support), and all of A (no release exists yet to test against; signature check and
   PackageInstaller flow on ColorOS 15, the unknown-sources round trip, resuming a broken download).
+
+## v0.19.0 changes (16 Dec 2026)
+
+Built on v0.18.0 (versionCode 19, versionName 0.19.0, DB still v4: no schema change). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.18 and keeps
+all data and settings (no stored key or default changed). Not run on a device or emulator (no Limrun). Verified by a
+clean release build, `:app:testReleaseUnitTest` (new `V19DayDoneTest`: the tick -> fish fit, beat order),
+`apksigner verify`, and JVM screenshots (Robolectric native graphics + Roborazzi, in a scratch copy outside the repo:
+project workspace `work/shots/`; not committed, so main gains no test dependencies) of Settings at font scale 1.3
+(softened and full) on a 330 dp wide screen, every sub-page, the (i) popover, and 15 frames of the fish moment.
+
+### A. Settings: the iOS text diet (`ui/settings/SettingsScreen.kt`)
+- Group footers removed except two that prevent a mistake (one line each): Sound & Vibration "Play on Silent ignores
+  the silent switch." and Reset "Tasks, syllabus and app icon stay." (Older Android also gets one line on Style and
+  Top Bar about what it cannot draw.)
+- Rows: short Title Case nouns, value on the right (MochiListRow `value`, iOS Value1), no subtitles. Long values got
+  short Settings-only words (enums and their stored names unchanged): Style "Liquid Glass" -> "Glass"; Progress
+  "Date wheel" -> "Wheel"; Labels "Icons and labels" -> "All"; Menus "Grow from button" -> "From Button"; Weeks
+  "Fit width" -> "Fit"; Effects "3 of 4 on" -> "3 On".
+- Explanations: a small (i) after the title (`InfoButton`, Mochi `MochiPopoverButton`, transparent button, 280 dp
+  panel, no hyphenation) on Auto-Check, Adaptive, Phone Text, Auto-Shrink, Progressive, Done List, Tick Badges, Fish
+  in Bar, Celebrate, Always On. Rule: a row with (i) + switch keeps its title <= 11 characters (font 1.3 full fits).
+- Icons: every row leads with an iOS Settings tile regardless of Icon style (`leadingFor` -> `SettingsTile`: 28 dp
+  `MochiListIconTile`, 22.37 % continuous corner, white 19 dp glyph). Icon style now only changes the tab bar (row
+  renamed "Tab Icons", group "Tab Bar"). Custom rows (segment / slider / stepper) align their text with list rows
+  (tile 28 + gap 15).
+- Updates row: the title says the step, the value stays short (Check Now + Up to Date / Failed; Get Update + 0.19.1;
+  Downloading + 40%; Install Update; Installing + spinner).
+- Label map (before -> after): Remind at task time -> Reminders; Progress view -> Progress; More for Today -> Layout
+  (page "Today Layout"); Show percentage -> Percentages; Class 11 and 12 headers -> Class Headers; In-app sounds ->
+  Sounds; Play on silent -> Play on Silent; Add widget to Home Screen -> Add Widget; Check for updates -> Check Now;
+  Check automatically -> Auto-Check; Replay the guide -> Replay Guide; Reset tips -> Reset Tips; Reset to defaults ->
+  Reset to Defaults; Follow system text size -> Phone Text; Interface size -> Interface; Shrink while scrolling ->
+  Auto-Shrink; Blur under the top bar -> Blur; Progressive blur -> Progressive; Blur strength -> Strength; Menus open
+  -> Opens; Completed tasks -> Done List; Weeks shown -> Weeks; Week starts on -> Week Starts; Badge animation -> Tick
+  Badges; Confetti on ticks -> Confetti; Fish in progress bar -> Fish in Bar; Celebrate 100% -> Celebrate (group
+  "100%"); Ignore phone settings -> Always On; Icon style -> Tab Icons. Accent row lost its empty spacer line.
+
+### B. Creative moment #2, "The tick swims free" (`ui/components/DayDone.kt`)
+Spec: project workspace `research/creative-moments.md` section 2. No new setting: it follows Effects > Tick Badges
+(`tickBadge`) and Reduce motion.
+- Trigger: the tick that finishes today (same rule as the old Strong burst, `TodayScreen.burstFor`): a task tap or
+  swipe, the last subtask of the last list, and the day sheet for today (`DaySheet` `finishes`). Full motion replaces
+  the Strong burst (the tap keeps its normal tick sound + Click haptic, no particles); calm keeps the Strong burst and
+  the end block fades in (420 ms).
+- One clock: `DayDoneMoment` (LocalDayDone, NeetApp) bumps one Long state per frame; `time()` = base ms (scaled by
+  Motion speed). Read in the draw phase only by: the bound badge (`RoundCheck(handoffId = task/subtask id)` takes its
+  pose from `badgePose`), the overlay (`DayDoneOverlay`, above sheets and toasts, below confetti), the end block's
+  mark and words, and the date wheel's bubble. No recomposition per frame.
+- Beats (`DayDoneBeats`, base ms): 0-760 the badge award without its shine; 760-950 the white tick lifts 4 dp and
+  morphs from exactly the badge's stroke (centre line, 9 % width, round caps) into exactly Tickfish's checkmark body
+  (`TickFit`: Procrustes fit of the koi's tick-pose spine (`KoiFish.spine`, `TickfishRenderer.tickSpine`) onto the
+  tick polyline; drawn as round-capped segments); 950-1010 cross-fade to the real koi; 950-1250 it unbends (tick
+  1 -> 0), turns accent, grows to 1.15x the mark, a ring ripples on the badge; 950-2250 one cubic curve up and over
+  into the mark nose-first in the icon heading (GuideHost-style steering: angular inertia on the heading, body
+  wave / tail beat / turn bend from speed, 240 Hz fixed sub-steps; the target is the live mark rect, followed by a
+  critically damped spring so layout changes and scrolls never make it jump); 2250-2620 one small hover loop;
+  2600-2900 bends back into the tick and docks exactly on the mark (centre, size, rotation 0, same fin phase); the
+  words "All done for today" / "Enjoy the break." blur in by word (`MochiBlurRevealText` driven by `progress`);
+  2700 Settle sound (+ Click haptic with Vibration on); 2900 the still mark (`AllDoneBlock`) takes over; 2900-3060
+  the source badge redraws its tick; 3080 still.
+- Today's vial: the wheel holds today's fill until Leave (1250) then fills to the brim (spring 0.8 / 150) and one
+  bubble rises (`drawCard(bubble)`, 1150 ms).
+- The finishing row lingers 1450 ms / speed instead of 900 ms (`setDone` / `setSubtaskDone` `lingerMs`) so the fish
+  leaves it before it moves to Done.
+- Skip: any touch (`SkipOnTouchNode`, Initial pass, `sharePointerInputWithSiblings`, never consumed) jumps the clock
+  to End.
+- Undo (the toast; also any reopen of the source while it runs): from the fish (or the still mark) back onto the
+  live badge in 300 ms, cross-fade, morph back to the stroke (400), then the badge unticks (220). Before 950 it is a
+  calm reverse on the badge.
+- Swipe / day sheet: the row moves at once, so the badge that plays is the one that shows the task ticked (Done row,
+  bound by id). If no bound badge starts within 260 ms (Done list hidden, off screen) the overlay draws the badge
+  itself where the tap was (no 3D turn there).
+- Today's all-done empty state is now `AllDoneBlock` (76 dp still Tickfish mark + the words), also above the day
+  sheet's Done list for today. "A clean slate" (nothing planned) is unchanged.
+- Untested on a device: all of B (AGSL koi colours at the badge size, 120 Hz under load, sound timing, the skip
+  touch sharing on ColorOS, the day sheet's scaled layer, dark mode), and A at the owner's real font / display size.

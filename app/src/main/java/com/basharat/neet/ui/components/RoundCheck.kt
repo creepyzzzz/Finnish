@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.basharat.neet.ui.theme.LocalSettings
@@ -76,6 +77,11 @@ fun RoundCheck(
     /** Mochi's press squish on the badge itself (rows whose own tap ticks it). */
     press: Boolean = false,
     badge: Boolean = true,
+    /**
+     * v0.19.0: the task / subtask id this badge shows. When that id finishes the day, [DayDoneMoment] takes the badge
+     * over (one clock for the badge award, the tick that swims free and Undo's return); null = never.
+     */
+    handoffId: Long? = null,
 ) {
     if (!badge) {
         PlainRoundCheck(checked, modifier, color, size)
@@ -87,8 +93,17 @@ fun RoundCheck(
     val full by rememberUpdatedState(settings.tickBadge && !reduce)
     val speed by rememberUpdatedState(settings.speed.factor)
     val m = remember { BadgeMotion(checked) }
+    val moment = if (handoffId != null) LocalDayDone.current else null
+    val checkedNow by rememberUpdatedState(checked)
 
     LaunchedEffect(checked) {
+        if (moment != null && handoffId != null && moment.binds(handoffId, checked)) {
+            // The day's last tick: the moment's clock drives this badge; it starts when the badge shows ticked.
+            m.mode = Mode.Rest
+            m.rest = checked
+            if (checked) moment.badgeStarted(handoffId)
+            return@LaunchedEffect
+        }
         if (m.mode == Mode.Rest && m.rest == checked) return@LaunchedEffect
         m.capture()
         m.rest = checked
@@ -124,18 +139,29 @@ fun RoundCheck(
     val segment = remember { Path() }
     val pose = remember { Pose() }
     val cache = remember { BrushCache() }
+    // Draw phase only: a badge bound to the day-done moment reads its pose from the moment's clock.
+    val current: (Pose) -> Unit = remember(m, moment, handoffId) {
+        { p ->
+            if (moment != null && handoffId != null && moment.binds(handoffId, checkedNow)) moment.badgePose(p, handoffId, checkedNow)
+            else m.pose(p)
+        }
+    }
 
-    Box(modifier.size(size).then(if (press) Modifier.mochiPressDeform(scale = 0.84f, follow = 1.5.dp) else Modifier)) {
+    Box(
+        modifier.size(size)
+            .then(if (press) Modifier.mochiPressDeform(scale = 0.84f, follow = 1.5.dp) else Modifier)
+            .then(if (moment != null && handoffId != null) Modifier.onPlaced { moment.placeBadge(handoffId, it) } else Modifier),
+    ) {
         // Shadow, dent and ripple: on the card, never turned with the badge. Own layer, so a frame re-records only it.
         Canvas(Modifier.matchParentSize().graphicsLayer()) {
-            m.pose(pose)
+            current(pose)
             drawGround(pose, color, cache)
         }
         Canvas(
             Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    m.pose(pose)
+                    current(pose)
                     scaleX = pose.scale * pose.sx
                     scaleY = pose.scale * pose.sy
                     rotationY = pose.rot
@@ -143,7 +169,7 @@ fun RoundCheck(
                     cameraDistance = 5f
                 },
         ) {
-            m.pose(pose)
+            current(pose)
             drawBadge(pose, color, ring, path, tickPath, measure, segment, cache)
         }
     }
@@ -151,11 +177,11 @@ fun RoundCheck(
 
 // ---- timeline (base milliseconds at Motion speed Normal) -------------------------------------------------------
 
-private const val LiftScale = 1.6f
-private const val TickStart = 200f
-private const val AwardTotal = 790f
+internal const val LiftScale = 1.6f
+internal const val TickStart = 200f
+internal const val AwardTotal = 790f
 private const val QuickTotal = 200f
-private const val ReverseTotal = 220f
+internal const val ReverseTotal = 220f
 private const val ImpactAt = 490f
 private const val ShortWindowMs = 520L
 
@@ -165,7 +191,7 @@ private object BadgeClock {
 
 private enum class Mode { Rest, Award, Quick, Reverse }
 
-private class Pose {
+internal class Pose {
     var level = 0f; var morph = 0f; var tick = 0f
     var scale = 1f; var sx = 1f; var sy = 1f; var rot = 0f
     var lift = 0f; var dent = 0f; var ripple = -1f; var shine = -1f
@@ -207,8 +233,22 @@ private class BadgeMotion(initial: Boolean) {
         }
     }
 
-    private fun award(p: Pose, t: Float) {
+    private fun award(p: Pose, t: Float) = badgeAward(p, t, from, lmax, shine = true)
+
+    private fun quick(p: Pose, t: Float) {
         val f = from
+        val k = outCubic(c01(t / 160f))
+        p.level = lerp(f.level, 1f, k)
+        p.morph = lerp(f.morph, 1f, outCubic(c01(t / QuickTotal)))
+        p.tick = lerp(f.tick, 1f, inOutSine(c01((t - 40f) / 160f)))
+        settleTransforms(p, k, f)
+    }
+
+    private fun reverse(p: Pose, t: Float) = badgeReverse(p, t, from)
+}
+
+/** The award at base time [t] ms from pose [f] (v0.17.0 timeline). [shine] = false skips the light sweep (v0.19.0). */
+internal fun badgeAward(p: Pose, t: Float, f: Pose, lmax: Float = LiftScale, shine: Boolean = true) {
         val up = outCubic(c01(t / 170f))
         val down = inQuad(c01((t - 400f) / 90f))
         var s = if (down > 0f) lerp(lmax, 1f, down) else lerp(f.scale, lmax, up)
@@ -226,30 +266,20 @@ private class BadgeMotion(initial: Boolean) {
         p.scale = s
         p.dent = maxOf(d, 0f)
         p.ripple = if (tau in 0f..320f) tau / 320f else -1f
-        p.shine = if (t in 480f..780f) (t - 480f) / 300f else -1f
-    }
+        p.shine = if (shine && t in 480f..780f) (t - 480f) / 300f else -1f
+}
 
-    private fun quick(p: Pose, t: Float) {
-        val f = from
-        val k = outCubic(c01(t / 160f))
-        p.level = lerp(f.level, 1f, k)
-        p.morph = lerp(f.morph, 1f, outCubic(c01(t / QuickTotal)))
-        p.tick = lerp(f.tick, 1f, inOutSine(c01((t - 40f) / 160f)))
-        settleTransforms(p, k)
-    }
-
-    private fun reverse(p: Pose, t: Float) {
-        val f = from
+/** The calm untick at base time [t] ms from pose [f]. */
+internal fun badgeReverse(p: Pose, t: Float, f: Pose) {
         val k = outCubic(c01(t / ReverseTotal))
         p.level = f.level * (1f - k)
         p.morph = f.morph * (1f - k)
         p.tick = f.tick * (1f - outCubic(c01(t / 120f)))
-        settleTransforms(p, k)
-    }
+        settleTransforms(p, k, f)
+}
 
     /** Any lift / spin / squash in flight eases home (to the nearest whole turn). */
-    private fun settleTransforms(p: Pose, k: Float) {
-        val f = from
+private fun settleTransforms(p: Pose, k: Float, f: Pose) {
         p.scale = lerp(f.scale, 1f, k)
         p.sx = lerp(f.sx, 1f, k)
         p.sy = lerp(f.sy, 1f, k)
@@ -258,16 +288,15 @@ private class BadgeMotion(initial: Boolean) {
         p.dent = f.dent * (1f - k)
         p.ripple = -1f
         p.shine = -1f
-    }
 }
 
-private fun c01(x: Float) = x.coerceIn(0f, 1f)
-private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-private fun outCubic(x: Float): Float { val u = 1f - x; return 1f - u * u * u }
-private fun inQuad(x: Float) = x * x
-private fun inOutCubic(x: Float) = if (x < 0.5f) 4f * x * x * x else { val u = -2f * x + 2f; 1f - u * u * u / 2f }
-private fun inOutSine(x: Float) = -(cos(PI.toFloat() * x) - 1f) / 2f
-private fun outBack(x: Float): Float { val c1 = 1.4f; val c3 = c1 + 1f; val u = x - 1f; return 1f + c3 * u * u * u + c1 * u * u }
+internal fun c01(x: Float) = x.coerceIn(0f, 1f)
+internal fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+internal fun outCubic(x: Float): Float { val u = 1f - x; return 1f - u * u * u }
+internal fun inQuad(x: Float) = x * x
+internal fun inOutCubic(x: Float) = if (x < 0.5f) 4f * x * x * x else { val u = -2f * x + 2f; 1f - u * u * u / 2f }
+internal fun inOutSine(x: Float) = -(cos(PI.toFloat() * x) - 1f) / 2f
+internal fun outBack(x: Float): Float { val c1 = 1.4f; val c3 = c1 + 1f; val u = x - 1f; return 1f + c3 * u * u * u + c1 * u * u }
 
 // ---- drawing ------------------------------------------------------------------------------------------------
 
@@ -276,7 +305,7 @@ private val BadgeMorph: MochiShapeMorph by lazy(LazyThreadSafetyMode.PUBLICATION
 }
 
 /** Brushes that only depend on the badge size: built once per size, never per frame. */
-private class BrushCache {
+internal class BrushCache {
     var w = -1f
     var shadow: Brush = Brush.radialGradient(listOf(Color.Black, Color.Transparent))
     var specular: Brush = shadow
@@ -290,7 +319,7 @@ private class BrushCache {
     }
 }
 
-private fun DrawScope.drawGround(p: Pose, color: Color, cache: BrushCache) {
+internal fun DrawScope.drawGround(p: Pose, color: Color, cache: BrushCache) {
     val w = size.minDimension
     if (p.lift <= 0.005f && p.dent <= 0.005f && p.ripple < 0f) return
     cache.ensure(w)
@@ -322,7 +351,7 @@ private fun DrawScope.drawGround(p: Pose, color: Color, cache: BrushCache) {
     }
 }
 
-private fun DrawScope.drawBadge(
+internal fun DrawScope.drawBadge(
     p: Pose,
     color: Color,
     ring: Color,

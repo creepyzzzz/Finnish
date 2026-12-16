@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -385,16 +386,26 @@ private fun DayContent(day: Long, tasks: ImmutableList<TaskUi>, vm: TodayViewMod
                 )
             }
         }
+        // v0.19.0: today's last tick here sets the tick free too; it swims to this mark (above the Done list).
+        val isToday = day == today.toEpochDay()
+        val finishes: (Long, Long?) -> Boolean = { id, sub ->
+            isToday && tasks.all { t ->
+                if (t.id == id) sub == null || t.subtasks.all { it.id == sub || it.done } else t.done
+            }
+        }
+        if (isToday && open.isEmpty() && done.isNotEmpty()) {
+            com.basharat.neet.ui.components.AllDoneBlock("sheet", priority = 1, compact = true)
+        }
         if (open.isNotEmpty()) {
             MochiListSectionHeader(if (future) "Planned" else "Not done")
             NeetListCard {
-                open.forEach { t -> DayTaskRows(t, day, today, vm) }
+                open.forEach { t -> DayTaskRows(t, day, today, vm, finishes) }
             }
         }
         if (done.isNotEmpty()) {
             MochiListSectionHeader("Done")
             NeetListCard {
-                done.forEach { t -> DayTaskRows(t, day, today, vm) }
+                done.forEach { t -> DayTaskRows(t, day, today, vm, finishes) }
             }
         }
         // v0.15.0: past days COPY every unfinished task at once (the past day keeps its originals and its count; an
@@ -424,7 +435,18 @@ private fun DayContent(day: Long, tasks: ImmutableList<TaskUi>, vm: TodayViewMod
 
 /** One task in the day sheet (tap the circle or the row = tick), its time, a move menu, then its subtasks. */
 @Composable
-private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayViewModel) {
+private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayViewModel, finishes: (Long, Long?) -> Boolean) {
+    val dayDone = com.basharat.neet.ui.components.LocalDayDone.current
+    val checkAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    fun centre(): androidx.compose.ui.geometry.Offset {
+        val c = checkAt[0]?.takeIf { it.isAttached } ?: return androidx.compose.ui.geometry.Offset.Unspecified
+        return c.localToRoot(androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f))
+    }
+    /** The day's last tick: the full moment (or the calm fade-in). */
+    fun startMoment(id: Long, at: androidx.compose.ui.geometry.Offset) {
+        val m = dayDone ?: return
+        if (m.full) m.start(id, at) else m.startCalm()
+    }
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     var menu by remember { mutableStateOf(false) }
@@ -443,12 +465,13 @@ private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayView
             .heightIn(min = 48.dp)
             .clickable(remember { MutableInteractionSource() }, indication = null) {
                 if (!task.done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
+                if (!task.done && finishes(task.id, null)) startMoment(task.id, centre())
                 vm.setDoneQuiet(task.id, !task.done)
             }
             .padding(start = MochiListDefaults.RowPadding, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundCheck(checked = task.done, size = 22.dp)
+        RoundCheck(checked = task.done, size = 22.dp, handoffId = task.id, modifier = Modifier.onPlaced { checkAt[0] = it })
         Spacer(Modifier.width(MochiListDefaults.LeadingGap))
         Column(Modifier.weight(1f)) {
             Text(task.title, style = styles.body, color = if (task.done) cs.onSurfaceVariant else cs.onSurface, maxLines = 3)
@@ -489,12 +512,13 @@ private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayView
                 .heightIn(min = 44.dp)
                 .clickable(remember { MutableInteractionSource() }, indication = null) {
                     if (!sub.done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
+                    if (!sub.done && !task.done && finishes(task.id, sub.id)) startMoment(sub.id, androidx.compose.ui.geometry.Offset.Unspecified)
                     vm.setDoneQuiet(sub.id, !sub.done)
                 }
                 .padding(start = MochiListDefaults.RowPadding + 34.dp, end = MochiListDefaults.RowPadding, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundCheck(checked = sub.done, size = 18.dp, color = cs.primary)
+            RoundCheck(checked = sub.done, size = 18.dp, color = cs.primary, handoffId = sub.id)
             Spacer(Modifier.width(10.dp))
             Text(sub.title, style = styles.subhead, color = if (sub.done) cs.onSurfaceVariant else cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

@@ -274,7 +274,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /** Checkbox tap on a task (or swipe "Done" on a list). A completed task stays in place, checked, for 900 ms. */
-    fun setDone(task: TaskUi, done: Boolean, linger: Boolean = true) {
+    fun setDone(task: TaskUi, done: Boolean, linger: Boolean = true, lingerMs: Long = LingerMillis) {
         viewModelScope.launch {
             if (done && linger) lingering.update { it + task.id }
             if (!done) lingering.update { it - task.id }
@@ -292,7 +292,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
                     ),
                 )
                 if (linger) {
-                    delay(LingerMillis)
+                    delay(lingerMs)
                     lingering.update { it - task.id }
                 }
             }
@@ -334,7 +334,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /** Subtask tick. Ticking the last open one completes the list (it lingers, then moves to Done). */
-    fun setSubtaskDone(parent: TaskUi, sub: SubtaskUi, done: Boolean) {
+    fun setSubtaskDone(parent: TaskUi, sub: SubtaskUi, done: Boolean, lingerMs: Long = LingerMillis) {
         viewModelScope.launch {
             val before = state.value
             val willComplete = done && !parent.done && parent.subtasks.all { it.id == sub.id || it.done }
@@ -349,7 +349,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
                         undo = { setSubtaskDone(parent, sub, false) },
                     ),
                 )
-                delay(LingerMillis)
+                delay(lingerMs)
             }
             if (willComplete) lingering.update { it - parent.id }
         }

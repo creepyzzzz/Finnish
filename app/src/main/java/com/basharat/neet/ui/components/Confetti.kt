@@ -66,7 +66,7 @@ class ConfettiState {
     internal var generation by mutableIntStateOf(0)
 
     /** Celebrate at [rootPosition]. Plays the crisp confirm haptic as well. */
-    fun burst(rootPosition: Offset, kind: Burst = Burst.Normal, tickSound: Boolean = false) {
+    fun burst(rootPosition: Offset, kind: Burst = Burst.Normal, tickSound: Boolean = false, withParticles: Boolean = true) {
         val v = view
         val h = haptic
         val cue = when (kind) {
@@ -88,7 +88,7 @@ class ConfettiState {
             kind == Burst.Normal -> h.confirm()
             else -> h.tick()
         }
-        if (!enabled || !ValueAnimator.areAnimatorsEnabled() || palette.isEmpty() || rootPosition == Offset.Unspecified) return
+        if (!withParticles || !enabled || !ValueAnimator.areAnimatorsEnabled() || palette.isEmpty() || rootPosition == Offset.Unspecified) return
         val local = rootPosition - origin
         val d = density
         val count: Int

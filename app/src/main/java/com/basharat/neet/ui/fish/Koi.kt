@@ -243,6 +243,18 @@ class KoiFish(
         }
     }
 
+    /**
+     * v0.19.0: the posed body's centre line and half-width per slice (snout first), in the pose's units:
+     * [out] gets x, y, radius for each of the [SPINE_POINTS] slices (the tick -> fish handoff morphs to these).
+     */
+    fun spine(out: FloatArray) {
+        for (s in 0..BODY_SLICES) {
+            out[s * 3] = splineX[s]
+            out[s * 3 + 1] = splineY[s]
+            out[s * 3 + 2] = splineRadius[s]
+        }
+    }
+
     /** A point on the posed body: [u] 0 = snout .. 1 = tail tip, [side] -1..1 across it. */
     fun bodyPoint(u: Float, side: Float = 0f): Offset {
         val sf = (u.coerceIn(0f, 1f) * BODY_SLICES)
@@ -375,6 +387,8 @@ class KoiFish(
 
     companion object {
         const val NODE_COUNT = 12
+        /** Slices of [spine] (BODY_SLICES + 1). */
+        const val SPINE_POINTS = 29
         private const val BODY_SLICES = 28
         private const val BODY_COLS = 4
         private const val BODY_ROW = BODY_COLS + 1

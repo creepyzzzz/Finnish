@@ -217,6 +217,8 @@ internal fun DayWheel(
 ) {
     // v0.15.0: the day sheet takes the tapped tile over (container transform): that tile is not drawn meanwhile.
     val daySheet = if (onOpenDay != null) LocalDaySheet.current else null
+    // v0.19.0: the day-done moment (today's vial waits for the fish, then one bubble rises). Never in previews.
+    val dayDone = if (onOpenDay != null) com.basharat.neet.ui.components.LocalDayDone.current else null
     val centreTile = remember { CentreTile() }
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -261,8 +263,15 @@ internal fun DayWheel(
             val todayLevel = remember { Animatable(data.todayFraction) }
             LaunchedEffect(data.todayFraction, reduce) {
                 motion.poke()
+                val wait = if (data.todayFraction >= 0.999f) dayDone?.fillDelayMs() ?: 0L else 0L
                 if (reduce) {
                     todayLevel.snapTo(data.todayFraction)
+                } else if (wait > 0L && abs(todayLevel.value - data.todayFraction) > 0.0005f) {
+                    // v0.19.0: the day's last tick: the vial fills to the brim as Tickfish leaves its row.
+                    kotlinx.coroutines.delay(wait)
+                    motion.poke()
+                    motion.kick(0.5f)
+                    todayLevel.animateTo(data.todayFraction, spring(dampingRatio = 0.8f, stiffness = 150f))
                 } else if (abs(todayLevel.value - data.todayFraction) > 0.0005f) {
                     motion.kick(0.35f)
                     todayLevel.animateTo(data.todayFraction, spring(dampingRatio = 0.86f, stiffness = 90f))
@@ -647,6 +656,7 @@ internal fun DayWheel(
                         onLiquid = onLiquid,
                         today = i == d.todayIndex,
                         circle = circle,
+                        bubble = if (i == d.todayIndex) dayDone?.bubble() ?: -1f else -1f,
                         planned = future && (d.planned[d.firstDay + i] ?: 0) > 0,
                         plannedColor = ink2,
                     )
@@ -804,6 +814,8 @@ private fun DrawScope.drawCard(
     circle: Boolean,
     planned: Boolean = false,
     plannedColor: Color = Color.Gray,
+    /** v0.19.0: 0..1 while one bubble rises through a full vial; -1 = none. */
+    bubble: Float = -1f,
 ) {
     // v0.13.0: a flat tile (faint body + hairline), weekday word on top, the date big in the middle, and one quiet
     // marker underneath: a dot for today, the month on the 1st. Liquid = how much of that day got done.
@@ -857,6 +869,16 @@ private fun DrawScope.drawCard(
                 drawPath(p, androidx.compose.ui.graphics.lerp(liquid, Color.White, 0.35f), alpha = alpha * 0.9f, style = Stroke(1.2.dp.toPx()))
             }
             clipPath(p) { marks(true) }
+            if (bubble in 0f..1f && level > 0.3f) {
+                // One bubble, once: rises from the bottom with a soft wobble, grows a touch, fades at the surface.
+                val e = 1f - (1f - bubble) * (1f - bubble)
+                val r = 2.3.dp.toPx() * (1f + 0.35f * bubble)
+                val bx = w / 2f + sin(bubble * 11f) * w * 0.07f
+                val by = h * (0.93f - 0.86f * e)
+                val a = alpha * sin(Math.PI.toFloat() * bubble).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
+                drawCircle(onLiquid, r, Offset(bx, by), alpha = 0.22f * a)
+                drawCircle(onLiquid, r, Offset(bx, by), alpha = 0.8f * a, style = Stroke(1.dp.toPx()))
+            }
         }
     }
     // Circle tiles: today is a hairline accent ring just outside the tile (no room for a dot inside).

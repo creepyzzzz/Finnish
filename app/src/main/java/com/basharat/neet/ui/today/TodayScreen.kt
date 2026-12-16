@@ -158,6 +158,7 @@ fun TodayScreen(
     val feedback = MochiTheme.feedback
     val focusManager = LocalFocusManager.current
     val confetti = LocalConfetti.current
+    val dayDone = com.basharat.neet.ui.components.LocalDayDone.current
     val sheet = LocalAddSheet.current
     val settings = LocalSettings.current
 
@@ -188,7 +189,8 @@ fun TodayScreen(
                     },
                     icon = if (e.allDone) ({ tint -> SFIcon(SFIcons.ChecklistFill, tint = tint) }) else null,
                     feedback = MochiFeedbackKind.None, // the tick already played its sound
-                    onClick = e.undo,
+                    // v0.19.0: undoing the day's last tick sends Tickfish back to its badge first.
+                    onClick = if (e.allDone) ({ dayDone?.undo(); e.undo() }) else e.undo,
                 )
                 is TodayEvent.Deleted -> currentToast.show(
                     title = if (e.task.subtasks.isNotEmpty()) "List deleted" else "Task deleted",
@@ -236,14 +238,42 @@ fun TodayScreen(
         return if (all.isNotEmpty() && all.all { it.id == id || it.done }) Burst.Strong else Burst.Normal
     }
 
+    /**
+     * v0.19.0: the tick that finishes the day. Full motion: "the tick swims free" replaces the Strong burst (the tick
+     * keeps its own sound; the row stays a little longer so the fish leaves it before it moves to Done). Calm:
+     * the Strong burst as before, and the empty state fades in. Returns the linger to use.
+     */
+    fun finishDay(sourceId: Long, at: Offset): Long {
+        val m = dayDone
+        return if (m != null && m.full) {
+            confetti?.burst(at, Burst.Normal, tickSound = true, withParticles = false)
+            m.start(sourceId, at)
+            (com.basharat.neet.ui.components.DayDoneBeats.LingerMs / settings.speed.factor).toLong()
+        } else {
+            confetti?.burst(at, Burst.Strong, tickSound = true)
+            m?.startCalm()
+            900L
+        }
+    }
+
     fun tickTask(task: TaskUi, at: Offset, linger: Boolean = true) {
-        confetti?.burst(at, burstFor(task.id), tickSound = true)
+        if (burstFor(task.id) == Burst.Strong) {
+            val ms = finishDay(task.id, at)
+            vm.setDone(task, true, linger = linger, lingerMs = ms)
+            return
+        }
+        confetti?.burst(at, Burst.Normal, tickSound = true)
         vm.setDone(task, true, linger = linger)
     }
 
     fun tickSub(task: TaskUi, sub: SubtaskUi, at: Offset) {
         val completesList = !task.done && task.subtasks.all { it.id == sub.id || it.done }
-        confetti?.burst(at, if (completesList) burstFor(task.id) else Burst.Small, tickSound = true)
+        if (completesList && burstFor(task.id) == Burst.Strong) {
+            val ms = finishDay(sub.id, at)
+            vm.setSubtaskDone(task, sub, true, lingerMs = ms)
+            return
+        }
+        confetti?.burst(at, if (completesList) Burst.Normal else Burst.Small, tickSound = true)
         vm.setSubtaskDone(task, sub, true)
     }
 
@@ -305,6 +335,14 @@ fun TodayScreen(
     val open: ImmutableList<TaskUi> = remember(state.open, order) { ordered(state.open, order) }
     val done: ImmutableList<TaskUi> = remember(state.done, doneOrder) { ordered(state.done, doneOrder) }
     LaunchedEffect(state.open) { if (order != null && state.open.map { it.id } == order) order = null }
+    // v0.19.0: the day's last task reopened some other way (a tap in Done, a swipe) while Tickfish is out: it swims
+    // back too, as with Undo. The toast's Undo already started it, so a second call does nothing.
+    LaunchedEffect(state.open) {
+        val m = dayDone ?: return@LaunchedEffect
+        if (m.stage != com.basharat.neet.ui.components.DayDoneStage.Running) return@LaunchedEffect
+        val back = state.open.any { t -> !t.done && (t.id == m.sourceId || t.subtasks.any { it.id == m.sourceId && !it.done }) }
+        if (back) m.undo()
+    }
     LaunchedEffect(state.done) { if (doneOrder != null && state.done.map { it.id } == doneOrder) doneOrder = null }
     val openReorder = rememberRowReorderState { from, to ->
         if (from == to) return@rememberRowReorderState
@@ -400,7 +438,12 @@ fun TodayScreen(
                 } else {
                     // No "New task" row since v0.5.0: the tab bar + (and the widget +) is the only way to add.
                     item(key = "empty", contentType = "empty") {
-                        TodayEmpty(allDone = state.done.isNotEmpty(), modifier = Modifier.barBlur())
+                        if (state.done.isNotEmpty()) {
+                            // v0.19.0: the Tickfish mark the last tick swims to, and the words.
+                            com.basharat.neet.ui.components.AllDoneBlock("today", priority = 0, modifier = Modifier.barBlur())
+                        } else {
+                            TodayEmpty(allDone = false, modifier = Modifier.barBlur())
+                        }
                     }
                 }
 
@@ -524,7 +567,7 @@ private fun TaskRow(
             done = task.done,
             onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
             value = task.minute?.let { timeLabel(it) },
-            leading = { RoundCheck(checked = task.done, press = true, modifier = Modifier.onPlaced { anchor.place(it) }) },
+            leading = { RoundCheck(checked = task.done, press = true, handoffId = task.id, modifier = Modifier.onPlaced { anchor.place(it) }) },
         )
     }
 }
@@ -609,7 +652,7 @@ private fun TaskGroup(
             leading = {
                 Box(Modifier.onPlaced { anchor.place(it) }) {
                     if (task.done) {
-                        RoundCheck(checked = true, color = tint)
+                        RoundCheck(checked = true, color = tint, handoffId = task.id)
                     } else {
                         MochiProgressRing(
                             progress = if (total == 0) 0f else doneSubs / total.toFloat(),
@@ -710,6 +753,7 @@ private fun SubtaskRow(
                         color = tint,
                         size = 20.dp,
                         press = true,
+                        handoffId = sub.id,
                         modifier = Modifier.onPlaced { anchor.place(it) },
                     )
                 }

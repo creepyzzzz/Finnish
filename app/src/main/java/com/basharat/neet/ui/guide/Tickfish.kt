@@ -92,6 +92,15 @@ class TickfishRenderer {
         }
     }
 
+    /**
+     * v0.19.0: the still checkmark pose's centre line and half-widths in box units (snout first; x, y, r per slice,
+     * [KoiFish.SPINE_POINTS] slices), exactly as [draw] poses it with tick = 1, swim = 0 and [phase].
+     */
+    fun tickSpine(out: FloatArray, phase: Float = 0f) {
+        koi.pose(tickHead.x, tickHead.y, heading, LENGTH, phase, swim = 0f, turn = 0f, tick = 1f, wag = 0f)
+        koi.spine(out)
+    }
+
     /** A point on the straight rest pose's centre line in box units: [u] 0 = tail .. 1 = head (for the school's slots). */
     fun pointAt(u: Float): Offset {
         val back = (1f - u.coerceIn(0f, 1f)) * LENGTH * 0.96f

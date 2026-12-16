@@ -133,6 +133,14 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 val tabs = rememberMochiTabScaffoldState()
                 val toast = rememberMochiToastState()
                 val confetti = remember { ConfettiState() }
+                // v0.19.0: the last task of the day sets the tick free (DayDone.kt).
+                val dayDone = remember { com.basharat.neet.ui.components.DayDoneMoment() }
+                val dayDoneReduce = ui.feice.mochi.anim.mochiReduceMotion()
+                SideEffect {
+                    dayDone.full = settings.tickBadge && !dayDoneReduce
+                    dayDone.speed = settings.speed.factor
+                    dayDone.hapticsOn = settings.vibration
+                }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion
                     confetti.amount = settings.confettiAmount / 100f
@@ -194,6 +202,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 val todayVm = todayViewModel()
                 CompositionLocalProvider(
                     LocalConfetti provides confetti,
+                    com.basharat.neet.ui.components.LocalDayDone provides dayDone,
                     LocalAddSheet provides addSheet,
                     com.basharat.neet.ui.today.LocalDaySheet provides daySheet,
                     com.basharat.neet.ui.guide.LocalGuide provides guide,
@@ -281,6 +290,8 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     val palette = remember(app, ios) {
                         listOf(app.accent, app.physics, app.chemistry, app.botany, app.zoology, ios.yellow, ios.teal)
                     }
+                    // v0.19.0: the tick that swims free (above the sheets and toasts; shares touches, never takes them).
+                    com.basharat.neet.ui.components.DayDoneOverlay(dayDone, app.accent)
                     // Last: above the bar and toasts, takes no touches.
                     ConfettiOverlay(confetti, palette)
                 }
