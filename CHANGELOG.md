@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-17
+
+### Added
+- "The badges travel" (creative moment #5): opening a chapter, its tick badges fly out of the row's strip into the
+  page's column of ticks (each on its own curved path, on Mochi's open spring) and the chapter name flies into the
+  big name on the page. Back sends them home on the close spring; the back swipe drags them along and can be
+  reversed mid-flight. A tick made on the page flies home ticked, and the row in the list changes without a second
+  award. Settings > Motion & Effects > Effects > Ticks: "Badges Travel" switch (on). Reduce Motion = no flights.
+
+### Changed
+- The study streak flame is Apple's fire emoji (Today card, the new-day streak line, Settings preview and the Study
+  Streak row, where the emoji takes the tile's place). No streak = the same flame greyed and faint. When the streak
+  goes up the flame takes one small breath; in the new-day line it pops once as the number rolls.
+
 ## [0.22.0] - 2026-12-17
 
 ### Added

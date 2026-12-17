@@ -43,6 +43,8 @@ import ui.feice.mochi.list.MochiListRow
 import com.basharat.neet.ui.components.neetListSection
 import ui.feice.mochi.list.rows
 import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.mochiNavSharedElement
+import androidx.compose.ui.layout.ContentScale
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.prominent
@@ -72,6 +74,14 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
     )
 
     SyllabusCelebrations(vm, toast)
+
+    // v0.23.0 "The badges travel": the row's badges and name fly in (see BadgeTravel). While this page is on top,
+    // a tick here changes the grid row's badge quietly, so it flies home ticked without a pop.
+    val travel = BadgeTravel.enabled(com.basharat.neet.ui.theme.LocalSettings.current.badgesTravel, reduce)
+    androidx.compose.runtime.DisposableEffect(chapterId) {
+        BadgeTravel.covered = chapterId
+        onDispose { if (BadgeTravel.covered == chapterId) BadgeTravel.covered = null }
+    }
 
     // v0.21.0: ··· = Rename, Add Chapter After, Delete Chapter (only chapters the student added).
     var menu by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -121,6 +131,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
                         style = styles.headlineMedium.prominent(),
                         color = cs.onSurface,
                         maxLines = 4,
+                        modifier = if (travel) Modifier.mochiNavSharedElement(BadgeTravel.nameKey(chapterId), contentScale = ContentScale.Fit) else Modifier,
                     )
                     Spacer(Modifier.height(18.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -158,7 +169,15 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
                         title = column.name,
                         value = at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(TickDate) },
                         leading = { SFIcon(columnIcon(column.name), tint = color) },
-                        trailing = { RoundCheck(checked = done, color = color, size = 24.dp, ringColor = color.copy(alpha = color.alpha * 0.5f)) },
+                        trailing = {
+                            RoundCheck(
+                                checked = done,
+                                color = color,
+                                size = 24.dp,
+                                ringColor = color.copy(alpha = color.alpha * 0.5f),
+                                modifier = if (travel) Modifier.mochiNavSharedElement(BadgeTravel.badgeKey(chapterId, column.id), contentScale = ContentScale.Fit) else Modifier,
+                            )
+                        },
                         onClick = {
                             if (!done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
                             vm.setCell(chapter, index, !done)

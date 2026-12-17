@@ -64,3 +64,15 @@ included under Apple's own font licence, not under the Apache License 2.0, and
 no rights to them are granted by this project. If you reuse or redistribute
 this code, check Apple's licence terms (https://developer.apple.com/fonts/)
 or replace the fonts with ones you are allowed to use.
+
+================================================================================
+EMOJI IMAGE: NOT COVERED BY THIS PROJECT'S LICENCE
+
+app/src/main/res/drawable-nodpi/emoji_fire.webp is Apple's "fire" emoji
+(U+1F525) from Apple Color Emoji, (c) Apple Inc. The 160 px image was taken
+from the iamcal/emoji-data project (img-apple-160/1f525.png,
+https://github.com/iamcal/emoji-data) and converted to lossless WebP, nothing
+else changed. It is included for personal use only, like the SF Pro fonts
+above; no rights to it are granted by this project. If you reuse or
+redistribute this code, replace it with an emoji image you are allowed to use
+(for example Twemoji or Noto Emoji).

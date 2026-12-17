@@ -20,14 +20,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.basharat.neet.ui.icons.SFIcon
-import com.basharat.neet.ui.icons.SFIcons
 import com.basharat.neet.ui.theme.AppType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import ui.feice.mochi.effect.content.MochiCounterText
 import ui.feice.mochi.effect.content.mochiBlurReveal
-import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.theme.MochiTheme
 import kotlin.math.max
 
@@ -284,7 +281,6 @@ fun DayTurnStreakLine(plan: DayTurnPlan, streak: Int, modifier: Modifier = Modif
     val rolled by remember(plan) { derivedStateOf { plan.calm || plan.t() >= DayTurnBeats.Roll } }
     val shown = if (rolled) streak else from
     val cs = MochiTheme.colorScheme
-    val orange = LocalIosPalette.current.orange
     Row(
         modifier
             .clearAndSetSemantics { }
@@ -298,7 +294,12 @@ fun DayTurnStreakLine(plan: DayTurnPlan, streak: Int, modifier: Modifier = Modif
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        SFIcon(SFIcons.FlameFill, tint = orange, size = 14.dp)
+        // v0.23.0: the fire emoji does one small pop as the number rolls up (not in the calm version).
+        StreakFlame(
+            size = 15.dp,
+            lit = true,
+            pop = if (plan.calm) null else ({ StreakFlameDefaults.bump(plan.t(), DayTurnBeats.Roll - 40f) }),
+        )
         MochiCounterText(
             value = shown.toLong(),
             style = AppType.rounded(13.sp, FontWeight.SemiBold),

@@ -82,6 +82,11 @@ fun RoundCheck(
      * over (one clock for the badge award, the tick that swims free and Undo's return); null = never.
      */
     handoffId: Long? = null,
+    /**
+     * v0.23.0: asked when [checked] changes; true = settle to the new state at once, no award (a grid badge whose
+     * chapter page is on top: the tick was made, and seen, on the page).
+     */
+    quiet: (() -> Boolean)? = null,
 ) {
     if (!badge) {
         PlainRoundCheck(checked, modifier, color, size)
@@ -105,6 +110,12 @@ fun RoundCheck(
             return@LaunchedEffect
         }
         if (m.mode == Mode.Rest && m.rest == checked) return@LaunchedEffect
+        if (quiet?.invoke() == true) {
+            m.clock.snapTo(0f)
+            m.mode = Mode.Rest
+            m.rest = checked
+            return@LaunchedEffect
+        }
         m.capture()
         m.rest = checked
         val total: Float

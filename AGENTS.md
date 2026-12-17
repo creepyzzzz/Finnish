@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.22.0 (versionCode 22, DB v5).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.23.0 (versionCode 23, DB v5).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1171,3 +1171,26 @@ workspace `research/creative-moments.md` section 3; research notes: `research/da
   Settings > Effects > New Day > Play it now = `replay()` (last seen = yesterday, pop to Today).
 - Untested on a device: all of it (sound timing at app start, 120 Hz feel, the streak line's fit at the owner's font
   scale, ColorOS cold-start timing of Today's data).
+
+## v0.23.0 changes (17 Dec 2026)
+
+- **Streak flame = Apple fire emoji** (`res/drawable-nodpi/emoji_fire.webp`, 160 px lossless, from iamcal/emoji-data
+  img-apple-160; NOTICE entry, personal use like SF Pro). One composable: `ui/components/StreakFlame.kt`
+  (`StreakFlame(size, lit, days, pop)`): unlit = desaturated at 0.38 alpha; drawn 6 % of its size higher than the row
+  centre (the emoji's weight sits low); one breath (scale 1.16 from the base) when `days` goes up, never on first
+  show or under Reduce Motion; `pop` = outside clock (DayTurn roll uses `StreakFlameDefaults.bump`). Used in
+  ActivityGraph `Streak` (18 dp), `DayTurnStreakLine` (15 dp), Settings PreviewCard (17 dp) and the Study Streak row
+  (`FlameTile`: emoji alone in the 28 dp tile box, no coloured tile; new `SwitchRow(title, lead, ...)` overload).
+  `SFIcons.FlameFill` / `Flame` are no longer used for the streak.
+- **"The badges travel"** (creative moment #5; research: project workspace `research/badges-travel-research.md`):
+  `ui/syllabus/BadgeTravel.kt`. Mochi `mochiNavSharedElement` on the grid row's name + six `RoundCheck`s
+  (`StageCircle(sharedKey, quiet)`) and on the chapter page's headline name + trailing checks; keys
+  `badge/<chapterId>/<columnId>`, `chapterName/<chapterId>`; `ContentScale.Fit`. Only the ARMED row registers
+  (pointerInput Initial pass on touch down + onClick), so the grid never carries hundreds of shared handles (Mochi's
+  `isSharedActive` is O(n^2) per draw). Flights are Mochi's (move lerp + parabolic arc, container clip, caller
+  presentation, predictive back): nothing animates per frame on our side. No per-badge stagger (needs a Mochi fork
+  or an own overlay; deliberately not done). `BadgeTravel.covered` = chapter whose page is on top (set by
+  ChapterScreen's DisposableEffect); grid badges of that chapter settle without award (`RoundCheck(quiet = ...)`).
+  Setting `badgesTravel` (default on, Effects > Ticks > "Badges Travel"); off or Reduce Motion = nothing registered =
+  the v0.22.0 transition. Tests: `V23BadgesTravelTest`.
+

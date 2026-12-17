@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
+    val all = listOf(s.tickBadge, s.badgesTravel, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -415,7 +415,7 @@ fun SettingsSubPage(page: SettingsPage) {
                     SettingsPage.Today -> {
                         item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
                         neetListSection("show", header = "Show") {
-                            row(key = "streak") { SwitchRow("Study Streak", SFIcons.FlameFill, ios.orange, s.showStreak) { v -> c.set { it.copy(showStreak = v) } } }
+                            row(key = "streak") { SwitchRow("Study Streak", lead = { FlameTile() }, checked = s.showStreak) { v -> c.set { it.copy(showStreak = v) } } }
                             row(key = "graph") { SwitchRow("Progress", SFIcons.Grid, ios.green, s.showGraph) { v -> c.set { it.copy(showGraph = v) } } }
                             row(key = "done") {
                                 SwitchRow("Done List", SFIcons.ChecklistFill, ios.indigo, s.showCompleted, info = "Finished tasks stay under Done. Off: they leave the list.") { v ->
@@ -477,6 +477,15 @@ fun SettingsSubPage(page: SettingsPage) {
                                     s.tickBadge,
                                     info = "Ticks lift, turn and shine. The last task of the day sets the tick free as Tickfish. Off: a quick fill.",
                                 ) { v -> c.set { it.copy(tickBadge = v) } }
+                            }
+                            row(key = "travel") {
+                                SwitchRow(
+                                    "Badges Travel",
+                                    SFIcons.SquareStack,
+                                    ios.indigo,
+                                    s.badgesTravel,
+                                    info = "Opening a chapter, its ticks and name fly from the row into the page, and home again when you go back.",
+                                ) { v -> c.set { it.copy(badgesTravel = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {
@@ -654,6 +663,18 @@ private val WeekOptions = listOf(0, 8, 12, 16, 20, 26)
 private fun leadingFor(icon: ImageVector, color: Color): Pair<@Composable () -> Unit, MochiListLeadingStyle> =
     Pair({ SettingsTile(icon, color) }, MochiListLeadingStyle.Tile)
 
+/**
+ * v0.23.0: the Study Streak row shows Apple's fire emoji on its own, in the tile's place and size, the way iOS
+ * Settings shows a full-colour app icon (an orange tile under an orange flame read as a blob; the emoji is already
+ * a complete icon). Same box as the tiles, so the row text lines up with every other row.
+ */
+@Composable
+private fun FlameTile() {
+    Box(Modifier.size(MochiListDefaults.LeadingSize), contentAlignment = Alignment.Center) {
+        com.basharat.neet.ui.components.StreakFlame(size = MochiListDefaults.LeadingSize * 0.9f, lit = true)
+    }
+}
+
 @Composable
 private fun SettingsTile(icon: ImageVector, color: Color) {
     MochiListIconTile(containerColor = color, size = MochiListDefaults.LeadingSize) {
@@ -759,7 +780,21 @@ private fun SwitchRow(
     info: String? = null,
     onChange: (Boolean) -> Unit,
 ) {
-    val (lead, style) = leadingFor(icon, color)
+    val (lead, _) = leadingFor(icon, color)
+    SwitchRow(title, lead, checked, enabled, info, onChange)
+}
+
+/** Same row with its own leading (v0.23.0: the Study Streak row's fire emoji). */
+@Composable
+private fun SwitchRow(
+    title: String,
+    lead: @Composable () -> Unit,
+    checked: Boolean,
+    enabled: Boolean = true,
+    info: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    val style = MochiListLeadingStyle.Tile
     MochiListRow(
         title = title,
         leading = lead,
@@ -900,7 +935,7 @@ private fun PreviewCard(modifier: Modifier = Modifier) {
             Text("of 5 done", style = MochiTheme.textStyles.body, color = cs.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
             Spacer(Modifier.weight(1f))
             if (s.showStreak) {
-                SFIcon(SFIcons.FlameFill, tint = LocalIosPalette.current.orange, size = 16.dp)
+                com.basharat.neet.ui.components.StreakFlame(size = 17.dp, lit = true)
                 Spacer(Modifier.width(3.dp))
                 Text("6 days", style = AppType.rounded(14.sp, FontWeight.SemiBold), color = cs.onSurface, maxLines = 1, modifier = Modifier.padding(bottom = 2.dp))
             }

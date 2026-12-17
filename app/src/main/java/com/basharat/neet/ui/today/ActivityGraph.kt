@@ -259,17 +259,13 @@ private fun activityCaption(state: TodayUiState, selected: Int): String {
 @Composable
 private fun Streak(days: Int, modifier: Modifier = Modifier) {
     val cs = MochiTheme.colorScheme
-    val orange = LocalIosPalette.current.orange
     Row(
         modifier.semantics(mergeDescendants = true) { contentDescription = "Study streak $days days" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        SFIcon(
-            if (days > 0) SFIcons.FlameFill else SFIcons.Flame,
-            tint = if (days > 0) orange else cs.onSurfaceVariant.copy(alpha = 0.6f),
-            size = 18.dp,
-        )
+        // v0.23.0: Apple's fire emoji; greyed and quiet at 0 days, one small breath when the streak goes up.
+        com.basharat.neet.ui.components.StreakFlame(size = 18.dp, lit = days > 0, days = days)
         MochiCounterText(
             value = days.toLong(),
             style = AppType.rounded(15.sp, FontWeight.SemiBold),

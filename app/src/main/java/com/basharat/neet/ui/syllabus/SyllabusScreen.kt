@@ -118,6 +118,10 @@ import ui.feice.mochi.navigation.MochiLazyLargeTitleScaffold
 import ui.feice.mochi.navigation.MochiNavigator
 import ui.feice.mochi.navigation.MochiTitleBarDefaults
 import ui.feice.mochi.navigation.mochiNavSource
+import ui.feice.mochi.navigation.mochiNavSharedElement
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
@@ -616,9 +620,26 @@ private fun GridRow(
     val card = MochiListDefaults.colors().container
     val highlight = MochiListDefaults.colors().highlight
     val press = remember { MutableInteractionSource() }
+    // v0.23.0 "The badges travel": only the row being opened (armed on touch down) registers shared elements.
+    val travelOn = BadgeTravel.enabled(LocalSettings.current.badgesTravel, ui.feice.mochi.anim.mochiReduceMotion())
+    val travel by remember(row.id) { androidx.compose.runtime.derivedStateOf { BadgeTravel.armed == row.id } }
+    val shared = travelOn && travel
+    val quiet = remember(row.id) { { BadgeTravel.quietInRow(row.id) } }
     Column(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (travelOn) {
+                    Modifier.pointerInput(row.id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            if (BadgeTravel.armed != row.id) BadgeTravel.armed = row.id
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .mochiNavSource(
                 key = Routes.chapterSource(row.id),
                 cornerRadius = if (first || last) com.basharat.neet.ui.components.cardCorner() else 0.dp,
@@ -634,7 +655,10 @@ private fun GridRow(
                     interactionSource = press,
                     indication = null,
                     onClickLabel = "Open chapter",
-                    onClick = onOpen,
+                    onClick = {
+                        if (travelOn) BadgeTravel.armed = row.id
+                        onOpen()
+                    },
                 )
                 .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = (LocalSettings.current.rows.vPad + 2).dp),
             verticalAlignment = Alignment.Top,
@@ -654,7 +678,9 @@ private fun GridRow(
                 color = cs.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).then(
+                    if (shared) Modifier.mochiNavSharedElement(BadgeTravel.nameKey(row.id), contentScale = ContentScale.Fit) else Modifier,
+                ),
             )
             Spacer(Modifier.width(10.dp))
             Text(
@@ -671,14 +697,14 @@ private fun GridRow(
                 Box(Modifier.fillMaxWidth().mochiScrollFadeMask(strip.scroll, FadeExtent, vertical = false)) {
                     Row(Modifier.horizontalScroll(strip.scroll), verticalAlignment = Alignment.CenterVertically) {
                         columns.forEachIndexed { i, c ->
-                            StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.width(ScrollCell), tick)
+                            StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.width(ScrollCell), tick, if (shared) BadgeTravel.badgeKey(row.id, c.id) else null, quiet)
                         }
                     }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     columns.forEachIndexed { i, c ->
-                        StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.weight(1f), tick)
+                        StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.weight(1f), tick, if (shared) BadgeTravel.badgeKey(row.id, c.id) else null, quiet)
                     }
                 }
             }
@@ -707,6 +733,9 @@ internal fun StageCircle(
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 26.dp,
+    /** v0.23.0: the badge's shared-element key while its row is being opened (null = plain). */
+    sharedKey: String? = null,
+    quiet: (() -> Boolean)? = null,
 ) {
     val feedback = MochiTheme.feedback
     Box(
@@ -729,6 +758,13 @@ internal fun StageCircle(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        RoundCheck(checked = checked, color = color, size = size, ringColor = color.copy(alpha = color.alpha * 0.5f))
+        RoundCheck(
+            checked = checked,
+            color = color,
+            size = size,
+            ringColor = color.copy(alpha = color.alpha * 0.5f),
+            quiet = quiet,
+            modifier = if (sharedKey != null) Modifier.mochiNavSharedElement(sharedKey, contentScale = ContentScale.Fit) else Modifier,
+        )
     }
 }
