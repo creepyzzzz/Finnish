@@ -19,6 +19,7 @@ Used as a library, and parts adapted into this repository (headers kept):
   - ui/components/KeyboardSafe.kt         (FieldBringer)
   - ui/today/DayWheel.kt                  (from WheelColumn, MochiWheelPicker.kt)
   - ui/today/DayWheelGeometry.kt          (from WheelGeometry)
+  - res/drawable/widget_badge_*, widget_done_* (the Cookie7Sided shape, rebuilt as vector paths)
 
 --------------------------------------------------------------------------------
 KoiPondEffect (mejdi14/Android-AGSL-Shader-Playground)

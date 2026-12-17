@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v0.25.0 "The badge on your home screen": overrides Glance's own glance_check_box_view (Android 12+ only), so the
+  widget's round checks are real launcher CheckBoxes that morph into the 7-sided badge the moment the finger lifts
+  (animated-selector + AnimatedVectorDrawable transitions, played by the launcher on its render thread).
+  button = ring / cookie / fill (tinted by Glance: accent when ticked, quiet grey when open);
+  foreground = the white tick (not tinted). Both are 48 x 48 dp so they line up exactly; the badge is 22 dp inside.
+  Keep android:tag: Glance looks for it. Only TodayWidget's rows use Glance's CheckBox.
+-->
+<CheckBox xmlns:android="http://schemas.android.com/apk/res/android"
+    android:tag="glanceCompoundButton"
+    android:layout_width="48dp"
+    android:layout_height="48dp"
+    android:minWidth="0dp"
+    android:minHeight="0dp"
+    android:padding="0dp"
+    android:background="@null"
+    android:button="@drawable/widget_badge_button"
+    android:foreground="@drawable/widget_badge_mark"
+    android:foregroundGravity="fill"
+    android:textDirection="locale"
+    android:soundEffectsEnabled="true" />

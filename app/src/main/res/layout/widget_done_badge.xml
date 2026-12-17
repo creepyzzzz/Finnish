@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v0.25.0: the widget header's "all done" medal (Android 12+). A CheckBox only for its checked state: the app sets it
+  (RemoteViews.setCompoundButtonChecked) and the launcher plays the transition when the day's last task is ticked.
+  Not clickable or focusable: taps fall through to the header (opens the app). Button tinted with the accent by
+  TodayWidget; foreground = white tick.
+-->
+<CheckBox xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_done_check"
+    android:layout_width="20dp"
+    android:layout_height="20dp"
+    android:minWidth="0dp"
+    android:minHeight="0dp"
+    android:padding="0dp"
+    android:background="@null"
+    android:button="@drawable/widget_done_button"
+    android:foreground="@drawable/widget_done_mark"
+    android:foregroundGravity="fill"
+    android:clickable="false"
+    android:focusable="false"
+    android:importantForAccessibility="no"
+    android:duplicateParentState="false" />

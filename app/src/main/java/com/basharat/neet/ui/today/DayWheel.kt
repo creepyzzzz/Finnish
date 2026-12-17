@@ -280,13 +280,14 @@ internal fun DayWheel(
             LaunchedEffect(data.todayFraction, reduce) {
                 motion.poke()
                 val wait = if (data.todayFraction >= 0.999f) dayDone?.fillDelayMs() ?: 0L else 0L
-                // v0.20.0: a task added to today: the level waits for its drop to land, then settles.
+                // v0.20.0: a task added to today. v0.25.0: the level no longer waits for the drop and then falls
+                // (a drop landing and the liquid draining read as cause and effect, backwards: adding work lowers
+                // done / total). It eases to its new level at once, calmly, like the "n of m" text, and the drop then
+                // lands on a still surface: the slosh is the landing's own (contact()).
                 val land = dropM?.landDelayMs(data.firstDay + data.todayIndex) ?: 0L
                 if (land > 0L && !reduce && abs(todayLevel.value - data.todayFraction) > 0.0005f) {
-                    kotlinx.coroutines.delay(land)
                     motion.poke()
-                    motion.kick(0.45f)
-                    todayLevel.animateTo(data.todayFraction, spring(dampingRatio = 0.7f, stiffness = 170f))
+                    todayLevel.animateTo(data.todayFraction, spring(dampingRatio = 1f, stiffness = 140f))
                 } else if (reduce) {
                     todayLevel.snapTo(data.todayFraction)
                 } else if (wait > 0L && abs(todayLevel.value - data.todayFraction) > 0.0005f) {
@@ -512,12 +513,23 @@ internal fun DayWheel(
                             }
                             out.rect = rect
                             out.corner = if (tile == com.basharat.neet.data.settings.WheelTile.Rounded) rect.width * 0.30f else rect.width / 2f
-                            out.onLiquid = level >= 0.1f
+                            // v0.25.0: decided on today's settled level, so a level easing down never moves the
+                            // landing from the surface to the dot mid-flight.
+                            out.onLiquid = (if (i == d.todayIndex) min(level, d.todayFraction) else level) >= 0.1f
                             val y = if (out.onLiquid) rect.top + rect.height * (1f - level) else rect.top + rect.height * (if (circle(tile)) 0.84f else 0.83f)
                             out.land = Offset(rect.center.x, y)
                             out.side = 0
                             out.valid = true
                             return true
+                        }
+
+                        override fun contact(day: Long) {
+                            // v0.25.0: the drop lands in today's liquid: one slosh, from the landing.
+                            if (reduce) return
+                            val d = currentData
+                            if (day != d.firstDay + d.todayIndex) return
+                            motion.poke()
+                            motion.kick(0.4f)
                         }
 
                         override fun peek(side: Int) {

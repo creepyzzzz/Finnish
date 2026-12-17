@@ -58,8 +58,10 @@ object WidgetRenderer {
             }
             // v0.14.0: the widget follows the app's Theme and Accent.
             val look = runCatching { WidgetLook.from(AppGraph.get(app).settingsController.current) }.getOrDefault(WidgetLook.Default)
+            // v0.25.0: rows ticked on the widget a moment ago stay in place while their badge plays (WidgetTicks).
+            val held = if (look.badge) WidgetTicks.holds() else emptyMap()
             for (id in ids) {
-                val views = if (tasks == null) fallback(app) else compose(app, manager, provider, id, tasks, look)
+                val views = if (tasks == null) fallback(app) else compose(app, manager, provider, id, tasks, look, held)
                 runCatching { manager.updateAppWidget(id, views) }.onFailure { Log.e(TAG, "updateAppWidget failed", it) }
             }
         }
@@ -73,11 +75,12 @@ object WidgetRenderer {
         appWidgetId: Int,
         tasks: List<TaskEntity>,
         look: WidgetLook,
+        held: Map<Long, Boolean>,
     ): RemoteViews = try {
         withTimeout(6_000) {
             val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
             val options = manager.getAppWidgetOptions(appWidgetId) ?: Bundle()
-            TodayWidget(tasks, look).runComposition(
+            TodayWidget(tasks, look, held).runComposition(
                 context = context,
                 id = glanceId,
                 options = options,

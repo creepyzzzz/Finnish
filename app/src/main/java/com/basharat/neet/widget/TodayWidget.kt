@@ -44,6 +44,9 @@ import androidx.glance.layout.size
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
+import kotlinx.coroutines.sync.withLock
 import com.basharat.neet.AppGraph
 import com.basharat.neet.MainActivity
 import com.basharat.neet.R
@@ -57,12 +60,24 @@ val QuickAddKey = ActionParameters.Key<Boolean>(MainActivity.EXTRA_QUICK_ADD)
 val OpenTaskKey = ActionParameters.Key<Long>(MainActivity.EXTRA_OPEN_TASK)
 
 /** v0.14.0: the widget follows the app's Theme (System / Light / Dark) and Accent. */
-internal data class WidgetLook(val theme: com.basharat.neet.data.settings.ThemeMode, val accentDay: Color, val accentNight: Color) {
+internal data class WidgetLook(
+    val theme: com.basharat.neet.data.settings.ThemeMode,
+    val accentDay: Color,
+    val accentNight: Color,
+    /**
+     * v0.25.0: rows use real launcher CheckBoxes that morph into the badge (Android 12+, Effects > Widget Ticks on,
+     * Reduce Motion off). Off = the v0.14 image circles, unchanged.
+     */
+    val badge: Boolean = false,
+) {
     companion object {
-        fun from(s: com.basharat.neet.data.settings.AppSettings): WidgetLook {
+        fun from(s: com.basharat.neet.data.settings.AppSettings, sdk: Int = android.os.Build.VERSION.SDK_INT): WidgetLook {
             val c = com.basharat.neet.data.settings.AccentChoices[s.accent.coerceIn(0, com.basharat.neet.data.settings.AccentChoices.lastIndex)]
-            return WidgetLook(s.theme, Color(c.second), Color(c.third))
+            return WidgetLook(s.theme, Color(c.second), Color(c.third), badge = badgeMode(s, sdk))
         }
+
+        fun badgeMode(s: com.basharat.neet.data.settings.AppSettings, sdk: Int): Boolean =
+            sdk >= android.os.Build.VERSION_CODES.S && s.widgetBadge && !s.reduceMotion
         val Default = from(com.basharat.neet.data.settings.AppSettings())
     }
 }
@@ -80,6 +95,8 @@ internal data class WidgetLook(val theme: com.basharat.neet.data.settings.ThemeM
 class TodayWidget internal constructor(
     private val tasks: List<TaskEntity>,
     private val look: WidgetLook = WidgetLook.Default,
+    /** v0.25.0: rows kept in place while a widget tick plays (WidgetTicks). */
+    private val held: Map<Long, Boolean> = emptyMap(),
 ) : GlanceAppWidget(errorUiLayout = R.layout.widget_fallback) {
 
     constructor(tasks: List<TaskEntity>) : this(tasks, WidgetLook.Default)
@@ -87,27 +104,32 @@ class TodayWidget internal constructor(
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks), WidgetColors.of(look)) } }
+        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks, held), WidgetColors.of(look)) } }
     }
 }
 
 /** What the widget shows, flattened into rows. [done] is subtask-weighted since v0.11.0 ("1.5 of 3"), see DayProgress. */
 internal data class WidgetModel(val rows: List<WidgetRow>, val done: Float, val total: Int, val openCount: Int) {
     companion object {
-        fun from(tasks: List<TaskEntity>): WidgetModel {
+        /**
+         * [held] (v0.25.0): top-level ids ticked or unticked on the widget a moment ago -> the section they stay in
+         * (true = finished) until the tick has played, so the launcher's animation is never moved under it.
+         */
+        fun from(tasks: List<TaskEntity>, held: Map<Long, Boolean> = emptyMap()): WidgetModel {
             val top = tasks.filter { it.parentId == null }
             val subs = tasks.filter { it.parentId != null }.groupBy { it.parentId }
             val rows = ArrayList<WidgetRow>()
             val finished = ArrayList<WidgetRow>()
             for (t in top) {
                 val children = subs[t.id].orEmpty()
-                val target = if (t.completedAt != null) finished else rows
+                val inFinished = held[t.id] ?: (t.completedAt != null)
+                val target = if (inFinished) finished else rows
                 if (children.isEmpty()) {
                     target += WidgetRow.Plain(t)
                 } else {
                     target += WidgetRow.Header(t, children.count { it.completedAt != null }, children.size)
                     // An open list shows all its subtasks (ticked ones can be unticked); a finished list folds.
-                    if (t.completedAt == null) children.forEach { target += WidgetRow.Sub(it) }
+                    if (!inFinished) children.forEach { target += WidgetRow.Sub(it) }
                 }
             }
             return WidgetModel(rows + finished, done = com.basharat.neet.data.DayProgress.units(tasks), total = top.size, openCount = top.count { it.completedAt == null })
@@ -142,6 +164,8 @@ internal class WidgetColors(
     val track: ColorProvider,
     val ringAccent: Pair<Color, Color>,
     val ringTrack: Pair<Color, Color>,
+    /** v0.25.0: badge mode (see [WidgetLook.badge]). */
+    val badge: Boolean,
     /** null = follow the phone (Theme System); true / false = the app's fixed Dark / Light. */
     val forceNight: Boolean?,
 ) {
@@ -165,6 +189,7 @@ internal class WidgetColors(
                 track = pick(look, trackDay, trackNight),
                 ringAccent = look.accentDay to look.accentNight,
                 ringTrack = trackDay to trackNight,
+                badge = look.badge,
                 forceNight = when (look.theme) {
                     com.basharat.neet.data.settings.ThemeMode.System -> null
                     com.basharat.neet.data.settings.ThemeMode.Light -> false
@@ -245,7 +270,11 @@ private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors) {
                         contentDescription = context.getString(R.string.widget_count, com.basharat.neet.data.DayProgress.format(model.done), model.total),
                         modifier = GlanceModifier.size(ringDp.dp),
                     )
-                    if (model.total > 0 && model.openCount == 0) {
+                    if (colors.badge) {
+                        // v0.25.0: the "all done" medal is always there (unticked = invisible), so finishing the day
+                        // changes only its checked state and the launcher plays it springing out of the ring.
+                        DoneMedal(model.total > 0 && model.openCount == 0, colors)
+                    } else if (model.total > 0 && model.openCount == 0) {
                         Image(
                             provider = ImageProvider(R.drawable.ic_widget_tick),
                             contentDescription = null,
@@ -310,8 +339,8 @@ private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors) {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                 items(model.rows, itemId = { it.id }) { row ->
                     when (row) {
-                        is WidgetRow.Plain -> TaskCheck(row.task, indent = false, small = small, colors = colors)
-                        is WidgetRow.Sub -> TaskCheck(row.task, indent = true, small = small, colors = colors)
+                        is WidgetRow.Plain -> if (colors.badge) BadgeTaskRow(row.task, indent = false, small = small, colors = colors) else TaskCheck(row.task, indent = false, small = small, colors = colors)
+                        is WidgetRow.Sub -> if (colors.badge) BadgeTaskRow(row.task, indent = true, small = small, colors = colors) else TaskCheck(row.task, indent = true, small = small, colors = colors)
                         is WidgetRow.Header -> ListHeader(row, colors)
                     }
                 }
@@ -386,6 +415,67 @@ private fun TaskCheck(task: TaskEntity, indent: Boolean, small: Boolean, colors:
     }
 }
 
+/**
+ * v0.25.0 badge mode (Android 12+): the round check is a real launcher CheckBox (Glance CheckBox; our
+ * layout-v31/glance_check_box_view gives it the badge drawables). The launcher flips it and plays the morph the moment
+ * the finger lifts; [ToggleTaskAction] stores it. The row's structure never depends on the checked state (the time
+ * text stays, emptied, on a finished row), so a redraw re-uses the same views and never cuts the animation.
+ */
+@Composable
+private fun BadgeTaskRow(task: TaskEntity, indent: Boolean, small: Boolean, colors: WidgetColors) {
+    val done = task.completedAt != null
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .cornerRadius(12.dp)
+            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to task.id)))
+            .padding(start = if (indent) 18.dp else 0.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.glance.appwidget.CheckBox(
+            checked = done,
+            onCheckedChange = actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
+            modifier = GlanceModifier.size(48.dp).semantics { contentDescription = task.title },
+            text = "",
+            colors = androidx.glance.appwidget.CheckboxDefaults.colors(colors.primary, colors.box),
+        )
+        Text(
+            text = task.title,
+            style = TextStyle(fontSize = if (small) 14.sp else 15.sp, color = if (done) colors.secondary else colors.label),
+            maxLines = 2,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        val minute = task.dueMinute
+        if (minute != null) {
+            Spacer(GlanceModifier.size(6.dp))
+            Text(
+                text = if (done) "" else java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)),
+                style = TextStyle(fontSize = 12.sp, color = colors.secondary),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** v0.25.0: the header's "all done" medal inside the progress ring (our own RemoteViews; not touchable). */
+@Composable
+private fun DoneMedal(allDone: Boolean, colors: WidgetColors) {
+    val context = LocalContext.current
+    val rv = android.widget.RemoteViews(context.packageName, R.layout.widget_done_badge)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        rv.setCompoundButtonChecked(R.id.widget_done_check, allDone)
+        val day = android.content.res.ColorStateList.valueOf(colors.ringAccent.first.toArgb())
+        val dark = android.content.res.ColorStateList.valueOf(colors.ringAccent.second.toArgb())
+        val (notNight, nightCsl) = when (colors.forceNight) {
+            true -> dark to dark
+            false -> day to day
+            null -> day to dark
+        }
+        rv.setColorStateList(R.id.widget_done_check, "setButtonTintList", notNight, nightCsl)
+    }
+    androidx.glance.appwidget.AndroidRemoteViews(rv, GlanceModifier.size(20.dp))
+}
+
 /** A task list's title with its progress; tapping it opens the app. Its subtasks follow, indented. */
 @Composable
 private fun ListHeader(row: WidgetRow.Header, colors: WidgetColors) {
@@ -421,8 +511,26 @@ private fun ListHeader(row: WidgetRow.Header, colors: WidgetColors) {
 class ToggleTaskAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[TaskIdKey] ?: return
-        val checked = parameters[CheckKey] ?: parameters[ToggleableStateKey] ?: true
-        AppGraph.get(context).tasks.setDone(id, checked)
-        WidgetRenderer.renderAll(context)
+        val explicit = parameters[CheckKey]
+        if (explicit != null) {
+            // The v0.14 image circle: store it, then redraw (the circle changes with the redraw).
+            AppGraph.get(context).tasks.setDone(id, explicit)
+            WidgetRenderer.renderAll(context)
+            return
+        }
+        // v0.25.0 badge mode: the launcher has already flipped the CheckBox (ToggleableStateKey = its new state) and is
+        // playing the badge. Keep the row where it is, store it, then redraw on the tick's beat (WidgetTicks).
+        val checked = parameters[ToggleableStateKey] ?: true
+        val graph = AppGraph.get(context)
+        val started = WidgetTicks.clock()
+        val batch = WidgetTicks.writes.withLock {
+            val before = runCatching { graph.tasks.todayOnce() }.getOrNull().orEmpty()
+            val task = before.firstOrNull { it.id == id }
+            val top = task?.parentId?.let { p -> before.firstOrNull { it.id == p } } ?: task
+            val b = WidgetTicks.begin(top?.id, top?.completedAt != null)
+            graph.tasks.setDone(id, checked)
+            b
+        }
+        WidgetTicks.settle(context, batch, started)
     }
 }

@@ -22,6 +22,9 @@ class WidgetSync(private val context: Context) {
         @OptIn(FlowPreview::class)
         scope.launch {
             requests.debounce(120).collect {
+                // v0.25.0: a tick made on the widget redraws on its own beat; an app-side redraw waits for it.
+                val wait = WidgetTicks.quietUntil - WidgetTicks.clock()
+                if (wait in 1L..WidgetTicks.LandMs) kotlinx.coroutines.delay(wait)
                 runCatching { WidgetRenderer.renderAll(context) }
                 runCatching { com.basharat.neet.notify.Reminders.sync(context) }
             }

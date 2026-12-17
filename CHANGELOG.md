@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-17
+
+### Added
+- Creative moment #4 "The badge on your home screen" (Android 12+): the widget's round checks are real launcher
+  CheckBoxes (Glance `CheckBox` + an app override of `layout-v31/glance_check_box_view`) whose animated-selector
+  morphs the ring into the 7-sided badge, grows the fill, draws the tick and pops, the moment the finger lifts,
+  played by the launcher with no wait for the app. Untick = calm 200 ms reverse. The ring and count update on the
+  tick's beat (330 ms); the finished row stays in place and moves to the end after 1.15 s (`WidgetTicks`); taps in
+  quick succession share one batch. The header gets an "all done" medal that springs out of the ring when the day's
+  last task is ticked (anywhere). Effects > Ticks > "Widget Ticks" (default on); off, Reduce Motion or Android 11
+  and below = the v0.24 image circles. `V25WidgetBadgeTest`.
+
+### Changed
+- The drop (v0.20): adding a task to today no longer makes the vial (or grid square) wait for the drop and then
+  fall; the level eases to its new value at once and the drop lands on a still surface with its own slosh. The
+  pill is drawn in the frame Return empties the field (no blank frame). No flight into a tile under the top bar or
+  behind the + sheet. Returns < 90 ms apart for the same day share one drop. Reduce Motion: no press either.
+  "Planned for ..." waits for the drop to land when its day is on screen.
+
 ## [0.24.0] - 2026-12-17
 
 ### Added

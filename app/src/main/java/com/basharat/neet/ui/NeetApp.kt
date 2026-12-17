@@ -3,6 +3,8 @@ package com.basharat.neet.ui
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -144,11 +146,15 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 }
                 // v0.20.0: adding a task sends a drop into its day's tile (Drop.kt). Same switches as the badge tick.
                 val drop = remember { com.basharat.neet.ui.components.DropMoment() }
+                val dropStatusBar = WindowInsets.statusBars.getTop(density).toFloat()
                 SideEffect {
                     drop.full = settings.tickBadge && !dayDoneReduce
+                    drop.reduce = dayDoneReduce
                     drop.speed = settings.speed.factor
                     drop.density = density.density
                     drop.hapticsOn = settings.vibration
+                    // v0.25.0: never land under the top bar (status bar + 50 dp bar + 4 dp band, as BarBlur).
+                    drop.topLimit = dropStatusBar + 54f * density.density
                 }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion

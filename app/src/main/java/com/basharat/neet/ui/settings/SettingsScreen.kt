@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.badgesTravel, s.fishLeap, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
+    val all = listOf(s.tickBadge, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -272,6 +272,8 @@ fun SettingsSubPage(page: SettingsPage) {
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val ios = LocalIosPalette.current
+    // v0.25.0: switches the widget reads (Widget Ticks, Reduce Motion) redraw it at once.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     NeetPage {
         ProvideBarBlur {
             MochiLazyCompactTitleScaffold(
@@ -462,6 +464,7 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "reduce") {
                                 SwitchRow("Reduce Motion", SFIcons.Circle, ios.gray, s.reduceMotion) { v ->
                                     c.set { it.copy(reduceMotion = v) }
+                                    com.basharat.neet.AppGraph.get(appContext).widgetSync.request()
                                 }
                             }
                         }
@@ -497,6 +500,18 @@ fun SettingsSubPage(page: SettingsPage) {
                                 ) { v -> c.set { it.copy(fishLeap = v) } }
                             }
                             row(key = "leap-try") { FishLeapTryRow() }
+                            row(key = "widget-badge") {
+                                SwitchRow(
+                                    "Widget Ticks",
+                                    SFIcons.Widget,
+                                    ios.teal,
+                                    s.widgetBadge,
+                                    info = "On the home screen widget, a circle you tap turns into the badge right away and draws its tick. Off: the plain circle. Needs Android 12 or later.",
+                                ) { v ->
+                                    c.set { it.copy(widgetBadge = v) }
+                                    com.basharat.neet.AppGraph.get(appContext).widgetSync.request()
+                                }
+                            }
                         }
                         neetListSection("newday", header = "New Day") {
                             row(key = "on") {

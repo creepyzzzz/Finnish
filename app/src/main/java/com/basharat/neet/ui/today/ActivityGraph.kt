@@ -323,8 +323,7 @@ private fun ActivityGrid(
                 fillAnim.snapTo(todayFraction)
                 return@LaunchedEffect
             }
-            val land = dropM?.landDelayMs(todayEpochDay) ?: 0L
-            if (land > 0L) kotlinx.coroutines.delay(land)
+            // v0.25.0: no wait for the drop (the fill only ever goes down when a task is added; see DayWheel).
             fillAnim.animateTo(todayFraction, spring(dampingRatio = 0.8f, stiffness = 260f))
         }
         val pulse = remember { Animatable(1f) }

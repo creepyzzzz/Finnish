@@ -178,6 +178,7 @@ fun TodayScreen(
 
     // One-shot events from the ViewModel: completion and delete toasts (tap = undo).
     val currentToast by rememberUpdatedState(toast)
+    val dropM = com.basharat.neet.ui.components.LocalDrop.current
     LaunchedEffect(vm) {
         vm.eventFlow.collect { e ->
             when (e) {
@@ -207,12 +208,18 @@ fun TodayScreen(
                     feedback = MochiFeedbackKind.None,
                     onClick = e.undo,
                 )
-                is TodayEvent.Scheduled -> currentToast.show(
+                is TodayEvent.Scheduled -> {
+                    // v0.25.0: when a drop is flying into that day's tile on screen, the toast waits for it to land
+                    // (one thing moving at a time); off-screen days still get it at once.
+                    val wait = dropM?.landDelayMs(e.day) ?: 0L
+                    if (wait > 0L) kotlinx.coroutines.delay(wait.coerceAtMost(700L))
+                    currentToast.show(
                     title = e.title,
                     subtitle = "Planned for ${e.whenLabel}",
                     icon = { tint -> SFIcon(SFIcons.Calendar, tint = tint) },
                     feedback = MochiFeedbackKind.None,
-                )
+                    )
+                }
                 is TodayEvent.Copied -> currentToast.show(
                     title = when {
                         e.count == 0 -> "Already on ${e.whenLabel}"

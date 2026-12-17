@@ -80,6 +80,8 @@ internal object DropBeats {
     const val MaxInAir = 3
     const val RapidMs = 600L
     const val RapidFactor = 1.35f
+    /** v0.25.0: a Return this soon (base ms) after the last, for the same day, rides in the same drop (a pasted list). */
+    const val JoinMs = 90f
 }
 
 /** Where a day sits for the drop (window px). */
@@ -94,6 +96,10 @@ internal class DropSpot {
     /** 0 = on screen; -1 / +1 = off screen to that side ([land] is then just past the edge). */
     var side = 0
     var valid = false
+
+    fun copyFrom(o: DropSpot) {
+        rect = o.rect; corner = o.corner; land = o.land; onLiquid = o.onLiquid; side = o.side; valid = o.valid
+    }
 }
 
 /** A progress view that can receive drops: the date wheel or the day grid (registered while composed). */
@@ -122,6 +128,8 @@ internal class Drop(
 ) {
     var t0 = -1L
     var t = 0f
+    /** v0.25.0: tasks this drop carries (Returns within [DropBeats.JoinMs] of each other share one drop). */
+    var count = 1
     var pinched = false
     var landed = false
     var peeked = false
@@ -134,6 +142,10 @@ internal class Drop(
 class DropMoment {
     // Settings (NeetApp keeps them current).
     var full = true
+    /** v0.25.0: Reduce Motion: no flight and no press, the tile just changes (the save sound as before). */
+    var reduce = false
+    /** v0.25.0: window y (px) of the top bar's lower edge: a tile above it is out of sight. */
+    var topLimit = 0f
     var speed = 1f
     var density = 1f
     /**
@@ -177,11 +189,20 @@ class DropMoment {
         // The progress view scrolled up out of sight (under the status bar): nothing to land in.
         if (scratch.rect.bottom < 48f * density) return DropKind.None
         val now = android.os.SystemClock.uptimeMillis()
+        if (reduce) return DropKind.None
+        // v0.25.0: the landing point must be in sight: not under the top bar, not behind the + sheet.
+        if (!landVisible(scratch, sheet)) return DropKind.None
         if (!full) {
             if (scratch.side != 0) return DropKind.None
             drops += Drop(day, null, Rect.Zero, Float.NaN, 0f, 0f, rate = 1f, calm = true)
             kick()
             return DropKind.Calm
+        }
+        // v0.25.0: Returns a moment apart for the same day (a pasted list) ride in one drop: one flight, one sound.
+        val last = drops.lastOrNull { !it.calm }
+        if (last != null && last.day == day && !last.pinched && last.t < DropBeats.JoinMs) {
+            last.count++
+            return DropKind.Flight
         }
         if (drops.count { !it.calm && !it.landed } >= DropBeats.MaxInAir) return DropKind.None
         val f = field?.takeIf { it.isAttached } ?: return DropKind.None
@@ -201,9 +222,21 @@ class DropMoment {
             sheetTop = if (sheet == Rect.Zero) Float.NaN else sheet.top,
             sheetLeft = sheet.left, sheetRight = sheet.right,
             rate = if (rapid) DropBeats.RapidFactor else 1f, calm = false,
-        )
+        ).also {
+            // v0.25.0: the pill is drawn in the very frame the field empties (no blank frame between them).
+            it.spot.copyFrom(scratch)
+            it.size = dropSize(it.spot)
+        }
         kick()
         return DropKind.Flight
+    }
+
+    /** v0.25.0: false when [s]'s landing point would be under the top bar or behind the open + sheet. */
+    internal fun landVisible(s: DropSpot, sheet: Rect): Boolean {
+        if (s.side != 0) return true
+        if (s.land.y < topLimit) return false
+        if (sheet != Rect.Zero && s.land.y > sheet.top - 6f * density) return false
+        return true
     }
 
     private fun kick() {
@@ -290,7 +323,7 @@ class DropMoment {
     internal fun pending(day: Long): Int {
         @Suppress("UNUSED_VARIABLE") val f = frame
         var n = 0
-        for (dr in drops) if (dr.day == day && !dr.calm && !dr.landed && dr.spot.side == 0) n++
+        for (dr in drops) if (dr.day == day && !dr.calm && !dr.landed && dr.spot.side == 0) n += dr.count
         return n
     }
 

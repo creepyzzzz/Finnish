@@ -101,7 +101,7 @@ sealed interface TodayEvent {
     /** A finished list was reopened by a swipe (all its subtasks unticked). [undo] ticks them again. */
     data class Reopened(val title: String, val undo: () -> Unit) : TodayEvent
     /** v0.14.0: a task was added to (or moved to) another day than today. */
-    data class Scheduled(val title: String, val whenLabel: String) : TodayEvent
+    data class Scheduled(val title: String, val whenLabel: String, val day: Long = Long.MIN_VALUE) : TodayEvent
     /** v0.14.0: tasks moved from the day sheet. */
     data class Moved(val count: Int, val whenLabel: String) : TodayEvent
     /** v0.15.0: tasks copied from a past day ([skipped] were already there). */
@@ -212,7 +212,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
         if (title.isBlank()) return
         viewModelScope.launch {
             graph.tasks.add(title, subtasks, day, minute)
-            if (day != graph.clock.now()) events.send(TodayEvent.Scheduled(title.trim(), whenLabel(day, minute)))
+            if (day != graph.clock.now()) events.send(TodayEvent.Scheduled(title.trim(), whenLabel(day, minute), day.toEpochDay()))
         }
     }
 
@@ -222,7 +222,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
             if (title.isNotBlank() && title.trim() != target.title) graph.tasks.setTitle(target.id, title)
             if (!target.isSub && (day.toEpochDay() != target.day || minute != target.minute)) {
                 graph.tasks.reschedule(target.id, day, minute)
-                if (day.toEpochDay() != target.day && day != graph.clock.now()) events.send(TodayEvent.Scheduled(title.trim(), whenLabel(day, minute)))
+                if (day.toEpochDay() != target.day && day != graph.clock.now()) events.send(TodayEvent.Scheduled(title.trim(), whenLabel(day, minute), day.toEpochDay()))
             }
         }
     }
