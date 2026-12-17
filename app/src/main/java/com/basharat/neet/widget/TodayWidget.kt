@@ -24,7 +24,6 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.ToggleableStateKey
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -42,8 +41,6 @@ import androidx.glance.layout.size
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.semantics.contentDescription
-import androidx.glance.semantics.semantics
 import kotlinx.coroutines.sync.withLock
 import com.basharat.neet.AppGraph
 import com.basharat.neet.MainActivity
@@ -86,10 +83,10 @@ internal data class WidgetLook(
  * finished tasks at the end (tap the filled check = not done), and a + that opens the quick-add sheet over the home
  * screen. Tapping a row anywhere else opens the app on Today. Three size classes.
  *
- * v0.26.0: rows are a plain Glance Column, never a LazyColumn. Glance routes every action inside a collection item
- * through its ActionTrampolineActivity (the list's PendingIntent template is an activity), so on ColorOS a tick showed
- * a blank app window opening and closing. Outside a collection a tick is a direct broadcast PendingIntent (no activity).
- * The rows that fit are shown ([WidgetFit]); the rest sit behind a "+ N more" row that opens the app.
+ * v0.26.1: the rows are a real launcher ListView ([WidgetList], embedded with AndroidRemoteViews), so the list scrolls
+ * and every task is reachable. Not Glance's LazyColumn: Glance routes every action inside its collection through
+ * ActionTrampolineActivity (an activity template), so on ColorOS a tick flashed the app. Our list's template is a
+ * broadcast to [TodayWidgetReceiver], so a tick starts no activity.
  *
  * This GlanceAppWidget is used only as a renderer: [WidgetRenderer] composes it in-process with
  * `runComposition` and pushes the RemoteViews itself. No Glance session, no WorkManager job, so ColorOS
@@ -102,6 +99,8 @@ class TodayWidget internal constructor(
     private val held: Map<Long, Boolean> = emptyMap(),
     /** v0.26.0: bumped by [WidgetRenderer] whenever the row order changes (see [WidgetRowsGen]). */
     private val rowsGen: Int = 0,
+    /** v0.26.1: the launcher's widget id (the list's click template is per widget). */
+    private val appWidgetId: Int = 0,
 ) : GlanceAppWidget(errorUiLayout = R.layout.widget_fallback) {
 
     constructor(tasks: List<TaskEntity>) : this(tasks, WidgetLook.Default)
@@ -109,7 +108,7 @@ class TodayWidget internal constructor(
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks, held), WidgetColors.of(look), rowsGen) } }
+        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks, held), WidgetColors.of(look), WidgetInk.of(look), rowsGen, appWidgetId) } }
     }
 }
 
@@ -229,7 +228,7 @@ private fun ringBitmap(fraction: Float, sizePx: Int, strokePx: Float, accent: Co
 }
 
 @Composable
-private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors, rowsGen: Int = 0) {
+private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors, ink: WidgetInk, rowsGen: Int, appWidgetId: Int) {
     val context = LocalContext.current
     val size = LocalSize.current
     val kind = when {
@@ -341,125 +340,14 @@ private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors, rowsGen
                 )
             }
         } else {
-            val fs = context.resources.configuration.fontScale.takeIf { it > 0f } ?: 1f
-            val shown = WidgetFit.visible(model.rows, size.width.value, size.height.value, fs, small)
-            val hidden = WidgetFit.hiddenCount(model.rows, shown)
-            // Even / odd generations differ in structure (Column vs Box > Column), so when the row order changes the
-            // launcher inflates fresh rows (their badges jump to their state) instead of re-binding a row slot to a
-            // different task and playing that task's tick or untick there.
-            if (rowsGen % 2 == 0) {
-                Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) { Rows(model.rows.subList(0, shown), small, colors) }
-            } else {
-                Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                    Column(modifier = GlanceModifier.fillMaxWidth()) { Rows(model.rows.subList(0, shown), small, colors) }
-                }
-            }
-            if (hidden > 0) MoreRow(hidden, small, colors)
+            // v0.26.1: a real launcher ListView: scrolls, every task and subtask reachable, ticks are broadcasts.
+            // Even / odd generations use list a / b (WidgetRowsGen), so a new row order gets fresh rows and no re-used
+            // row plays another task's tick or untick.
+            androidx.glance.appwidget.AndroidRemoteViews(
+                WidgetList.views(context, appWidgetId, model, ink, small, rowsGen),
+                GlanceModifier.fillMaxWidth().defaultWeight(),
+            )
         }
-    }
-}
-
-@Composable
-private fun Rows(rows: List<WidgetRow>, small: Boolean, colors: WidgetColors) {
-    for (row in rows) {
-        when (row) {
-            is WidgetRow.Plain -> if (colors.badge) BadgeTaskRow(row.task, indent = false, small = small, colors = colors) else TaskCheck(row.task, indent = false, small = small, colors = colors)
-            is WidgetRow.Sub -> if (colors.badge) BadgeTaskRow(row.task, indent = true, small = small, colors = colors) else TaskCheck(row.task, indent = true, small = small, colors = colors)
-            is WidgetRow.Header -> ListHeader(row, colors)
-        }
-    }
-}
-
-/** v0.26.0: "+ N more" when not every row fits; opens the app on Today, where the whole list is. */
-@Composable
-private fun MoreRow(hidden: Int, small: Boolean, colors: WidgetColors) {
-    val context = LocalContext.current
-    Box(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(WidgetFit.moreDp(small).dp)
-            .cornerRadius(12.dp)
-            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to 0L)))
-            .padding(start = 14.dp, end = 8.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Text(
-            text = context.getString(R.string.widget_more, hidden),
-            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.primary),
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * v0.26.0: how many rows fit in the widget (a plain Column clips what does not fit, so it never shows half a row it
- * cannot reach). Estimates are on the tall side (large font, two-line titles). At most [MaxRows] (Glance's limit
- * for one container's children).
- */
-internal object WidgetFit {
-    const val MaxRows = 10
-    const val MoreDp = 34f
-    const val MoreSmallDp = 26f
-    fun moreDp(small: Boolean) = if (small) MoreSmallDp else MoreDp
-
-    private fun lines(chars: Int, widthDp: Float, fontSp: Float, fs: Float): Int {
-        val charW = fontSp * fs * 0.55f
-        val perLine = (widthDp / charW).toInt().coerceAtLeast(1)
-        return ((chars + perLine - 1) / perLine).coerceIn(1, 2)
-    }
-
-    fun rowDp(row: WidgetRow, widthDp: Float, fs: Float, small: Boolean): Float {
-        val outer = (if (small) 12f else 16f) + 8f
-        return when (row) {
-            is WidgetRow.Header -> {
-                val w = widthDp - outer - 14f - 8f - 8f - 40f
-                12f + lines(row.task.title.length, w, 15f, fs) * 15f * fs * 1.3f
-            }
-            else -> {
-                val font = if (small) 14f else 15f
-                val indent = if (row is WidgetRow.Sub) 18f else 0f
-                val time = if (row.taskOrNull()?.dueMinute != null) 62f * fs.coerceAtLeast(1f) else 0f
-                val w = widthDp - outer - indent - 48f - 8f - time
-                maxOf(48f, lines(row.taskOrNull()?.title?.length ?: 0, w, font, fs) * font * fs * 1.3f + 8f)
-            }
-        }
-    }
-
-    /** Height above the rows: padding, the header row, the spacer. */
-    fun chromeDp(fs: Float, small: Boolean): Float {
-        val title = (if (small) 15f else 17f) * fs * 1.3f + (if (small) 12f else 13f) * fs * 1.3f
-        return (if (small) 10f else 12f) + 6f + maxOf(48f, title) + (if (small) 2f else 6f)
-    }
-
-    fun visible(rows: List<WidgetRow>, widthDp: Float, heightDp: Float, fs: Float, small: Boolean): Int {
-        if (rows.isEmpty()) return 0
-        val room = heightDp - chromeDp(fs, small)
-        val heights = rows.map { rowDp(it, widthDp, fs, small) }
-        if (rows.size <= MaxRows && heights.sum() <= room) return rows.size
-        val limit = room - moreDp(small)
-        var used = 0f
-        var n = 0
-        while (n < rows.size && n < MaxRows && used + heights[n] <= limit) { used += heights[n]; n++ }
-        // Never end on a list's title with all of its subtasks cut off.
-        if (n in 2 until rows.size && rows[n - 1] is WidgetRow.Header && rows[n] is WidgetRow.Sub) n--
-        return n
-    }
-
-    /** Tasks behind "+ N more": hidden rows minus list titles whose subtasks are counted. */
-    fun hiddenCount(rows: List<WidgetRow>, shown: Int): Int {
-        var count = 0
-        for (i in shown until rows.size) {
-            val r = rows[i]
-            if (r is WidgetRow.Header && i + 1 < rows.size && rows[i + 1] is WidgetRow.Sub) continue
-            count++
-        }
-        return count
-    }
-
-    private fun WidgetRow.taskOrNull(): TaskEntity? = when (this) {
-        is WidgetRow.Plain -> task
-        is WidgetRow.Sub -> task
-        is WidgetRow.Header -> task
     }
 }
 
@@ -496,114 +384,6 @@ internal object WidgetRowsGen {
     }
 }
 
-/**
- * A task: the iOS round check in a 48 dp touch target (tap = done / not done, right here, with the launcher's pressed
- * ripple) and its title (tap = open the app on Today).
- */
-@Composable
-private fun TaskCheck(task: TaskEntity, indent: Boolean, small: Boolean, colors: WidgetColors) {
-    val done = task.completedAt != null
-    val context = LocalContext.current
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .cornerRadius(12.dp)
-            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to task.id)))
-            .padding(start = if (indent) 18.dp else 0.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .size(48.dp)
-                .cornerRadius(24.dp)
-                .clickable(actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id, CheckKey to !done))),
-            contentAlignment = Alignment.Center,
-        ) {
-            val s = if (indent) 20.dp else 22.dp
-            if (done) {
-                Box(contentAlignment = Alignment.Center, modifier = GlanceModifier.size(s)) {
-                    Image(
-                        provider = ImageProvider(R.drawable.ic_widget_check),
-                        contentDescription = context.getString(R.string.widget_mark_open, task.title),
-                        colorFilter = ColorFilter.tint(colors.primary),
-                        modifier = GlanceModifier.size(s),
-                    )
-                    Image(
-                        provider = ImageProvider(R.drawable.ic_widget_tick),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(colors.onPrimary),
-                        modifier = GlanceModifier.size(s),
-                    )
-                }
-            } else {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_circle),
-                    contentDescription = context.getString(R.string.widget_mark_done, task.title),
-                    colorFilter = ColorFilter.tint(colors.box),
-                    modifier = GlanceModifier.size(s),
-                )
-            }
-        }
-        Text(
-            text = task.title,
-            style = TextStyle(fontSize = if (small) 14.sp else 15.sp, color = if (done) colors.secondary else colors.label),
-            maxLines = 2,
-            modifier = GlanceModifier.defaultWeight(),
-        )
-        val minute = task.dueMinute
-        if (minute != null && !done) {
-            Spacer(GlanceModifier.size(6.dp))
-            Text(
-                text = java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)),
-                style = TextStyle(fontSize = 12.sp, color = colors.secondary),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * v0.25.0 badge mode (Android 12+): the round check is a real launcher CheckBox (Glance CheckBox; our
- * layout-v31/glance_check_box_view gives it the badge drawables). The launcher flips it and plays the morph the moment
- * the finger lifts; [ToggleTaskAction] stores it. The row's structure never depends on the checked state (the time
- * text stays, emptied, on a finished row), so a redraw re-uses the same views and never cuts the animation.
- */
-@Composable
-private fun BadgeTaskRow(task: TaskEntity, indent: Boolean, small: Boolean, colors: WidgetColors) {
-    val done = task.completedAt != null
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .cornerRadius(12.dp)
-            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to task.id)))
-            .padding(start = if (indent) 18.dp else 0.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        androidx.glance.appwidget.CheckBox(
-            checked = done,
-            onCheckedChange = actionRunCallback<ToggleTaskAction>(actionParametersOf(TaskIdKey to task.id)),
-            modifier = GlanceModifier.size(48.dp).semantics { contentDescription = task.title },
-            text = "",
-            colors = androidx.glance.appwidget.CheckboxDefaults.colors(colors.primary, colors.box),
-        )
-        Text(
-            text = task.title,
-            style = TextStyle(fontSize = if (small) 14.sp else 15.sp, color = if (done) colors.secondary else colors.label),
-            maxLines = 2,
-            modifier = GlanceModifier.defaultWeight(),
-        )
-        val minute = task.dueMinute
-        if (minute != null) {
-            Spacer(GlanceModifier.size(6.dp))
-            Text(
-                text = if (done) "" else java.time.LocalTime.of(minute / 60, minute % 60).format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)),
-                style = TextStyle(fontSize = 12.sp, color = colors.secondary),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 /** v0.25.0: the header's "all done" medal inside the progress ring (our own RemoteViews; not touchable). */
 @Composable
 private fun DoneMedal(allDone: Boolean, colors: WidgetColors) {
@@ -623,33 +403,6 @@ private fun DoneMedal(allDone: Boolean, colors: WidgetColors) {
     androidx.glance.appwidget.AndroidRemoteViews(rv, GlanceModifier.size(20.dp))
 }
 
-/** A task list's title with its progress; tapping it opens the app. Its subtasks follow, indented. */
-@Composable
-private fun ListHeader(row: WidgetRow.Header, colors: WidgetColors) {
-    val done = row.task.completedAt != null
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .cornerRadius(12.dp)
-            .clickable(actionStartActivity<MainActivity>(actionParametersOf(OpenTaskKey to row.task.id)))
-            .padding(start = 14.dp, top = 8.dp, bottom = 4.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = row.task.title,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (done) colors.secondary else colors.label),
-            maxLines = 2,
-            modifier = GlanceModifier.defaultWeight(),
-        )
-        Spacer(GlanceModifier.size(8.dp))
-        Text(
-            text = "${row.done}/${row.total}",
-            style = TextStyle(fontSize = 13.sp, color = if (done) colors.primary else colors.secondary),
-            maxLines = 1,
-        )
-    }
-}
-
 /**
  * Circle tap on the widget: write to Room, then redraw every widget right here, inside the broadcast
  * (the app may be frozen again as soon as this returns). v0.14.0: the tap carries the state to set, so a ticked
@@ -658,26 +411,32 @@ private fun ListHeader(row: WidgetRow.Header, colors: WidgetColors) {
 class ToggleTaskAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[TaskIdKey] ?: return
-        val explicit = parameters[CheckKey]
-        if (explicit != null) {
-            // The v0.14 image circle: store it, then redraw (the circle changes with the redraw).
-            AppGraph.get(context).tasks.setDone(id, explicit)
-            WidgetRenderer.renderAll(context)
-            return
-        }
-        // v0.25.0 badge mode: the launcher has already flipped the CheckBox (ToggleableStateKey = its new state) and is
-        // playing the badge. Keep the row where it is, store it, then redraw on the tick's beat (WidgetTicks).
-        val checked = parameters[ToggleableStateKey] ?: true
-        val graph = AppGraph.get(context)
-        val started = WidgetTicks.clock()
-        val batch = WidgetTicks.writes.withLock {
-            val before = runCatching { graph.tasks.todayOnce() }.getOrNull().orEmpty()
-            val task = before.firstOrNull { it.id == id }
-            val top = task?.parentId?.let { p -> before.firstOrNull { it.id == p } } ?: task
-            val b = WidgetTicks.begin(top?.id, top?.completedAt != null)
-            graph.tasks.setDone(id, checked)
-            b
-        }
-        WidgetTicks.settle(context, batch, started)
+        widgetToggle(context, id, parameters[CheckKey], parameters[ToggleableStateKey] ?: true)
     }
+}
+
+/**
+ * v0.26.1: a widget tick, from a list row (TodayWidgetReceiver) or an older Glance action. [explicit] = the image
+ * circle's state to set; null = badge CheckBox, already flipped by the launcher to [checked].
+ */
+internal suspend fun widgetToggle(context: Context, id: Long, explicit: Boolean?, checked: Boolean) {
+    if (explicit != null) {
+        // The v0.14 image circle: store it, then redraw (the circle changes with the redraw).
+        AppGraph.get(context).tasks.setDone(id, explicit)
+        WidgetRenderer.renderAll(context)
+        return
+    }
+    // v0.25.0 badge mode: the launcher has already flipped the CheckBox and is playing the badge. Keep the row where
+    // it is, store it, then redraw on the tick's beat (WidgetTicks).
+    val graph = AppGraph.get(context)
+    val started = WidgetTicks.clock()
+    val batch = WidgetTicks.writes.withLock {
+        val before = runCatching { graph.tasks.todayOnce() }.getOrNull().orEmpty()
+        val task = before.firstOrNull { it.id == id }
+        val top = task?.parentId?.let { p -> before.firstOrNull { it.id == p } } ?: task
+        val b = WidgetTicks.begin(top?.id, top?.completedAt != null)
+        graph.tasks.setDone(id, checked)
+        b
+    }
+    WidgetTicks.settle(context, batch, started)
 }

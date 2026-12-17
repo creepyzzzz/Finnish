@@ -266,6 +266,12 @@
                 android:resource="@xml/today_widget_info" />
         </receiver>
 
+        <!-- v0.26.1: Android 11 and older: builds the widget list's rows. -->
+        <service
+            android:name=".widget.WidgetListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <!-- Midnight alarm (explicit intent), clock / time-zone changes, reboot: redraw the widget for the new day. -->
         <receiver
             android:name=".widget.DayChangeReceiver"

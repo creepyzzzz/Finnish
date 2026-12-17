@@ -64,6 +64,13 @@ object WidgetRenderer {
                 val views = if (tasks == null) fallback(app) else compose(app, manager, provider, id, tasks, look, held)
                 runCatching { manager.updateAppWidget(id, views) }.onFailure { Log.e(TAG, "updateAppWidget failed", it) }
             }
+            // v0.26.1: Android 11 and older build the list's rows in WidgetListService; tell it the tasks changed.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                for (listId in WidgetList.listIds) {
+                    @Suppress("DEPRECATION")
+                    runCatching { manager.notifyAppWidgetViewDataChanged(ids, listId) }
+                }
+            }
         }
     }
 
@@ -82,7 +89,7 @@ object WidgetRenderer {
             val options = manager.getAppWidgetOptions(appWidgetId) ?: Bundle()
             // v0.26.0: a new row order = a new row structure (WidgetRowsGen), so no slot replays another task's tick.
             val gen = WidgetRowsGen.next(context, appWidgetId, WidgetRowsGen.signature(WidgetModel.from(tasks, held).rows))
-            TodayWidget(tasks, look, held, gen).runComposition(
+            TodayWidget(tasks, look, held, gen, appWidgetId).runComposition(
                 context = context,
                 id = glanceId,
                 options = options,
