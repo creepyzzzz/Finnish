@@ -3,6 +3,7 @@
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_fallback"
     android:previewLayout="@layout/widget_preview"
+    android:previewImage="@drawable/widget_preview_image"
     android:minWidth="180dp"
     android:minHeight="110dp"
     android:minResizeWidth="140dp"

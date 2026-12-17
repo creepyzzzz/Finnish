@@ -6,4 +6,6 @@
     <color name="widget_text">#FF000000</color>
     <color name="widget_muted">#993C3C43</color>
     <color name="widget_accent">#FF5856D6</color>
+    <color name="widget_box">#593C3C43</color>
+    <color name="widget_track">#1F3C3C43</color>
 </resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.26.2: the picker preview's progress ring (1 of 3 done), like the live widget's ring. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp" android:height="32dp" android:viewportWidth="32" android:viewportHeight="32">
+    <path android:strokeColor="@color/widget_track" android:strokeWidth="3.5" android:fillColor="#00000000"
+        android:pathData="M16,1.75a14.25,14.25 0,1 1,0 28.5a14.25,14.25 0,1 1,0 -28.5z" />
+    <path android:strokeColor="@color/widget_accent" android:strokeWidth="3.5" android:fillColor="#00000000"
+        android:strokeLineCap="round" android:pathData="M16,1.75A14.25,14.25 0,0 1,28.34 23.125" />
+</vector>

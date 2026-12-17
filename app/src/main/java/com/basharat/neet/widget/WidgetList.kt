@@ -95,27 +95,38 @@ internal object WidgetList {
     fun isNight(context: Context, ink: WidgetInk): Boolean = ink.forceNight
         ?: ((context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
 
+    fun listId(gen: Int): Int = if (gen % 2 == 0) R.id.widget_list_a else R.id.widget_list_b
+
     /**
-     * The list part of the widget. [gen] (WidgetRowsGen) picks list a or b, so a new row order gets fresh rows.
+     * The list part of the widget: only the ListView (placed by Glance with AndroidRemoteViews, i.e. a NESTED
+     * RemoteViews). [gen] (WidgetRowsGen) picks list a or b, so a new row order gets fresh rows.
+     *
+     * v0.26.2: no adapter and no click template here. setRemoteAdapter on a nested RemoteViews fails on some launchers
+     * (platform bug 214288099; seen on ColorOS 15: header drawn, list blank). [attach] puts both on the root instead.
      */
-    fun views(context: Context, appWidgetId: Int, model: WidgetModel, ink: WidgetInk, small: Boolean, gen: Int): RemoteViews {
-        val even = gen % 2 == 0
-        val listId = if (even) R.id.widget_list_a else R.id.widget_list_b
-        val rv = RemoteViews(context.packageName, if (even) R.layout.widget_list_a else R.layout.widget_list_b)
+    fun views(context: Context, appWidgetId: Int, model: WidgetModel, ink: WidgetInk, small: Boolean, gen: Int): RemoteViews =
+        RemoteViews(context.packageName, if (gen % 2 == 0) R.layout.widget_list_a else R.layout.widget_list_b)
+
+    /**
+     * v0.26.2: gives the list its rows and its click template, as actions on [root]: the top-level RemoteViews handed
+     * to AppWidgetManager (one per size, before any size mapping). They run after Glance's addView put the ListView
+     * in, and find it by id from the root.
+     */
+    fun attach(root: RemoteViews, context: Context, appWidgetId: Int, model: WidgetModel, ink: WidgetInk, small: Boolean, gen: Int) {
+        val listId = listId(gen)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val b = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(ViewTypes)
             for (row in model.rows) b.addItem(stableId(row), row(context, row, ink, small))
-            rv.setRemoteAdapter(listId, b.build())
+            root.setRemoteAdapter(listId, b.build())
         } else {
             val intent = Intent(context, WidgetListService::class.java)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 .putExtra(EXTRA_SMALL, small)
             intent.data = Uri.parse(intent.toUri(Intent.URI_INTENT_SCHEME))
             @Suppress("DEPRECATION")
-            rv.setRemoteAdapter(listId, intent)
+            root.setRemoteAdapter(listId, intent)
         }
-        rv.setPendingIntentTemplate(listId, template(context, appWidgetId))
-        return rv
+        root.setPendingIntentTemplate(listId, template(context, appWidgetId))
     }
 
     fun row(context: Context, row: WidgetRow, ink: WidgetInk, small: Boolean): RemoteViews {
@@ -203,6 +214,13 @@ internal object WidgetList {
         rv.ink(R.id.widget_row_count, "setTextColor", if (done) ink.primary else ink.secondary, night)
         return rv
     }
+}
+
+/** v0.26.2: filled by TodayWidget's content when it places the list; read by [WidgetRenderer] (one per size). */
+internal class WidgetListSlot {
+    class Spec(val model: WidgetModel, val ink: WidgetInk, val small: Boolean, val gen: Int)
+
+    @Volatile var spec: Spec? = null
 }
 
 /** v0.26.1: Android 11 and older: builds the widget list's rows (same rows as Android 12+). */

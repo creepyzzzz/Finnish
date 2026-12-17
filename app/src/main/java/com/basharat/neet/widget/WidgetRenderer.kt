@@ -89,14 +89,7 @@ object WidgetRenderer {
             val options = manager.getAppWidgetOptions(appWidgetId) ?: Bundle()
             // v0.26.0: a new row order = a new row structure (WidgetRowsGen), so no slot replays another task's tick.
             val gen = WidgetRowsGen.next(context, appWidgetId, WidgetRowsGen.signature(WidgetModel.from(tasks, held).rows))
-            TodayWidget(tasks, look, held, gen, appWidgetId).runComposition(
-                context = context,
-                id = glanceId,
-                options = options,
-                sizes = sizesOf(options),
-                state = null,
-                lambdaReceiver = provider,
-            ).first()
+            composeViews(context, glanceId, options, sizesOf(options), tasks, look, held, gen, appWidgetId, provider)
         }
     } catch (t: TimeoutCancellationException) {
         Log.e(TAG, "Widget composition timed out", t)
@@ -106,6 +99,50 @@ object WidgetRenderer {
     } catch (t: Throwable) {
         Log.e(TAG, "Widget composition failed", t)
         fallback(context)
+    }
+
+    /**
+     * v0.26.2: composes the widget one size at a time, gives each size's list its adapter and click template on that
+     * size's ROOT RemoteViews ([WidgetList.attach]), then combines the sizes the way Glance does (a size map on
+     * Android 12+, landscape / portrait below). Actions can't be added to a size-mapped RemoteViews, and on a nested
+     * RemoteViews (where Glance's AndroidRemoteViews puts our ListView) setRemoteAdapter fails on some launchers
+     * (ColorOS 15 showed a blank list), so each per-size root carries them.
+     */
+    @OptIn(ExperimentalGlanceApi::class)
+    internal suspend fun composeViews(
+        context: Context,
+        glanceId: androidx.glance.GlanceId,
+        options: Bundle,
+        sizes: List<DpSize>,
+        tasks: List<TaskEntity>,
+        look: WidgetLook,
+        held: Map<Long, Boolean>,
+        gen: Int,
+        appWidgetId: Int,
+        provider: ComponentName,
+    ): RemoteViews {
+        val ink = WidgetInk.of(look)
+        val perSize = sizes.distinct().ifEmpty { listOf(DefaultSize) }.map { size ->
+            val slot = WidgetListSlot()
+            val rv = TodayWidget(tasks, look, held, gen, appWidgetId, slot).runComposition(
+                context = context,
+                id = glanceId,
+                options = options,
+                sizes = listOf(size),
+                state = null,
+                lambdaReceiver = provider,
+            ).first()
+            slot.spec?.let { WidgetList.attach(rv, context, appWidgetId, it.model, ink, it.small, it.gen) }
+            size to rv
+        }
+        if (perSize.size == 1) return perSize.single().second
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RemoteViews(perSize.take(16).associate { (size, rv) -> SizeF(size.width.value, size.height.value) to rv })
+        } else {
+            val landscape = perSize.maxBy { it.first.width.value }
+            val portrait = perSize.first { it !== landscape }
+            RemoteViews(landscape.second, portrait.second)
+        }
     }
 
     /** The sizes the launcher reports for this widget (Android 12+ gives a list; older gives min/max). */

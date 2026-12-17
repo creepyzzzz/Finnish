@@ -58,14 +58,19 @@ class V261WidgetListTest {
 
     @OptIn(ExperimentalGlanceApi::class)
     private fun render(tasks: List<TaskEntity>, badge: Boolean): RemoteViews = runBlocking {
-        TodayWidget(tasks, look(badge), emptyMap(), 0, 7).runComposition(
+        // v0.26.2: the list's adapter and template are put on the root by WidgetRenderer, so render through it.
+        com.basharat.neet.widget.WidgetRenderer.composeViews(
             context = ctx,
-            id = Class.forName("androidx.glance.appwidget.AppWidgetId").getConstructor(Int::class.javaPrimitiveType).newInstance(7) as androidx.glance.GlanceId,
+            glanceId = Class.forName("androidx.glance.appwidget.AppWidgetId").getConstructor(Int::class.javaPrimitiveType).newInstance(7) as androidx.glance.GlanceId,
             options = Bundle(),
             sizes = listOf(DpSize(300.dp, 320.dp)),
-            state = null,
-            lambdaReceiver = ComponentName(ctx, TodayWidgetReceiver::class.java),
-        ).first()
+            tasks = tasks,
+            look = look(badge),
+            held = emptyMap(),
+            gen = 0,
+            appWidgetId = 7,
+            provider = ComponentName(ctx, TodayWidgetReceiver::class.java),
+        )
     }
 
     /** Every object reachable inside [rv] through RemoteViews / RemoteResponse fields (reflection). */

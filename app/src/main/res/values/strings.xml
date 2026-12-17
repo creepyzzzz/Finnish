@@ -8,11 +8,13 @@
     <string name="widget_nothing_short">Nothing planned</string>
     <string name="widget_mark_done">Mark %1$s done</string>
     <string name="widget_mark_open">Mark %1$s not done</string>
-    <string name="widget_description">Today\'s tasks and task lists with checkboxes</string>
+    <string name="widget_description">Today\'s tasks with tick circles. Tick tasks and add new ones from your home screen.</string>
     <string name="widget_open">Tap to open Finnish</string>
-    <string name="widget_preview_count">1 of 4</string>
-    <string name="widget_preview_1">Laws of Motion: PYQs</string>
-    <string name="widget_preview_2">Revise Cell Cycle</string>
-    <string name="widget_preview_3">Mock test 3</string>
+    <!-- v0.26.2: the widget picker's sample (widget_preview.xml / widget_preview_image.png). -->
+    <string name="widget_preview_date">Thu, 14 Jan · 1 of 3</string>
+    <string name="widget_preview_1">Revise Rotational Motion</string>
+    <string name="widget_preview_2">Solve 30 PYQs</string>
+    <string name="widget_preview_2a">Kinematics set</string>
+    <string name="widget_preview_3">Read NCERT Ch 4</string>
     <string name="add_task">Add task</string>
 </resources>

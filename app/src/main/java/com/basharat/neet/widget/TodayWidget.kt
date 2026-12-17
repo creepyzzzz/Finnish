@@ -101,6 +101,11 @@ class TodayWidget internal constructor(
     private val rowsGen: Int = 0,
     /** v0.26.1: the launcher's widget id (the list's click template is per widget). */
     private val appWidgetId: Int = 0,
+    /**
+     * v0.26.2: where the content tells [WidgetRenderer] which list it placed, so the renderer can give that list its
+     * adapter and click template on the ROOT RemoteViews (see [WidgetList.attach]).
+     */
+    private val listSlot: WidgetListSlot? = null,
 ) : GlanceAppWidget(errorUiLayout = R.layout.widget_fallback) {
 
     constructor(tasks: List<TaskEntity>) : this(tasks, WidgetLook.Default)
@@ -108,7 +113,7 @@ class TodayWidget internal constructor(
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks, held), WidgetColors.of(look), WidgetInk.of(look), rowsGen, appWidgetId) } }
+        provideContent { GlanceTheme { TodayWidgetContent(WidgetModel.from(tasks, held), WidgetColors.of(look), WidgetInk.of(look), rowsGen, appWidgetId, listSlot) } }
     }
 }
 
@@ -228,7 +233,7 @@ private fun ringBitmap(fraction: Float, sizePx: Int, strokePx: Float, accent: Co
 }
 
 @Composable
-private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors, ink: WidgetInk, rowsGen: Int, appWidgetId: Int) {
+private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors, ink: WidgetInk, rowsGen: Int, appWidgetId: Int, listSlot: WidgetListSlot?) {
     val context = LocalContext.current
     val size = LocalSize.current
     val kind = when {
@@ -343,6 +348,9 @@ private fun TodayWidgetContent(model: WidgetModel, colors: WidgetColors, ink: Wi
             // v0.26.1: a real launcher ListView: scrolls, every task and subtask reachable, ticks are broadcasts.
             // Even / odd generations use list a / b (WidgetRowsGen), so a new row order gets fresh rows and no re-used
             // row plays another task's tick or untick.
+            // v0.26.2: the nested list carries no adapter; WidgetRenderer sets it on the root RemoteViews (nested
+            // setRemoteAdapter fails on some launchers, e.g. ColorOS 15: the list stayed blank).
+            listSlot?.spec = WidgetListSlot.Spec(model, ink, small, rowsGen)
             androidx.glance.appwidget.AndroidRemoteViews(
                 WidgetList.views(context, appWidgetId, model, ink, small, rowsGen),
                 GlanceModifier.fillMaxWidth().defaultWeight(),

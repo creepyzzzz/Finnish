@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-17
+
+### Fixed
+- Widget list blank on ColorOS 15 (header, ring and + drawn, no rows). The list's `setRemoteAdapter` /
+  `setPendingIntentTemplate` were actions on the nested RemoteViews that Glance's `AndroidRemoteViews` adds with
+  `addView`. A launcher that inflates widgets asynchronously (AppWidgetHostView executor) applies a nested
+  RemoteViews with its direct parent, not the AppWidgetHostView, as root parent, and the framework then drops the
+  adapter ("setRemoteAdapter can only be used for AppWidgets"; platform bug 214288099). `WidgetRenderer` now composes
+  each size on its own, puts both actions on that size's root RemoteViews (`WidgetList.attach`), then builds the size
+  map itself (Android 12+) or landscape/portrait (11-). Layout, rows, ticks and list a/b swap unchanged.
+  `V262WidgetRootAdapterTest`.
+
+### Changed
+- Widget picker: a real preview (ring, "Today", date and count, +, three sample tasks with circles, a subtask, one
+  ticked) as `previewLayout`, and the same rendered to `widget_preview_image.png` (light and night, xxhdpi) as
+  `previewImage` for launchers that ignore `previewLayout`. New widget description.
+
 ## [0.26.0] - 2026-12-17
 
 ### Fixed

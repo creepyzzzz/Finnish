@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.26.0 (versionCode 26, DB v5).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.26.2 (versionCode 28, DB v5).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -293,6 +293,11 @@ app/src/main/java/com/basharat/neet/
   through its ActionTrampolineActivity (an activity launch: ColorOS played its app-open animation on every tick).
   Rows are a plain Column (`WidgetFit` decides how many fit, then "+ N more" opens the app); ticks are direct
   broadcasts. `WidgetRowsGen` flips the rows' structure when their order changes (see v0.26.0 changes).
+- **v0.26.2: never call `setRemoteAdapter` / `setPendingIntentTemplate` on a nested RemoteViews** (one placed with
+  Glance `AndroidRemoteViews` / `addView`). Async-inflating launchers (ColorOS 15) drop them: blank list. They go on
+  the per-size ROOT RemoteViews in `WidgetRenderer.composeViews` (`WidgetList.attach`); the content reports the list
+  it placed through `WidgetListSlot`. Picker preview: `layout/widget_preview.xml` + `widget_preview_image.png`
+  (regenerate with `-Pscreenshots --tests '*WidgetPreviewImage*'`, copy from `app/build/widget-preview/`).
 - A checkbox tap runs `ToggleTaskAction` (Room write, then renderAll in the same broadcast). Lists show as a header
   with n/m and their open subtasks indented (tickable). The + opens `MainActivity` with extra `quickAdd = true`.
 - New day: `DayChangeReceiver` (inexact alarm just after local midnight, re-armed each time; also clock/zone change,
@@ -1316,3 +1321,18 @@ by a release build, `:app:testReleaseUnitTest` (new `V26WidgetTickTest`) and `ap
 - Two render rounds (Robolectric + Roborazzi scratch, deleted) fixed the card shape, bulge and highlight but the
   lifted first / last row still drew blank (Mochi's `ListCardClipNode` toggles a layer on press). Loop rule hit:
   reverted. Findings, patch and tests: project workspace `work/reorder-rec/` (findings-v26.md).
+
+## v0.26.2 changes (17 Dec 2026)
+
+Built on v0.26.1 (versionCode 28, versionName 0.26.2, DB still v5). Same signing key. Widget only. Not run on a
+device. Verified by a release build, all unit tests (new `V262WidgetRootAdapterTest`) and `apksigner verify`.
+**Mochi stays b22d6a5.**
+
+- Blank widget list on ColorOS 15: `RemoteViews$ViewGroupActionAdd.initActionAsync` (API 35 bytecode) applies the
+  nested RemoteViews with its target ViewGroup as root parent; `SetRemoteCollectionItemListAdapterAction.apply`
+  returns early unless the root parent is an `AppWidgetHostView`. Robolectric's `ShadowAppWidgetHostView` skips the
+  real apply, so the test calls `RemoteViews.apply` / hidden `applyAsync` with an AppWidgetHostView parent: nested
+  adapter = none on async (control test), root adapter = every row on sync and async, every size.
+- `WidgetRenderer.composeViews`: one `runComposition` per size (single size = plain RemoteViews), `WidgetList.attach`
+  on each, then `RemoteViews(Map<SizeF, RemoteViews>)` (12+) or `RemoteViews(landscape = wider, portrait)` (11-).
+- Picker preview: `previewLayout` (static sample) + `previewImage` PNG rendered from it (light + night).
