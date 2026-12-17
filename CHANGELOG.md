@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-17
+
+### Added
+- Planned days (the day sheet from the date wheel or day grid) use Today's rows: tick with Undo, swipe right
+  Complete / Edit, swipe left Delete / Subtask, hold to reorder, open / close lists, add subtasks, and "New Task"
+  for today and upcoming days. Edit opens the + sheet above the day sheet.
+- Syllabus chapters: rename any chapter (an empty name restores the NCERT name), add your own chapter at a chosen
+  place, delete chapters you added. Syllabus ··· > Add Chapter / Edit Chapters; chapter page ··· menu.
+- Copy Tasks sheet (Today ··· and the day sheet's copy button): pick some, all or the unfinished tasks of a day and
+  copy them to Today, Tomorrow, Next Week or any date. Today ··· > Carry Over copies the unfinished ones to tomorrow in one tap.
+
+### Changed
+- Syllabus tick size defaults to Large (new installs, Reset to Defaults, and users who never changed it).
+- Copying a finished list brings all its subtasks (unticked); otherwise only unfinished subtasks, as before.
+- Database v5 (`chapter.custom`, added in place; every chapter, order and tick kept).
+
+### Not changed
+- Mochi stays at b22d6a5: Mochi 0.5.0 removed the sound and haptic modules its components play through, so the
+  upgrade would silence built-in sounds (time wheels, menus, sheets). See research notes.
+
 ## [0.20.0] - 2026-12-17
 
 ### Added

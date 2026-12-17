@@ -108,6 +108,16 @@ sealed interface TodayEvent {
     data class Copied(val count: Int, val skipped: Int, val whenLabel: String) : TodayEvent
 }
 
+/** v0.21.0: one day's list for the day sheet (see TodayViewModel.dayTasks). */
+@Immutable
+data class DayTasksUi(
+    val open: ImmutableList<TaskUi> = persistentListOf(),
+    val done: ImmutableList<TaskUi> = persistentListOf(),
+) {
+    val all: List<TaskUi> get() = open + done
+    val isEmpty: Boolean get() = open.isEmpty() && done.isEmpty()
+}
+
 private data class Expansion(val collapsedOpen: Set<Long>, val expandedDone: Set<Long>)
 
 class TodayViewModel(private val graph: AppGraph) : ViewModel() {
@@ -246,16 +256,28 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun today(): LocalDate = graph.clock.now()
 
-    /** v0.14.0: one day's tasks for the day sheet, every list expanded. */
-    fun day(epochDay: Long): Flow<ImmutableList<TaskUi>> = graph.tasks.onDay(epochDay).map { rows ->
+    /**
+     * v0.21.0: one day's tasks for the day sheet, built like Today's list: open (plus tasks ticked a moment ago, which
+     * linger before moving) and done, lists expanded or collapsed by the same rule (open lists start expanded, done
+     * lists collapsed; a tap on the header flips it).
+     */
+    fun dayTasks(epochDay: Long): Flow<DayTasksUi> = combine(graph.tasks.onDay(epochDay), lingering, expansion) { rows, linger, exp ->
         val subs = rows.filter { it.parentId != null }.groupBy { it.parentId }
-        rows.filter { it.parentId == null }.map { t ->
-            TaskUi(
-                t.id, t.title, t.completedAt != null,
+        val open = ArrayList<TaskUi>()
+        val done = ArrayList<TaskUi>()
+        for (t in rows) {
+            if (t.parentId != null) continue
+            val isDone = t.completedAt != null
+            val lingers = isDone && t.id in linger
+            val expanded = if (isDone && !lingers) t.id in exp.expandedDone else t.id !in exp.collapsedOpen
+            val ui = TaskUi(
+                t.id, t.title, isDone,
                 subs[t.id].orEmpty().map { SubtaskUi(it.id, it.title, it.completedAt != null) }.toImmutableList(),
-                true, t.dueEpochDay, t.dueMinute,
+                expanded, t.dueEpochDay, t.dueMinute,
             )
-        }.toImmutableList()
+            if (isDone && !lingers) done += ui else open += ui
+        }
+        DayTasksUi(open.toImmutableList(), done.toImmutableList())
     }
 
     /** v0.14.0: tick / untick from the day sheet (no linger, no toast). */
@@ -358,7 +380,8 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
     /** Would completing [id] make every top-level task of today done? Judged from the state before the write. */
     private fun finishesDay(before: TodayUiState, id: Long): Boolean {
         val all = before.earlier + before.open + before.done
-        if (all.isEmpty()) return false
+        // v0.21.0: only a task of today's list can finish today (the day sheet ticks other days' tasks too).
+        if (all.isEmpty() || all.none { it.id == id }) return false
         return all.all { it.id == id || it.done }
     }
 

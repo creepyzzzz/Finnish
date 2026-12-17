@@ -125,6 +125,8 @@ internal fun AddTaskContent(
     onAdd: (title: String, subtasks: List<String>, day: LocalDate, minute: Int?) -> Unit,
     onEdit: (target: EditTarget, title: String, day: LocalDate, minute: Int?) -> Unit,
     space: SheetSpace? = null,
+    /** v0.21.0: a new task starts on this day (the day sheet's "New Task"); null = today. */
+    presetDay: Long? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val context = LocalContext.current
@@ -236,6 +238,9 @@ internal fun AddTaskContent(
                 drafts.clear()
                 day = LocalDate.ofEpochDay(target.day)
                 minute = target.minute
+            } else if (presetDay != null) {
+                day = LocalDate.ofEpochDay(presetDay)
+                minute = null
             }
             delay(200)
             runCatching { titleFocus.requestFocus() }

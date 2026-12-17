@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.8.0 (versionCode 8).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.21.0 (versionCode 21, DB v5).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -38,7 +38,7 @@ Read this file before changing anything. Keep changes small and only do what was
 
 | Library | Version | Note |
 |---|---|---|
-| Mochi Compose (`mochi-compose`, `mochi-ios`; `mochi-icons`/Lucide dropped in v0.3.0) | JitPack `com.github.feice11.mochi-compose:*:b22d6a5` (main, 12 Dec 2026). Re-checked 14 Dec 2026 for v0.6.0: newest main is `034002c` (docs/README sponsor change only; every source file identical to b22d6a5; `main` is the only branch), so the pin stays b22d6a5 (already built on JitPack). | Move to `io.github.feice11:*:0.4.0` when it is on Maven Central. Pre-1.0: read CHANGELOG "Breaking" before bumping. |
+| Mochi Compose (`mochi-compose`, `mochi-ios`; `mochi-icons`/Lucide dropped in v0.3.0) | JitPack `com.github.feice11.mochi-compose:*:b22d6a5` (main, 12 Dec 2026). Re-checked 14 Dec 2026 for v0.6.0: newest main is `034002c` (docs/README sponsor change only; every source file identical to b22d6a5; `main` is the only branch), so the pin stays b22d6a5 (already built on JitPack). | Move to `io.github.feice11:*:0.4.0` when it is on Maven Central. Pre-1.0: read CHANGELOG "Breaking" before bumping. **v0.21.0: 0.5.0 (Maven Central `io.github.feice11:mochi-compose:0.5.0`) was evaluated and NOT adopted**: 0.4.0 removed the `haptic` + `sound` packages that Mochi's own components (wheels, menus, sheets, large titles, switches...) play their cues through, so sounds could not stay identical. Findings and the upgrade plan: project workspace `research/mochi-050-upgrade.md`. |
 | Compose BOM | 2025.04.01 | Mochi's BOM. Mochi's own dependency (Kyant Capsule 2.1.3) pulls Compose UI/foundation up to 1.10.x; that is expected. |
 | Room | 2.8.5 (KSP) | Schema JSON exported to `app/schemas/`. |
 | Glance | 1.2.0 | Do not move to 1.3 alphas (needs AGP 9.2+ and compileSdk 37). |
@@ -149,7 +149,7 @@ app/src/main/java/com/basharat/neet/
     WidgetSync.kt          debounced (300 ms) redraw after app writes
 ```
 
-## Data model (Room, `neet.db`, version 3)
+## Data model (Room, `neet.db`, version 5 since v0.21.0; see the version sections for 4 and 5)
 
 - `chapter(id PK, subject, classLevel 11|12, ncertNumber, title, sortOrder)`. Seeded once in
   `RoomDatabase.Callback.onCreate` from `NcertSyllabus`. **Ids are permanent** (`phy11_04`, `che12_10`, `bio11_09`).
@@ -1068,3 +1068,58 @@ notes: `research/drop-research.md`.
   the next frame's Mon), so it is likely a contact-sheet artefact. Left unchanged (root cause not established).
 - Untested on a device: all of it (AGSL neck at 120 Hz, sound timing against Room latency, the pill's position with the
   owner's font scale, dark mode / Liquid Glass colours of the neck, ColorOS IME timing).
+
+## v0.21.0 changes (17 Dec 2026)
+
+Built on v0.20.0 (versionCode 21, versionName 0.21.0, **DB v5**). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.20 and keeps
+all data and settings. Not run on a device or emulator (no Limrun). Verified by a release build,
+`:app:testReleaseUnitTest` (new `V21LogicTest`: tick-size default and its one-time switch, copy subtask rule; new
+`MigrationV5Test`, Robolectric: a real v4 file built from `schemas/.../4.json` with chapters, a custom order, columns,
+ticks and tasks, opened by Room with every migration, then rename / add / delete / reset order / copy on that data;
+run it with `-Probolectric.deps=<project workspace>/work/robolectric-deps` offline), `apksigner verify`, and JVM
+renders (Robolectric native graphics + Roborazzi, scratch test, not committed) of Today + its menu, the Copy Tasks
+sheet, tomorrow's day sheet (rows, tick, linger, + sheet above it, copy), Syllabus + menu, Add Chapter, Edit
+Chapters, Rename, a custom chapter page and its menu. Research: project workspace `research/v21-ux.md`.
+**Mochi stays b22d6a5** (see Libraries).
+
+- **Day sheet = Today's list** (`DaySheet.kt` `DayContent`): the rows are TodayScreen's `TaskRow` / `TaskGroup` /
+  `SubtaskRow` (now `internal`, each with an optional `accessory` slot for the day sheet's Move / Copy menu `MoveMenu`),
+  in `NeetListCard`s (non-lazy), with `rowReorder` (non-card mode, like subtasks) for open and done groups, the inline
+  `QuickAddRow` subtask field, `AddSubtaskRow` reused as "New Task" (today and upcoming days: `AddSheetState.show(day)`
+  presets the + sheet's day, `AddTaskContent(presetDay)`). Ticks go through `vm.setDone` / `setSubtaskDone` / `reopen`
+  (linger, Completed / Reopened / Deleted toasts with Undo, confetti; the day-done moment only when the sheet shows
+  today). `TodayViewModel.dayTasks(day)` builds open / done like Today (linger set, the same expansion sets: open lists
+  start expanded, done lists collapsed); `vm.day()` is gone. `finishesDay` now requires the id to be in today's list
+  (a tick on another day could otherwise toast "All done for today"). The sheet rides above the IME
+  (`WindowInsets.ime` in its layout). **Z-order in NeetApp changed**: DaySheet is drawn BEFORE GooeyAddSheet, so Edit
+  and New Task open the + sheet above the day sheet (its BackHandler, registered later, closes first). The drop never
+  flies while a day sheet is open (`drop.todayShown`).
+- **Copy Tasks** (`CopySheet.kt`, `CopySheetState` / `LocalCopySheet`, `CopySheetHost` in NeetApp after DropOverlay;
+  a MochiSheet, so it sits in the window overlay above the day sheet): the day's tasks with `RoundCheck(badge = false)`
+  selection (unfinished pre-selected), chips Unfinished / All / None, To = Today / Tomorrow / Next Week (next Monday)
+  / Date (inline `MochiCalendar`), filled check in the header + "Copy N Tasks to X" button. Default target: past day
+  -> Today, today or upcoming -> the next day. Opened from Today's new ··· (`NeetBarMenu`, the Syllabus menu's
+  behaviour: "Copy Tasks…", "Carry Over" = one-tap copy of today's open tasks to tomorrow (short label: the icon menu is narrow)) and the day sheet header's
+  DocOnDoc button. `TaskRepository.copyTo` rules unchanged except `subtasksToCopy`: unfinished subtasks, or ALL of
+  them (unticked) when every one was finished.
+- **Chapters** (`ui/syllabus/ChapterEdit.kt`: `ChapterRenameDialog`, `ChapterDeleteDialog`, `AddChapterSheet`):
+  - DB v5 `Migrations.V4_TO_V5`: `ALTER TABLE chapter ADD COLUMN custom INTEGER NOT NULL DEFAULT 0`
+    (`@ColumnInfo(defaultValue = "0")`), schema `5.json`. NCERT ids, titles, order, ticks untouched.
+  - `SyllabusRepository.renameChapter` (blank = NCERT name from `NcertSyllabus.titleById`; added chapters keep theirs),
+    `addChapter(subject, name, afterId)` (null = end, `AT_START`; id `cus_<12 hex>`, ncertNumber 0, classLevel = the
+    chapter before it, the subject's order rewritten 1..n; max 40 added per subject, names <= 60 chars),
+    `deleteChapter` (custom only; ticks cascade), `resetOrder` now `(classLevel - 11) * 1000 + n` for NCERT and
+    `+ 500 + i` for added chapters (end of their class).
+  - UI: Syllabus ··· = Add Chapter / Edit Chapters (the old "Reorder chapters", same route) / Edit Columns. Edit
+    Chapters page (`EditOrderScreen`, title "<Subject> Chapters"): tap a row = rename (RowHighlight), added chapters get
+    a red trash button, "Add Chapter" button above Reset; subtitle "Added by you" or "NCERT ch. n · <NCERT name>" when
+    renamed. Chapter page ··· (`NeetBarMenu`): Rename, Add Chapter After, Delete Chapter (custom only; pops back);
+    title "Your Chapter" and "Physics · Added by you" for added chapters. Grid: an added chapter shows "•" in the
+    number slot. `ChapterRowUi.custom` / `ncertTitle`; `SubjectUi.customOrder` sorts added chapters last.
+- **Tick size default Large** (`AppSettings.gridCell = GridCell.Wide`): new key `tickV21` (written with every save).
+  `tickSizeOnRead`: no stored value -> Large; stored Regular without the marker (pre-v0.21; the app wrote every key the
+  first time any setting changed, so it cannot be told from a real choice) -> Large once; anything else, or anything
+  saved since v0.21 -> kept. Reset to Defaults -> Large. `toSettings` / `writeTo` are `internal` (tests).
+- Untested on a device: everything above (day-sheet swipes / reorder / inline subtask with the real keyboard, the +
+  sheet over the day sheet on ColorOS, Copy sheet detents at the owner's font size, chapter dialogs).

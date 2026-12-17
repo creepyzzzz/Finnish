@@ -369,6 +369,32 @@ fun TodayScreen(
     val guide = com.basharat.neet.ui.guide.LocalGuide.current
     val firstTaskId = open.firstOrNull()?.id
 
+    // v0.21.0: ··· = Copy Tasks (pick some or all, any day) and the one-tap "Carry Over" (unfinished -> tomorrow, a copy).
+    val copySheet = LocalCopySheet.current
+    var menu by rememberSaveable { mutableStateOf(false) }
+    com.basharat.neet.ui.guide.GuideBlocker("todayMenu", menu)
+    val menuItems = remember(copySheet) {
+        kotlinx.collections.immutable.persistentListOf(
+            ui.feice.mochi.basic.MochiItem(
+                "Copy Tasks…",
+                icon = { t -> SFIcon(SFIcons.DocOnDoc, tint = t, size = 20.dp) },
+                onClick = { copySheet?.show(vm.state.value.todayEpochDay.takeIf { it != 0L } ?: vm.today().toEpochDay()) },
+            ),
+            ui.feice.mochi.basic.MochiItem(
+                "Carry Over", // short: the icon menu is narrow; copies today's unfinished tasks to tomorrow
+                icon = { t -> SFIcon(SFIcons.Sunrise, tint = t, size = 20.dp) },
+                onClick = {
+                    val ids = vm.state.value.open.filter { !it.done }.map { it.id }
+                    if (ids.isEmpty()) {
+                        currentToast.show(title = "Nothing unfinished", subtitle = "Every task today is done", feedback = MochiFeedbackKind.None)
+                    } else {
+                        vm.copyTo(ids, vm.today().plusDays(1))
+                    }
+                },
+            ),
+        )
+    }
+
     @Composable
     fun Item(task: TaskUi, swipeDone: Boolean, rows: RowReorderState) = CompositionLocalProvider(
         // A lifted task never keeps its grey press highlight.
@@ -426,6 +452,9 @@ fun TodayScreen(
                 listState = listState,
                 subtitle = state.dateLabel.ifEmpty { null },
                 background = LocalPageVeil.current,
+                actions = {
+                    com.basharat.neet.ui.components.NeetBarMenu(expanded = menu, onExpandedChange = { menu = it }, items = menuItems, description = "Today options")
+                },
             ) {
                 item(key = "progress", contentType = "progress") { ProgressCard(state, planned, Modifier.barBlur()) }
 
@@ -483,7 +512,7 @@ fun TodayScreen(
 
 /** Quiet swipe actions: grey capsules faintly tinted with their glyph colour (red Delete, accent Subtask), so Delete never shouts. */
 @Composable
-private fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask: (() -> Unit)?): List<MochiSwipeAction> {
+internal fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask: (() -> Unit)?): List<MochiSwipeAction> {
     val app = LocalAppColors.current
     val red = LocalIosPalette.current.red
     val delete = MochiSwipeAction(
@@ -510,7 +539,7 @@ private fun trailingActions(onDelete: () -> Unit, removes: Boolean, onAddSubtask
  * (filled accent) or, on a finished row, Not done (quiet); the second is Edit (quiet, accent pencil).
  */
 @Composable
-private fun leadingActions(primary: MochiSwipeAction, onEdit: () -> Unit): List<MochiSwipeAction> = listOf(
+internal fun leadingActions(primary: MochiSwipeAction, onEdit: () -> Unit): List<MochiSwipeAction> = listOf(
     primary,
     MochiSwipeAction(
         label = "Edit",
@@ -522,7 +551,7 @@ private fun leadingActions(primary: MochiSwipeAction, onEdit: () -> Unit): List<
 )
 
 @Composable
-private fun doneAction(onDone: () -> Unit, label: String, removes: Boolean = true) = MochiSwipeAction(
+internal fun doneAction(onDone: () -> Unit, label: String, removes: Boolean = true) = MochiSwipeAction(
     label = label,
     color = MochiTheme.colorScheme.primary,
     onClick = onDone,
@@ -532,7 +561,7 @@ private fun doneAction(onDone: () -> Unit, label: String, removes: Boolean = tru
 
 /** Swipe right on something finished: a quiet grey capsule with an accent undo arrow (v0.11.0). */
 @Composable
-private fun undoAction(onUndo: () -> Unit, removes: Boolean) = MochiSwipeAction(
+internal fun undoAction(onUndo: () -> Unit, removes: Boolean) = MochiSwipeAction(
     label = "Not done",
     color = androidx.compose.ui.graphics.lerp(LocalAppColors.current.quietAction, MochiTheme.colorScheme.primary, 0.12f),
     contentColor = MochiTheme.colorScheme.primary,
@@ -542,7 +571,7 @@ private fun undoAction(onUndo: () -> Unit, removes: Boolean) = MochiSwipeAction(
 )
 
 @Composable
-private fun TaskRow(
+internal fun TaskRow(
     task: TaskUi,
     onTick: (Offset) -> Unit,
     onUntick: () -> Unit,
@@ -551,6 +580,8 @@ private fun TaskRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onAddSubtask: (() -> Unit)?,
+    /** v0.21.0: an extra control at the end of the row (the day sheet's Move / Copy menu). */
+    accessory: (@Composable () -> Unit)? = null,
 ) {
     val anchor = remember { CheckAnchor() }
     GooSwipeRow(
@@ -568,6 +599,7 @@ private fun TaskRow(
             onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
             value = task.minute?.let { timeLabel(it) },
             leading = { RoundCheck(checked = task.done, press = true, handoffId = task.id, modifier = Modifier.onPlaced { anchor.place(it) }) },
+            trailing = accessory,
         )
     }
 }
@@ -578,7 +610,7 @@ private fun TaskRow(
  * v0.14.0: subtasks reorder within the list with Mochi's long-press reorder (lift, the others glide aside).
  */
 @Composable
-private fun TaskGroup(
+internal fun TaskGroup(
     task: TaskUi,
     editor: (@Composable () -> Unit)?,
     onToggleExpand: () -> Unit,
@@ -592,6 +624,8 @@ private fun TaskGroup(
     onEditSub: (SubtaskUi) -> Unit,
     onDeleteSub: (SubtaskUi) -> Unit,
     onReorderSubs: (List<Long>) -> Unit,
+    /** v0.21.0: an extra control before the chevron (the day sheet's Move / Copy menu). */
+    accessory: (@Composable () -> Unit)? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val feedback = MochiTheme.feedback
@@ -664,12 +698,18 @@ private fun TaskGroup(
                 }
             },
             trailing = {
-                SFIcon(
-                    SFIcons.ChevronRight,
-                    tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
-                    size = 16.dp,
-                    modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (accessory != null) {
+                        accessory()
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    SFIcon(
+                        SFIcons.ChevronRight,
+                        tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
+                        size = 16.dp,
+                        modifier = Modifier.graphicsLayer { rotationZ = 90f * reveal.value },
+                    )
+                }
             },
         )
     }
@@ -708,7 +748,7 @@ private fun Modifier.reveal(fraction: () -> Float): Modifier = this
     }
 
 @Composable
-private fun SubtaskRow(
+internal fun SubtaskRow(
     sub: SubtaskUi,
     tint: Color,
     lift: RowLift,
@@ -789,7 +829,7 @@ private fun TodayEmpty(allDone: Boolean, modifier: Modifier = Modifier) {
 
 /** "Add subtask" under an open list; starts the inline subtask field. */
 @Composable
-private fun AddSubtaskRow(onClick: () -> Unit) {
+internal fun AddSubtaskRow(onClick: () -> Unit, label: String = "Add subtask", inset: androidx.compose.ui.unit.Dp = 16.dp) {
     val cs = MochiTheme.colorScheme
     Row(
         Modifier
@@ -800,12 +840,12 @@ private fun AddSubtaskRow(onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick,
             )
-            .padding(start = MochiListDefaults.RowPadding + 16.dp, end = MochiListDefaults.RowPadding),
+            .padding(start = MochiListDefaults.RowPadding + inset, end = MochiListDefaults.RowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { SFIcon(SFIcons.Plus, tint = cs.primary, size = 20.dp) }
         Spacer(Modifier.width(MochiListDefaults.LeadingGap))
-        Text("Add subtask", style = MochiTheme.textStyles.body, color = cs.primary, maxLines = 1)
+        Text(label, style = MochiTheme.textStyles.body, color = cs.primary, maxLines = 1)
     }
 }
 
@@ -816,7 +856,7 @@ private fun AddSubtaskRow(onClick: () -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun QuickAddRow(
+internal fun QuickAddRow(
     value: String,
     onValueChange: (String) -> Unit,
     onReturn: () -> Unit,

@@ -94,12 +94,14 @@ Syllabus progress is a little pond with real koi. Tap to feed them, drag sideway
 - One list for the day. Lists of subtasks count fairly toward your progress.
 - Swipe to complete, edit or delete. Long-press to reorder.
 - Plan tasks for any day, with an optional time and reminder.
-- Look back on the date wheel or a day grid. Open any day and copy what is unfinished to Today or Tomorrow.
+- Look back on the date wheel or a day grid. Open any day: its tasks work just like Today's.
+- Copy some, all or the unfinished tasks of a day to another day.
 
 **Syllabus**
 - All 79 NCERT chapters for NEET: Physics 28, Chemistry 19, Botany 17, Zoology 15.
 - Six tick columns per subject (NCERT, Notes, PYQs, Revision 1, Revision 2, Mock). Rename, add, remove or reorder
   them, and put chapters in your own batch order.
+- Rename chapters, and add your own (a topic your batch teaches on its own) anywhere in the order.
 - A quiet celebration when a subject, or the whole syllabus, reaches 100%.
 
 **On your phone**

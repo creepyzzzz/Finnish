@@ -141,7 +141,8 @@ data class AppSettings(
     val progressUi: ProgressUi = ProgressUi.Wheel,
     /** v0.13.0: the date wheel's day tiles (rounded square with continuous corners by default). */
     val wheelTile: WheelTile = WheelTile.Rounded,
-    val gridCell: GridCell = GridCell.Regular,
+    /** v0.21.0: Large by default (was Regular). See [tickSizeOnRead] for users who never picked one. */
+    val gridCell: GridCell = GridCell.Wide,
     val nameColumn: NameColumn = NameColumn.Regular,
     val classHeaders: Boolean = true,
     val syllabusPercent: Boolean = false,
@@ -203,13 +204,28 @@ class SettingsRepository(context: Context) {
     }
 }
 
+/** v0.21.0: written with every save from v0.21.0 on, so a stored tick size from then on is the user's own choice. */
+internal const val TickMarkerKey = "tickV21"
+
+/**
+ * v0.21.0 tick size default = Large. Before v0.21.0 the app wrote every key (Regular included) the first time ANY
+ * setting changed, so a stored Regular from then cannot be told apart from a real choice: it equals the old default
+ * and was never set explicitly as far as the app can know, so it becomes Large once. Small or Large stay. Anything
+ * saved since v0.21.0 ([writtenSinceV21]) is kept exactly, so picking Regular again sticks.
+ */
+internal fun tickSizeOnRead(stored: GridCell?, writtenSinceV21: Boolean): GridCell = when {
+    stored == null -> AppSettings().gridCell
+    !writtenSinceV21 && stored == GridCell.Regular -> GridCell.Wide
+    else -> stored
+}
+
 private inline fun <reified E : Enum<E>> Preferences.enum(key: String, default: E): E =
     this[stringPreferencesKey(key)]?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
 
 private fun Preferences.int(key: String, default: Int) = this[intPreferencesKey(key)] ?: default
 private fun Preferences.bool(key: String, default: Boolean) = this[booleanPreferencesKey(key)] ?: default
 
-private fun Preferences.toSettings(): AppSettings {
+internal fun Preferences.toSettings(): AppSettings {
     val d = AppSettings()
     return AppSettings(
         theme = enum("theme", d.theme),
@@ -252,7 +268,10 @@ private fun Preferences.toSettings(): AppSettings {
         weekStart = enum("weekStart", d.weekStart),
         progressUi = enum("progressUi", d.progressUi),
         wheelTile = enum("wheelTile", d.wheelTile),
-        gridCell = enum("gridCell", d.gridCell),
+        gridCell = tickSizeOnRead(
+            stored = this[stringPreferencesKey("gridCell")]?.let { v -> GridCell.entries.firstOrNull { it.name == v } },
+            writtenSinceV21 = this[booleanPreferencesKey(TickMarkerKey)] == true,
+        ),
         nameColumn = enum("nameColumn", d.nameColumn),
         classHeaders = bool("classHeaders", d.classHeaders),
         syllabusPercent = bool("syllabusPercent", d.syllabusPercent),
@@ -267,7 +286,7 @@ private fun Preferences.toSettings(): AppSettings {
     )
 }
 
-private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePreferences) {
+internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePreferences) {
     p[stringPreferencesKey("theme")] = theme.name
     p[stringPreferencesKey("style")] = style.name
     p[booleanPreferencesKey("glassAdaptive")] = glassAdaptive
@@ -309,6 +328,7 @@ private fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutablePr
     p[stringPreferencesKey("progressUi")] = progressUi.name
     p[stringPreferencesKey("wheelTile")] = wheelTile.name
     p[stringPreferencesKey("gridCell")] = gridCell.name
+    p[booleanPreferencesKey(TickMarkerKey)] = true
     p[stringPreferencesKey("nameColumn")] = nameColumn.name
     p[booleanPreferencesKey("classHeaders")] = classHeaders
     p[booleanPreferencesKey("syllabusPercent")] = syllabusPercent

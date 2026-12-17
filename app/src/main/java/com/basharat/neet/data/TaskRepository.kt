@@ -84,7 +84,8 @@ class TaskRepository(
      * v0.15.0: COPY top-level tasks (from a past day) to [day]; the originals stay exactly as they were (done state,
      * subtasks and their ticks), so that day's count never changes. Each copy is a fresh open task at the end of
      * [day] with the same title and the subtasks that were still unfinished (the finished ones were already done,
-     * so they are not handed out again; all start not done). The time is kept when it is still ahead on [day],
+     * so they are not handed out again; all start not done; v0.21.0: a list whose subtasks are all finished brings all
+     * of them, see [subtasksToCopy]). The time is kept when it is still ahead on [day],
      * otherwise dropped (no reminder for a moment already past). A task whose title is already on [day] as a
      * top-level task is skipped (no duplicates from a second tap). Returns how many copies were made and skipped.
      */
@@ -111,7 +112,7 @@ class TaskRepository(
                 val parent = dao.upsert(
                     TaskEntity(title = src.title, dueEpochDay = target, completedAt = null, createdAt = now, orderKey = key, dueMinute = minute),
                 )
-                dao.subtasks(src.id).filter { it.completedAt == null }.forEach { sub ->
+                subtasksToCopy(dao.subtasks(src.id)).forEach { sub ->
                     key += 1.0
                     dao.upsert(TaskEntity(title = sub.title, dueEpochDay = target, completedAt = null, createdAt = now, orderKey = key, parentId = parent))
                 }
@@ -125,6 +126,18 @@ class TaskRepository(
     }
 
     data class CopyResult(val copied: Int, val skipped: Int)
+
+    companion object {
+        /**
+         * v0.21.0: which subtasks a copy takes. The unfinished ones (finished work is not handed out again, the
+         * v0.15.0 rule); but when every subtask is finished (a finished list chosen on purpose, e.g. to repeat it
+         * tomorrow) all of them come along, unticked, so the copy is still that list.
+         */
+        fun subtasksToCopy(subs: List<TaskEntity>): List<TaskEntity> {
+            val open = subs.filter { it.completedAt == null }
+            return if (open.isEmpty()) subs else open
+        }
+    }
 
     /**
      * v0.14.0: drag-to-reorder. [ids] (siblings: top-level tasks of one day, or subtasks of one list) in their new

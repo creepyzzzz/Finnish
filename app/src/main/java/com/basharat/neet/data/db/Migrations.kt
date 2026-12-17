@@ -18,7 +18,7 @@ import java.time.ZoneId
  */
 object Migrations {
 
-    val ALL: Array<Migration> get() = arrayOf(V1_TO_V2, V2_TO_V3, V3_TO_V4)
+    val ALL: Array<Migration> get() = arrayOf(V1_TO_V2, V2_TO_V3, V3_TO_V4, V4_TO_V5)
 
     /**
      * v0.2.0 -> v0.3.0:
@@ -35,6 +35,17 @@ object Migrations {
     val V3_TO_V4 = object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `task` ADD COLUMN `dueMinute` INTEGER")
+        }
+    }
+
+    /**
+     * v0.21.0: chapters the student adds. One column added in place with a default (ALTER TABLE keeps every chapter,
+     * id, title, order and every tick exactly as it was); existing chapters are NCERT chapters (custom = 0).
+     * Matches schemas/.../5.json. Verified by MigrationV5Test (a real v4 file, opened by Room with every migration).
+     */
+    val V4_TO_V5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `chapter` ADD COLUMN `custom` INTEGER NOT NULL DEFAULT 0")
         }
     }
 

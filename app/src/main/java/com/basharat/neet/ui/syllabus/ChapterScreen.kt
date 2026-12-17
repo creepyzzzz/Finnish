@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -54,7 +55,7 @@ private val TickDate = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
  * Main job: tick this chapter's columns and see when each was done. Focal point: the title and "3 of 6".
  */
 @Composable
-fun ChapterScreen(chapterId: String, toast: MochiToastState) {
+fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Unit = {}) {
     val vm = syllabusViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val chapter = state.chapter(chapterId)
@@ -72,11 +73,36 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
 
     SyllabusCelebrations(vm, toast)
 
+    // v0.21.0: ··· = Rename, Add Chapter After, Delete Chapter (only chapters the student added).
+    var menu by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var renaming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var deleting by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val addSheet = ui.feice.mochi.basic.rememberMochiSheetState()
+    val custom = chapter?.custom == true
+    val menuItems = androidx.compose.runtime.remember(custom) {
+        kotlinx.collections.immutable.persistentListOf(
+            *listOfNotNull(
+                ui.feice.mochi.basic.MochiItem("Rename", icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.Pencil, tint = t, size = 20.dp) }, onClick = { renaming = true }),
+                ui.feice.mochi.basic.MochiItem("Add Chapter After", icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.Plus, tint = t, size = 20.dp) }, onClick = { addSheet.show() }),
+                if (custom) {
+                    ui.feice.mochi.basic.MochiItem("Delete Chapter", destructive = true, icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.Trash, tint = t, size = 20.dp) }, onClick = { deleting = true })
+                } else {
+                    null
+                },
+            ).toTypedArray(),
+        )
+    }
+
     NeetPage {
         com.basharat.neet.ui.components.ProvideBarBlur {
         MochiLazyCompactTitleScaffold(
-            title = chapter?.let { "Chapter ${it.number}" } ?: "Chapter",
+            title = chapter?.let { if (it.custom) "Your Chapter" else "Chapter ${it.number}" } ?: "Chapter",
             navigationIcon = { MochiBackButton() },
+            actions = {
+                if (chapter != null) {
+                    com.basharat.neet.ui.components.NeetBarMenu(expanded = menu, onExpandedChange = { menu = it }, items = menuItems, description = "Chapter options")
+                }
+            },
             background = LocalPageVeil.current,
         ) {
             if (chapter == null || columns == null) return@MochiLazyCompactTitleScaffold
@@ -84,7 +110,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
             item(key = "stage", contentType = "stage") {
                 Column(Modifier.fillMaxWidth().then(com.basharat.neet.ui.components.BarBlurModifier).padding(top = 4.dp, start = 4.dp, end = 4.dp)) {
                     Text(
-                        text = "${chapter.subject.title} · Class ${chapter.classLevel}",
+                        text = if (chapter.custom) "${chapter.subject.title} · Added by you" else "${chapter.subject.title} · Class ${chapter.classLevel}",
                         style = styles.subhead,
                         color = color,
                         maxLines = 2,
@@ -143,6 +169,20 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState) {
                 }
             }
         }
+        }
+    }
+
+    ChapterRenameDialog(chapter = chapter?.takeIf { renaming }, vm = vm, onDismiss = { renaming = false })
+    ChapterDeleteDialog(
+        chapter = chapter?.takeIf { deleting },
+        vm = vm,
+        toast = toast,
+        onDismiss = { deleting = false },
+        onDeleted = onClosed,
+    )
+    if (chapter != null) {
+        state.subject(chapter.subject)?.let { s ->
+            AddChapterSheet(state = addSheet, subject = s.subject, chapters = s.chapters, vm = vm, toast = toast, after = chapter.id)
         }
     }
 }

@@ -136,6 +136,21 @@ interface SyllabusDao {
     @Query("UPDATE chapter SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: String, sortOrder: Int)
 
+    /** v0.21.0: rename a chapter (NCERT or added). */
+    @Query("UPDATE chapter SET title = :title WHERE id = :id")
+    suspend fun setChapterTitle(id: String, title: String)
+
+    @Query("SELECT * FROM chapter WHERE id = :id")
+    suspend fun chapter(id: String): ChapterEntity?
+
+    /** v0.21.0: a chapter the student added. */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertChapter(chapter: ChapterEntity)
+
+    /** v0.21.0: only chapters the student added can be deleted (their ticks go by cascade). */
+    @Query("DELETE FROM chapter WHERE id = :id AND custom = 1")
+    suspend fun deleteCustomChapter(id: String): Int
+
     @Insert
     suspend fun insertColumn(column: ColumnEntity): Long
 

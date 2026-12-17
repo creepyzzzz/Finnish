@@ -148,7 +148,6 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     drop.speed = settings.speed.factor
                     drop.density = density.density
                     drop.hapticsOn = settings.vibration
-                    drop.todayShown = { tabs.selectedIndex == 0 && !nav.canPop }
                 }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion
@@ -175,6 +174,9 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 }
                 val addSheet = remember { AddSheetState() }
                 val daySheet = remember { com.basharat.neet.ui.today.DaySheetState() }
+                val copySheet = remember { com.basharat.neet.ui.today.CopySheetState() }
+                // v0.21.0: no drop flight while a day sheet covers the wheel (the + sheet can open over it now).
+                SideEffect { drop.todayShown = { tabs.selectedIndex == 0 && !nav.canPop && !daySheet.open } }
                 val guide = remember { com.basharat.neet.ui.guide.GuideController() }
                 val celebration = remember { com.basharat.neet.ui.components.CelebrationState() }
                 CelebrationWatcher(graph, controller, celebration)
@@ -215,6 +217,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     com.basharat.neet.ui.components.LocalDrop provides drop,
                     LocalAddSheet provides addSheet,
                     com.basharat.neet.ui.today.LocalDaySheet provides daySheet,
+                    com.basharat.neet.ui.today.LocalCopySheet provides copySheet,
                     com.basharat.neet.ui.guide.LocalGuide provides guide,
                     com.basharat.neet.ui.components.LocalCelebration provides celebration,
                     com.basharat.neet.ui.settings.LocalSettingsToast provides toast,
@@ -275,13 +278,15 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                                 }
                             }
                             route.startsWith(Routes.CHAPTER) ->
-                                ChapterScreen(chapterId = route.removePrefix(Routes.CHAPTER), toast = toast)
+                                ChapterScreen(chapterId = route.removePrefix(Routes.CHAPTER), toast = toast, onClosed = { nav.pop() })
                             route.startsWith(Routes.ORDER) ->
-                                EditOrderScreen(subject = Subject.valueOf(route.removePrefix(Routes.ORDER)))
+                                EditOrderScreen(subject = Subject.valueOf(route.removePrefix(Routes.ORDER)), toast = toast)
                             route.startsWith(Routes.SETTINGS) ->
                                 SettingsSubPage(SettingsPage.valueOf(route.removePrefix(Routes.SETTINGS)))
                         }
                     }
+                    // v0.21.0: the day sheet sits UNDER the + sheet, so Edit / New Task from a day opens above it.
+                    com.basharat.neet.ui.today.DaySheet(daySheet, todayVm)
                     GooeyAddSheet(
                         state = addSheet,
                         anchor = anchor,
@@ -290,7 +295,8 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     )
                     // v0.20.0: the drop flies above the sheet and its scrim (below the toasts, no touches).
                     com.basharat.neet.ui.components.DropOverlay(drop, LocalAppColors.current.accent)
-                    com.basharat.neet.ui.today.DaySheet(daySheet, todayVm)
+                    // v0.21.0: Copy Tasks (a Mochi sheet: window overlay, above the day sheet).
+                    com.basharat.neet.ui.today.CopySheetHost(copySheet, todayVm)
                     // v0.18.0: the update sheet (GitHub Releases) and the once-per-launch check.
                     com.basharat.neet.update.UpdateHost()
                     MochiToastHost(toast)

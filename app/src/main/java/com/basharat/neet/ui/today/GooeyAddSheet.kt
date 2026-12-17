@@ -70,14 +70,20 @@ class AddSheetState {
     var target by mutableStateOf<EditTarget?>(null)
         private set
 
-    fun show() {
+    /** v0.21.0: the day a new task starts on (the day sheet's "New Task"); null = today. */
+    var presetDay by mutableStateOf<Long?>(null)
+        private set
+
+    fun show(day: Long? = null) {
         target = null
+        presetDay = day
         open = true
     }
 
     /** v0.14.0: the same sheet, filled with [t] (title, and for a task its day and time). */
     fun edit(t: EditTarget) {
         target = t
+        presetDay = null
         open = true
     }
 
@@ -294,7 +300,7 @@ fun GooeyAddSheet(
                             },
                         ),
                 ) {
-                    AddTaskContent(open = state.open, target = state.target, onClose = { state.hide() }, onAdd = onAdd, onEdit = onEdit, space = space)
+                    AddTaskContent(open = state.open, target = state.target, onClose = { state.hide() }, onAdd = onAdd, onEdit = onEdit, space = space, presetDay = state.presetDay)
                 }
             },
         ) { m, c ->

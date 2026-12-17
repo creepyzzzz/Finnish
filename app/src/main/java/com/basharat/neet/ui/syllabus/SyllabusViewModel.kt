@@ -33,6 +33,10 @@ data class ChapterRowUi(
     val title: String,
     /** Tick time per column, aligned with [SubjectUi.columns]; null = not ticked. */
     val doneAt: ImmutableList<Long?>,
+    /** v0.21.0: a chapter the student added (no NCERT number; can be deleted). */
+    val custom: Boolean = false,
+    /** v0.21.0: the NCERT name, for an NCERT chapter that was renamed (null = not renamed, or added by the student). */
+    val ncertTitle: String? = null,
 ) {
     val columnCount: Int get() = doneAt.size
     val doneCount: Int get() = doneAt.count { it != null }
@@ -60,7 +64,7 @@ data class SubjectUi(
     val progress: Float get() = if (totalSteps == 0) 0f else steps.toFloat() / totalSteps
     /** True when the order is not plain "Class 11 then Class 12 by NCERT number". */
     val customOrder: Boolean get() {
-        val default = chapters.sortedWith(compareBy({ it.classLevel }, { it.number }))
+        val default = chapters.sortedWith(compareBy({ it.classLevel }, { if (it.custom) Int.MAX_VALUE else it.number }))
         return default.map { it.id } != chapters.map { it.id }
     }
 }
@@ -123,6 +127,8 @@ private fun ChapterProgress.toUi() = ChapterRowUi(
     number = chapter.ncertNumber,
     title = chapter.title,
     doneAt = doneAt.toImmutableList(),
+    custom = chapter.custom,
+    ncertTitle = if (chapter.custom) null else com.basharat.neet.data.seed.NcertSyllabus.titleById[chapter.id]?.takeIf { it != chapter.title },
 )
 
 class SyllabusViewModel(private val graph: AppGraph) : ViewModel() {
@@ -163,6 +169,20 @@ class SyllabusViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun resetOrder(subject: Subject) {
         viewModelScope.launch { graph.syllabus.resetOrder(subject) }
+    }
+
+    // v0.21.0: chapters can be renamed; the student can add chapters and delete the ones they added.
+    fun renameChapter(id: String, name: String) {
+        viewModelScope.launch { graph.syllabus.renameChapter(id, name) }
+    }
+
+    /** [afterId]: null = at the end, SyllabusRepository.AT_START = first. */
+    fun addChapter(subject: Subject, name: String, afterId: String?, onAdded: (String) -> Unit = {}) {
+        viewModelScope.launch { graph.syllabus.addChapter(subject, name, afterId)?.let(onAdded) }
+    }
+
+    fun deleteChapter(id: String) {
+        viewModelScope.launch { graph.syllabus.deleteChapter(id) }
     }
 
     // Columns (Edit columns sheet), per subject.

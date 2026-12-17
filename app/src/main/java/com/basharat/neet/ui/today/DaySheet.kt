@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -28,6 +29,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -59,7 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.basharat.neet.ui.components.NeetListCard
-import com.basharat.neet.ui.components.RoundCheck
+import com.basharat.neet.ui.components.rowReorder
 import com.basharat.neet.ui.icons.SFIcon
 import com.basharat.neet.ui.icons.SFIcons
 import com.basharat.neet.ui.theme.LocalSettings
@@ -208,13 +212,14 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
     if (!composed) return
 
     val day = state.day ?: return
-    val tasks by remember(day) { vm.day(day) }.collectAsState(initial = persistentListOf())
+    val tasks by remember(day) { vm.dayTasks(day) }.collectAsState(initial = DayTasksUi())
     val dark = MochiTheme.colorScheme.isDark
     val sheetColor = MochiDefaults.groupedBackground()
     val margin = with(density) { 8.dp.toPx() }
     val radius = with(density) { settings.sheetRadius.dp.toPx() }
     val status = WindowInsets.statusBars
     val nav = WindowInsets.navigationBars
+    val ime = WindowInsets.ime
     val geo = remember { DayGeo() }
     val clip = remember { Path() }
 
@@ -315,7 +320,8 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
             val w = c.maxWidth
             val h = c.maxHeight
             val top = status.getTop(this) + with(density) { 44.dp.toPx() }
-            val bottom = h - max(nav.getBottom(this).toFloat(), margin) - margin
+            // v0.21.0: rides above the keyboard while the inline subtask field is open.
+            val bottom = h - max(max(nav.getBottom(this).toFloat(), ime.getBottom(this).toFloat()), margin) - margin
             val sheetW = (w - margin * 2f).toInt().coerceAtLeast(0)
             val maxH = (bottom - top).toInt().coerceAtLeast(0)
             val p = m.first().measure(Constraints(minWidth = sheetW, maxWidth = sheetW, minHeight = 0, maxHeight = maxH))
@@ -335,21 +341,192 @@ private fun smoothStep(e0: Float, e1: Float, x: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+/** No inline subtask field open in the day sheet. */
+private const val NoSub = -1L
+
+/*
+ * v0.21.0: the day's list is Today's list. Same rows (TaskRow / TaskGroup / SubtaskRow from TodayScreen), same
+ * gestures: tap = tick (badge award, confetti, toast with Undo; a ticked task lingers before it moves to Done), swipe
+ * right = Complete / Not done + Edit, swipe left = Delete (toast with Undo) + Subtask, long press = lift and reorder
+ * (open and done separately; a list drags with its subtasks), list headers expand / collapse, the inline "Add
+ * subtask" field. Edit opens the + sheet (drawn above this sheet since v0.21.0). Unfinished rows keep the Move / Copy
+ * menu; today and upcoming days end with "New Task" (the + sheet set to this day); the header's copy button opens Copy
+ * Tasks for this day.
+ */
 @Composable
-private fun DayContent(day: Long, tasks: ImmutableList<TaskUi>, vm: TodayViewModel, onClose: () -> Unit) {
+private fun DayContent(day: Long, data: DayTasksUi, vm: TodayViewModel, onClose: () -> Unit) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
+    val feedback = MochiTheme.feedback
+    val settings = LocalSettings.current
+    val addSheet = LocalAddSheet.current
+    val copySheet = LocalCopySheet.current
+    val confetti = com.basharat.neet.ui.components.LocalConfetti.current
+    val dayDone = com.basharat.neet.ui.components.LocalDayDone.current
     val today = remember(day) { vm.today() }
     val date = remember(day) { LocalDate.ofEpochDay(day) }
     val future = date.isAfter(today)
-    val open = tasks.filter { !it.done }
-    val done = tasks.filter { it.done }
+    val past = date.isBefore(today)
+    val isToday = day == today.toEpochDay()
+    val tasks = data.all
     val units = tasks.sumOf { t -> (if (t.done) 1.0 else if (t.isList) t.subtasksDone.toDouble() / t.subtasks.size else 0.0) }.toFloat()
     val subtitle = when {
-        tasks.isEmpty() -> if (future) "Nothing planned yet" else "No tasks on this day"
+        tasks.isEmpty() -> if (past) "No tasks on this day" else "Nothing planned yet"
         future -> if (tasks.size == 1) "1 task planned" else "${tasks.size} tasks planned"
         else -> "${com.basharat.neet.data.DayProgress.format(units)} of ${tasks.size} done"
     }
+
+    // ---- Inline "Add subtask" (Return saves and keeps the field; Return on empty closes it).
+    var addTarget by remember(day) { mutableLongStateOf(NoSub) }
+    var draft by remember(day) { mutableStateOf("") }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    fun saveSub(): Boolean {
+        val text = draft.trim()
+        if (text.isEmpty()) return false
+        if (addTarget > 0) vm.addSubtask(addTarget, text)
+        feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
+        draft = ""
+        return true
+    }
+    fun finishSub() {
+        saveSub()
+        addTarget = NoSub
+        focusManager.clearFocus()
+    }
+    fun startSubtask(task: TaskUi) {
+        draft = ""
+        vm.expand(task.id)
+        addTarget = task.id
+    }
+
+    // ---- Ticks: Today's rules (the day's last tick sets the tick free when the sheet shows today).
+    fun finishesWith(id: Long, sub: Long?): Boolean = isToday && tasks.all { t ->
+        if (t.id == id) sub == null || t.subtasks.all { it.id == sub || it.done } else t.done
+    }
+    fun finishDay(sourceId: Long, at: androidx.compose.ui.geometry.Offset): Long {
+        val m = dayDone
+        return if (m != null && m.full) {
+            confetti?.burst(at, com.basharat.neet.ui.components.Burst.Normal, tickSound = true, withParticles = false)
+            m.start(sourceId, at)
+            (com.basharat.neet.ui.components.DayDoneBeats.LingerMs / settings.speed.factor).toLong()
+        } else {
+            confetti?.burst(at, com.basharat.neet.ui.components.Burst.Strong, tickSound = true)
+            m?.startCalm()
+            900L
+        }
+    }
+    fun tickTask(task: TaskUi, at: androidx.compose.ui.geometry.Offset, linger: Boolean = true) {
+        if (finishesWith(task.id, null)) {
+            vm.setDone(task, true, linger = linger, lingerMs = finishDay(task.id, at))
+            return
+        }
+        confetti?.burst(at, com.basharat.neet.ui.components.Burst.Normal, tickSound = true)
+        vm.setDone(task, true, linger = linger)
+    }
+    fun tickSub(task: TaskUi, sub: SubtaskUi, at: androidx.compose.ui.geometry.Offset) {
+        val completesList = !task.done && task.subtasks.all { it.id == sub.id || it.done }
+        if (completesList && finishesWith(task.id, sub.id)) {
+            vm.setSubtaskDone(task, sub, true, lingerMs = finishDay(sub.id, at))
+            return
+        }
+        confetti?.burst(at, if (completesList) com.basharat.neet.ui.components.Burst.Normal else com.basharat.neet.ui.components.Burst.Small, tickSound = true)
+        vm.setSubtaskDone(task, sub, true)
+    }
+    fun editTask(task: TaskUi) {
+        addSheet?.edit(EditTarget(task.id, task.title, task.day.takeIf { it != 0L } ?: day, task.minute, isSub = false))
+    }
+    fun editSub(task: TaskUi, sub: SubtaskUi) {
+        addSheet?.edit(EditTarget(sub.id, sub.title, task.day.takeIf { it != 0L } ?: day, null, isSub = true))
+    }
+
+    // ---- Reorder (the RowReorder lift, like Today): open and done each among themselves.
+    var order by remember(day) { mutableStateOf<List<Long>?>(null) }
+    var doneOrder by remember(day) { mutableStateOf<List<Long>?>(null) }
+    fun ordered(list: ImmutableList<TaskUi>, o: List<Long>?): List<TaskUi> {
+        if (o == null) return list
+        val byId = list.associateBy { it.id }
+        return o.mapNotNull { byId[it] } + list.filter { it.id !in o }
+    }
+    val open = remember(data.open, order) { ordered(data.open, order) }
+    val done = remember(data.done, doneOrder) { ordered(data.done, doneOrder) }
+    LaunchedEffect(data.open) { if (order != null && data.open.map { it.id } == order) order = null }
+    LaunchedEffect(data.done) { if (doneOrder != null && data.done.map { it.id } == doneOrder) doneOrder = null }
+    val openReorder = com.basharat.neet.ui.components.rememberRowReorderState { from, to ->
+        if (from == to) return@rememberRowReorderState
+        val ids = open.map { it.id }.toMutableList()
+        if (from !in ids.indices || to !in ids.indices) return@rememberRowReorderState
+        ids.add(to, ids.removeAt(from))
+        order = ids
+        vm.reorder(ids)
+    }
+    val doneReorder = com.basharat.neet.ui.components.rememberRowReorderState { from, to ->
+        if (from == to) return@rememberRowReorderState
+        val ids = done.map { it.id }.toMutableList()
+        if (from !in ids.indices || to !in ids.indices) return@rememberRowReorderState
+        ids.add(to, ids.removeAt(from))
+        doneOrder = ids
+        vm.reorder(ids)
+    }
+    val liftColor = MochiListDefaults.colors().container
+    val liftShape = ui.feice.mochi.shape.MochiRoundedRectangle(com.basharat.neet.ui.components.cardCorner())
+
+    @Composable
+    fun Item(task: TaskUi, index: Int, rows: com.basharat.neet.ui.components.RowReorderState, swipeDone: Boolean) {
+        CompositionLocalProvider(
+            com.basharat.neet.ui.components.LocalRowLift provides remember(rows, task.id) { com.basharat.neet.ui.components.RowLift { rows.isActive(task.id) } },
+        ) {
+            Column(
+                Modifier.rowReorder(rows, task.id, index, liftColor, liftShape, enabled = addTarget == NoSub),
+            ) {
+                val accessory: (@Composable () -> Unit)? = if (!task.done) ({ MoveMenu(task, day, today, vm) }) else null
+                val editor: (@Composable () -> Unit)? = if (addTarget == task.id) ({
+                    QuickAddRow(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        onReturn = { if (!saveSub()) finishSub() },
+                        onFocusLost = { if (draft.isBlank()) addTarget = NoSub },
+                    )
+                }) else null
+                if (task.isList || editor != null) {
+                    TaskGroup(
+                        task = task,
+                        editor = editor,
+                        onToggleExpand = { vm.toggleExpanded(task) },
+                        onDoneAll = if (swipeDone && !task.done) ({ at -> tickTask(task, at, linger = false) }) else null,
+                        onReopen = if (task.done) ({ feedback.toggle(false); vm.reopen(task) }) else null,
+                        onEdit = { editTask(task) },
+                        onDelete = { vm.delete(task.id) },
+                        onStartSubtask = { startSubtask(task) },
+                        onTickSub = { sub, at -> tickSub(task, sub, at) },
+                        onUntickSub = { sub ->
+                            feedback.toggle(false)
+                            vm.setSubtaskDone(task, sub, false)
+                        },
+                        onEditSub = { sub -> editSub(task, sub) },
+                        onDeleteSub = { sub -> vm.delete(sub.id) },
+                        onReorderSubs = { ids -> vm.reorder(ids) },
+                        accessory = accessory,
+                    )
+                } else {
+                    TaskRow(
+                        task = task,
+                        onTick = { at -> tickTask(task, at) },
+                        onUntick = {
+                            feedback.toggle(false)
+                            vm.setDone(task, false)
+                        },
+                        onSwipeDone = if (swipeDone) ({ at -> tickTask(task, at, linger = false) }) else null,
+                        onReopen = { feedback.toggle(false); vm.reopen(task) },
+                        onEdit = { editTask(task) },
+                        onDelete = { vm.delete(task.id) },
+                        onAddSubtask = if (!task.done) ({ startSubtask(task) }) else null,
+                        accessory = accessory,
+                    )
+                }
+            }
+        }
+    }
+
     Column(
         Modifier
             .fillMaxWidth()
@@ -372,45 +549,54 @@ private fun DayContent(day: Long, tasks: ImmutableList<TaskUi>, vm: TodayViewMod
                 )
                 Text("${date.format(LongDate)} · $subtitle", style = styles.subhead, color = cs.onSurfaceVariant, maxLines = 2)
             }
+            if (tasks.isNotEmpty() && copySheet != null) {
+                // v0.21.0: copy some or all of this day's tasks to another day.
+                MochiBarIconButton(onClick = { copySheet.show(day) }, modifier = Modifier.semantics { contentDescription = "Copy tasks" }) {
+                    SFIcon(SFIcons.DocOnDoc, size = 18.dp)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             MochiBarIconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = "Close" }) {
                 SFIcon(SFIcons.Xmark, size = 18.dp)
             }
         }
-        if (tasks.isEmpty()) {
+        if (tasks.isEmpty() && past) {
             Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (future) "Plan something with + and pick this day." else "Nothing was planned.",
-                    style = styles.subhead,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 2,
-                )
-            }
-        }
-        // v0.19.0: today's last tick here sets the tick free too; it swims to this mark (above the Done list).
-        val isToday = day == today.toEpochDay()
-        val finishes: (Long, Long?) -> Boolean = { id, sub ->
-            isToday && tasks.all { t ->
-                if (t.id == id) sub == null || t.subtasks.all { it.id == sub || it.done } else t.done
+                Text("Nothing was planned.", style = styles.subhead, color = cs.onSurfaceVariant, maxLines = 2)
             }
         }
         if (isToday && open.isEmpty() && done.isNotEmpty()) {
             com.basharat.neet.ui.components.AllDoneBlock("sheet", priority = 1, compact = true)
         }
-        if (open.isNotEmpty()) {
-            MochiListSectionHeader(if (future) "Planned" else "Not done")
-            NeetListCard {
-                open.forEach { t -> DayTaskRows(t, day, today, vm, finishes) }
+        // Today and upcoming days: "New Task" at the end of the list (the + sheet, already set to this day).
+        val newTask: (@Composable () -> Unit)? = if (!past && addSheet != null) ({
+            AddSubtaskRow(
+                onClick = { addSheet.show(day) },
+                label = "New Task",
+                inset = ((MochiListDefaults.LeadingSize - 24.dp) / 2).coerceAtLeast(0.dp),
+            )
+        }) else null
+        if (open.isNotEmpty() || newTask != null) {
+            if (open.isNotEmpty()) MochiListSectionHeader(if (future) "Planned" else "Not done")
+            val dividers = remember { com.basharat.neet.ui.components.SegmentDividers() }
+            CompositionLocalProvider(com.basharat.neet.ui.components.LocalSegmentDividers provides dividers) {
+                NeetListCard(showDividers = !openReorder.isDragging && !dividers.hidden) {
+                    open.forEachIndexed { i, t -> key(t.id) { Item(t, i, openReorder, swipeDone = true) } }
+                    newTask?.invoke()
+                }
             }
         }
-        if (done.isNotEmpty()) {
+        if (done.isNotEmpty() && settings.showCompleted) {
             MochiListSectionHeader("Done")
-            NeetListCard {
-                done.forEach { t -> DayTaskRows(t, day, today, vm, finishes) }
+            val dividers = remember { com.basharat.neet.ui.components.SegmentDividers() }
+            CompositionLocalProvider(com.basharat.neet.ui.components.LocalSegmentDividers provides dividers) {
+                NeetListCard(showDividers = !doneReorder.isDragging && !dividers.hidden) {
+                    done.forEachIndexed { i, t -> key(t.id) { Item(t, i, doneReorder, swipeDone = false) } }
+                }
             }
         }
-        // v0.15.0: past days COPY every unfinished task at once (the past day keeps its originals and its count; an
-        // upcoming day can pull its plan forward one by one, which moves).
-        if (open.isNotEmpty() && !future) {
+        // v0.15.0: past days COPY every unfinished task at once (the past day keeps its originals and its count).
+        if (open.isNotEmpty() && past) {
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MochiButton(
@@ -433,94 +619,37 @@ private fun DayContent(day: Long, tasks: ImmutableList<TaskUi>, vm: TodayViewMod
     }
 }
 
-/** One task in the day sheet (tap the circle or the row = tick), its time, a move menu, then its subtasks. */
+/**
+ * The Move / Copy menu on an unfinished row (v0.14.0 / v0.15.0): from a past day it COPIES to Today / Tomorrow (the
+ * past day stays as it was); from today or an upcoming day it moves.
+ */
 @Composable
-private fun DayTaskRows(task: TaskUi, day: Long, today: LocalDate, vm: TodayViewModel, finishes: (Long, Long?) -> Boolean) {
-    val dayDone = com.basharat.neet.ui.components.LocalDayDone.current
-    val checkAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-    fun centre(): androidx.compose.ui.geometry.Offset {
-        val c = checkAt[0]?.takeIf { it.isAttached } ?: return androidx.compose.ui.geometry.Offset.Unspecified
-        return c.localToRoot(androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f))
-    }
-    /** The day's last tick: the full moment (or the calm fade-in). */
-    fun startMoment(id: Long, at: androidx.compose.ui.geometry.Offset) {
-        val m = dayDone ?: return
-        if (m.full) m.start(id, at) else m.startCalm()
-    }
+private fun MoveMenu(task: TaskUi, day: Long, today: LocalDate, vm: TodayViewModel) {
     val cs = MochiTheme.colorScheme
-    val styles = MochiTheme.textStyles
     var menu by remember { mutableStateOf(false) }
-    val feedback = MochiTheme.feedback
     val tomorrow = today.plusDays(1)
-    // v0.15.0: from a past day the menu COPIES (the past day stays as it was); from an upcoming day it moves.
     val past = day < today.toEpochDay()
     val verb = if (past) "Copy" else "Move"
     val targets = buildList {
         if (day != today.toEpochDay()) add("Today" to today)
         if (day != tomorrow.toEpochDay()) add("Tomorrow" to tomorrow)
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(remember { MutableInteractionSource() }, indication = null) {
-                if (!task.done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
-                if (!task.done && finishes(task.id, null)) startMoment(task.id, centre())
-                vm.setDoneQuiet(task.id, !task.done)
-            }
-            .padding(start = MochiListDefaults.RowPadding, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    if (targets.isEmpty()) return
+    MochiIconDropdown(
+        expanded = menu,
+        onExpandedChange = { menu = it },
+        items = kotlinx.collections.immutable.persistentListOf(
+            *targets.map { (label, d) ->
+                MochiItem(
+                    "$verb to $label",
+                    icon = { t -> SFIcon(if (past) SFIcons.DocOnDoc else if (label == "Today") SFIcons.ArrowTurnDownRight else SFIcons.Sunrise, tint = t, size = 18.dp) },
+                    onClick = { if (past) vm.copyTo(listOf(task.id), d) else vm.moveTo(listOf(task.id), d) },
+                )
+            }.toTypedArray(),
+        ),
+        onItemClick = { menu = false },
+        modifier = Modifier.semantics { contentDescription = "$verb ${task.title}" },
     ) {
-        RoundCheck(checked = task.done, size = 22.dp, handoffId = task.id, modifier = Modifier.onPlaced { checkAt[0] = it })
-        Spacer(Modifier.width(MochiListDefaults.LeadingGap))
-        Column(Modifier.weight(1f)) {
-            Text(task.title, style = styles.body, color = if (task.done) cs.onSurfaceVariant else cs.onSurface, maxLines = 3)
-            val meta = buildString {
-                task.minute?.let { append(timeLabel(it)) }
-                if (task.isList) {
-                    if (isNotEmpty()) append(" · ")
-                    append("${task.subtasksDone}/${task.subtasks.size}")
-                }
-            }
-            if (meta.isNotEmpty()) Text(meta, style = styles.footnote, color = cs.onSurfaceVariant, maxLines = 1)
-        }
-        if (!task.done && targets.isNotEmpty()) {
-            // Mochi's menu: move this one to Today or Tomorrow.
-            MochiIconDropdown(
-                expanded = menu,
-                onExpandedChange = { menu = it },
-                items = kotlinx.collections.immutable.persistentListOf(
-                    *targets.map { (label, d) ->
-                        MochiItem(
-                            "$verb to $label",
-                            icon = { t -> SFIcon(if (past) SFIcons.DocOnDoc else if (label == "Today") SFIcons.ArrowTurnDownRight else SFIcons.Sunrise, tint = t, size = 18.dp) },
-                            onClick = { if (past) vm.copyTo(listOf(task.id), d) else vm.moveTo(listOf(task.id), d) },
-                        )
-                    }.toTypedArray(),
-                ),
-                onItemClick = { menu = false },
-                modifier = Modifier.semantics { contentDescription = "$verb ${task.title}" },
-            ) {
-                SFIcon(if (past) SFIcons.DocOnDoc else SFIcons.ArrowTurnDownRight, tint = cs.primary, size = 18.dp)
-            }
-        }
-    }
-    task.subtasks.forEach { sub ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clickable(remember { MutableInteractionSource() }, indication = null) {
-                    if (!sub.done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
-                    if (!sub.done && !task.done && finishes(task.id, sub.id)) startMoment(sub.id, androidx.compose.ui.geometry.Offset.Unspecified)
-                    vm.setDoneQuiet(sub.id, !sub.done)
-                }
-                .padding(start = MochiListDefaults.RowPadding + 34.dp, end = MochiListDefaults.RowPadding, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RoundCheck(checked = sub.done, size = 18.dp, color = cs.primary, handoffId = sub.id)
-            Spacer(Modifier.width(10.dp))
-            Text(sub.title, style = styles.subhead, color = if (sub.done) cs.onSurfaceVariant else cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+        SFIcon(if (past) SFIcons.DocOnDoc else SFIcons.ArrowTurnDownRight, tint = cs.primary, size = 18.dp)
     }
 }

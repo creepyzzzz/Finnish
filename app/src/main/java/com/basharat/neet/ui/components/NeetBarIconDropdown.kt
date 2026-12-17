@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.collections.immutable.ImmutableList
 import ui.feice.mochi.basic.BarFlex
 import ui.feice.mochi.basic.LocalBarControlGlass
@@ -60,4 +62,33 @@ fun NeetBarIconDropdown(
             Box(contentAlignment = Alignment.Center) { icon() }
         }
     }
+}
+
+/**
+ * v0.21.0: the app's ··· bar menu (the Syllabus menu's behaviour: Settings > Menus open / Open with, iOS item layout,
+ * aligned to the end), shared by Today and the chapter page.
+ */
+@Composable
+fun NeetBarMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    items: ImmutableList<MochiItem>,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    val settings = com.basharat.neet.ui.theme.LocalSettings.current
+    NeetBarIconDropdown(
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        items = items,
+        onItemClick = {},
+        modifier = modifier.semantics { contentDescription = description },
+        behavior = ui.feice.mochi.basic.MochiDropdownDefaults.behavior(
+            openMode = if (settings.menuStyle == com.basharat.neet.data.settings.MenuStyle.Wrap) ui.feice.mochi.basic.MochiOpenMode.Cover else ui.feice.mochi.basic.MochiOpenMode.Detach,
+            trigger = if (settings.menuTrigger == com.basharat.neet.data.settings.MenuTrigger.Press) ui.feice.mochi.basic.MochiTrigger.Press else ui.feice.mochi.basic.MochiTrigger.LongPress,
+            pressStyle = ui.feice.mochi.basic.MochiPressStyle.Grow,
+            itemLayout = ui.feice.mochi.basic.MochiItemLayout.Ios,
+            align = ui.feice.mochi.basic.MochiAlign.End,
+        ),
+    ) { com.basharat.neet.ui.icons.SFIcon(com.basharat.neet.ui.icons.SFIcons.Ellipsis) }
 }

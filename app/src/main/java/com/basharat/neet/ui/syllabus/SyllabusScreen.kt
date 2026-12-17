@@ -148,10 +148,13 @@ fun SyllabusScreen(
     val hScroll = remember(subject) { ScrollState(0) }
     var menu by remember { mutableStateOf(false) }
     val columnsSheet = rememberMochiSheetState()
+    // v0.21.0: chapters can be added (and renamed / deleted on Edit Chapters or the chapter page).
+    val chapterSheet = rememberMochiSheetState()
     val menuItems = remember(subject) {
         persistentListOf(
-            MochiItem("Reorder chapters", icon = { tint -> SFIcon(SFIcons.ArrowUpArrowDown, tint = tint, size = 20.dp) }, onClick = { nav.push(Routes.order(subject)) }),
-            MochiItem("Edit columns", icon = { tint -> SFIcon(SFIcons.Columns, tint = tint, size = 20.dp) }, onClick = { columnsSheet.show() }),
+            MochiItem("Add Chapter", icon = { tint -> SFIcon(SFIcons.Plus, tint = tint, size = 20.dp) }, onClick = { chapterSheet.show() }),
+            MochiItem("Edit Chapters", icon = { tint -> SFIcon(SFIcons.ArrowUpArrowDown, tint = tint, size = 20.dp) }, onClick = { nav.push(Routes.order(subject)) }),
+            MochiItem("Edit Columns", icon = { tint -> SFIcon(SFIcons.Columns, tint = tint, size = 20.dp) }, onClick = { columnsSheet.show() }),
         )
     }
     val settings = LocalSettings.current
@@ -172,6 +175,7 @@ fun SyllabusScreen(
     // The guide and tips wait while the ··· menu or the Edit columns sheet is up (v0.9.0).
     com.basharat.neet.ui.guide.GuideBlocker("syllabusMenu", menu)
     com.basharat.neet.ui.guide.GuideBlocker("columnsSheet", columnsSheet.isVisible)
+    com.basharat.neet.ui.guide.GuideBlocker("chapterSheet", chapterSheet.isVisible)
 
     SyllabusCelebrations(vm, toast)
 
@@ -241,7 +245,7 @@ fun SyllabusScreen(
                     items = menuItems,
                     onItemClick = {},
                     modifier = Modifier
-                        .semantics { contentDescription = "Edit order or columns" }
+                        .semantics { contentDescription = "Edit chapters or columns" }
                         .guideTarget(guide, com.basharat.neet.ui.guide.Targets.Menu),
                     behavior = MochiDropdownDefaults.behavior(
                         openMode = if (settings.menuStyle == MenuStyle.Wrap) MochiOpenMode.Cover else MochiOpenMode.Detach,
@@ -313,6 +317,7 @@ fun SyllabusScreen(
     }
 
     ColumnsSheet(state = columnsSheet, subject = subject, columns = columns, vm = vm, toast = toast)
+    ui?.let { AddChapterSheet(state = chapterSheet, subject = subject, chapters = it.chapters, vm = vm, toast = toast) }
 }
 
 private fun LazyListScope.chapterSection(
@@ -635,7 +640,8 @@ private fun GridRow(
             verticalAlignment = Alignment.Top,
         ) {
             Text(
-                text = row.number.toString(),
+                // v0.21.0: a chapter the student added has no NCERT number; a dot marks it as theirs.
+                text = if (row.custom) "•" else row.number.toString(),
                 style = AppType.rounded(13.sp).copy(fontFeatureSettings = Tabular),
                 color = cs.onSurfaceVariant,
                 maxLines = 1,

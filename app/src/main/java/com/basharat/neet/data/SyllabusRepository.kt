@@ -5,6 +5,7 @@ import com.basharat.neet.data.db.CellTickEntity
 import com.basharat.neet.data.db.ChapterEntity
 import com.basharat.neet.data.db.ColumnEntity
 import com.basharat.neet.data.db.NeetDatabase
+import com.basharat.neet.data.seed.NcertSyllabus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
@@ -68,12 +69,65 @@ class SyllabusRepository(
         db.withTransaction { orderedIds.forEachIndexed { i, id -> dao.setSortOrder(id, i + 1) } }
     }
 
-    /** Back to NCERT order: Class 11 by chapter number, then Class 12. */
+    /**
+     * Back to NCERT order: Class 11 by chapter number, then Class 12. v0.21.0: chapters the student added go to the
+     * end of their class, in the order they had.
+     */
     suspend fun resetOrder(subject: Subject) {
         db.withTransaction {
-            dao.chaptersOf(subject).forEach { c -> dao.setSortOrder(c.id, (c.classLevel - 11) * 100 + c.ncertNumber) }
+            val all = dao.chaptersOf(subject)
+            all.filter { !it.custom }.forEach { c -> dao.setSortOrder(c.id, (c.classLevel - 11) * 1000 + c.ncertNumber) }
+            all.filter { it.custom }.groupBy { it.classLevel }.forEach { (level, list) ->
+                list.forEachIndexed { i, c -> dao.setSortOrder(c.id, (level - 11) * 1000 + CUSTOM_RESET_BASE + i) }
+            }
         }
     }
+
+    // ---- v0.21.0: rename, add and delete chapters.
+
+    /**
+     * Renames chapter [id]. A blank name puts an NCERT chapter back to its NCERT name (a chapter the student added
+     * keeps its name). Ticks are untouched.
+     */
+    suspend fun renameChapter(id: String, name: String) {
+        val clean = name.trim().take(MAX_CHAPTER_NAME)
+        db.withTransaction {
+            val c = dao.chapter(id) ?: return@withTransaction
+            val title = clean.ifEmpty { if (c.custom) "" else NcertSyllabus.titleById[id].orEmpty() }
+            if (title.isNotEmpty() && title != c.title) dao.setChapterTitle(id, title)
+        }
+    }
+
+    /**
+     * Adds a chapter the student names to [subject], placed right after [afterId] (null = at the end;
+     * [AT_START] = first). It takes the class of the chapter before it (the first chapter's class at the start), so
+     * the grid's class headers stay right. The subject's order is rewritten 1..n. Returns the new id, or null.
+     */
+    suspend fun addChapter(subject: Subject, name: String, afterId: String?): String? {
+        val clean = name.trim().take(MAX_CHAPTER_NAME)
+        if (clean.isEmpty()) return null
+        return db.withTransaction {
+            val list = dao.chaptersOf(subject).toMutableList()
+            if (list.count { it.custom } >= MAX_CUSTOM_CHAPTERS) return@withTransaction null
+            val at = when (afterId) {
+                null -> list.size
+                AT_START -> 0
+                else -> list.indexOfFirst { it.id == afterId }.let { if (it < 0) list.size else it + 1 }
+            }
+            val level = (if (at > 0) list.getOrNull(at - 1) else list.firstOrNull())?.classLevel ?: 11
+            val id = newChapterId()
+            val chapter = ChapterEntity(id = id, subject = subject, classLevel = level, ncertNumber = 0, title = clean, sortOrder = 0, custom = true)
+            dao.insertChapter(chapter)
+            list.add(at, chapter)
+            list.forEachIndexed { i, c -> dao.setSortOrder(c.id, i + 1) }
+            id
+        }
+    }
+
+    /** Deletes a chapter the student added, with its ticks. NCERT chapters are never deleted. */
+    suspend fun deleteChapter(id: String): Boolean = dao.deleteCustomChapter(id) > 0
+
+    private fun newChapterId(): String = "cus_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
     // Columns are per subject.
 
@@ -108,6 +162,11 @@ class SyllabusRepository(
     }
 
     companion object {
+        /** [addChapter]'s afterId for "At the start". */
+        const val AT_START = "<start>"
+        const val MAX_CHAPTER_NAME = 60
+        const val MAX_CUSTOM_CHAPTERS = 40
+        private const val CUSTOM_RESET_BASE = 500
         const val MAX_COLUMN_NAME = 16
         const val MAX_COLUMNS = 12
     }

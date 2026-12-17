@@ -97,4 +97,7 @@ object NcertSyllabus {
         book("phy", PHYSICS, 11, physics11) + book("phy", PHYSICS, 12, physics12) +
             book("che", CHEMISTRY, 11, chemistry11) + book("che", CHEMISTRY, 12, chemistry12) +
             bio(11, biology11) + bio(12, biology12)
+
+    /** v0.21.0: the NCERT name of a chapter id (for "leave empty for the NCERT name" after a rename). */
+    val titleById: Map<String, String> by lazy { chapters.associate { it.id to it.title } }
 }

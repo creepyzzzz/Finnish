@@ -1,6 +1,7 @@
 package com.basharat.neet.ui.syllabus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +49,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import ui.feice.mochi.basic.MochiBarIconButton
 import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.rememberMochiSheetState
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.Text
@@ -69,19 +71,24 @@ import ui.feice.mochi.theme.MochiTheme
 private val ShapeLifted = MochiRoundedRectangle(16.dp)
 
 /*
- * Edit order page: put a subject's chapters in the sequence the coaching batch teaches them.
+ * Edit Chapters page (v0.21.0; "Edit order" before): put a subject's chapters in the sequence the coaching batch
+ * teaches them, rename any chapter (tap it), add chapters (the batch teaches a topic on its own, e.g. "Basic Maths")
+ * and delete the ones you added (trash button).
  * One list per subject; Class 11 and 12 chapters can be mixed freely (the grid then groups each run by class).
  * Drag with the handle right away, or hold anywhere on a row. The list scrolls by itself near the edges.
  * Saved to Room when a drag ends.
  */
 @Composable
-fun EditOrderScreen(subject: Subject) {
+fun EditOrderScreen(subject: Subject, toast: ui.feice.mochi.basic.MochiToastState? = null) {
     val vm = syllabusViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val ui = state.subject(subject)
     val items = remember { mutableStateListOf<ChapterRowUi>() }
     var dragging by remember { mutableStateOf(false) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    val addSheet = rememberMochiSheetState()
     val haptic = MochiTheme.haptic
     val feedback = MochiTheme.feedback
     val cs = MochiTheme.colorScheme
@@ -130,8 +137,8 @@ fun EditOrderScreen(subject: Subject) {
             ) {
                 item(key = "intro", contentType = "intro") {
                     Text(
-                        text = "Put chapters in the order your batch teaches them. Drag the handle, or hold a row and drag. " +
-                            "Class 11 and 12 can be mixed.",
+                        text = "Put chapters in the order your batch teaches them: drag the handle, or hold a row and drag. " +
+                            "Tap a chapter to rename it.",
                         style = MochiTheme.textStyles.subhead,
                         color = cs.onSurfaceVariant,
                         maxLines = 6,
@@ -149,7 +156,16 @@ fun EditOrderScreen(subject: Subject) {
                             accent = color,
                             rowDrag = Modifier.longPressDraggableHandle(onDragStarted = { started() }, onDragStopped = { stopped() }),
                             handleDrag = Modifier.draggableHandle(onDragStarted = { started() }, onDragStopped = { stopped() }),
+                            onTap = { renaming = row.id },
+                            onDelete = if (row.custom) ({ deleting = row.id }) else null,
                         )
+                    }
+                }
+                item(key = "add", contentType = "add") {
+                    Column(Modifier.padding(top = 28.dp)) {
+                        NeetListSection {
+                            MochiListButton(text = "Add Chapter", onClick = { addSheet.show() })
+                        }
                     }
                 }
                 item(key = "reset", contentType = "reset") {
@@ -161,7 +177,7 @@ fun EditOrderScreen(subject: Subject) {
                 }
             }
             MochiTitleBar(
-                title = "${subject.title} order",
+                title = "${subject.title} Chapters",
                 navigationIcon = { MochiBackButton() },
                 background = LocalPageVeil.current,
                 backgroundProgress = {
@@ -175,12 +191,15 @@ fun EditOrderScreen(subject: Subject) {
         visible = confirmReset,
         onDismissRequest = { confirmReset = false },
         title = "Reset ${subject.title} order?",
-        message = "Chapters go back to NCERT order. Your ticks stay as they are.",
+        message = "Chapters go back to NCERT order; ones you added go to the end of their class. Your ticks stay as they are.",
         actions = persistentListOf(
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
             MochiDialogAction("Reset", MochiDialogActionRole.Destructive) { vm.resetOrder(subject) },
         ),
     )
+    ChapterRenameDialog(chapter = renaming?.let { id -> ui?.chapters?.firstOrNull { it.id == id } }, vm = vm, onDismiss = { renaming = null })
+    ChapterDeleteDialog(chapter = deleting?.let { id -> ui?.chapters?.firstOrNull { it.id == id } }, vm = vm, toast = toast, onDismiss = { deleting = null })
+    ui?.let { AddChapterSheet(state = addSheet, subject = subject, chapters = it.chapters, vm = vm, toast = toast) }
 }
 
 /** One draggable chapter row, drawn as a segment of a grouped card (rounded at the ends, hairline between). */
@@ -194,6 +213,8 @@ private fun OrderRow(
     accent: Color,
     rowDrag: Modifier,
     handleDrag: Modifier,
+    onTap: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -226,6 +247,12 @@ private fun OrderRow(
                 }
             }
             .then(rowDrag)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = remember(colors.highlight) { com.basharat.neet.ui.components.RowHighlight(colors.highlight) },
+                onClickLabel = "Rename",
+                onClick = onTap,
+            )
             .heightIn(min = 56.dp)
             .padding(start = MochiListDefaults.RowPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -247,12 +274,32 @@ private fun OrderRow(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "Class ${row.classLevel} · NCERT ch. ${row.number}",
+                text = when {
+                    row.custom -> "Class ${row.classLevel} · Added by you"
+                    row.ncertTitle != null -> "Class ${row.classLevel} · NCERT ch. ${row.number} · ${row.ncertTitle}"
+                    else -> "Class ${row.classLevel} · NCERT ch. ${row.number}"
+                },
                 style = styles.footnote,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (onDelete != null) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "Delete",
+                        onClick = onDelete,
+                    )
+                    .semantics { contentDescription = "Delete ${row.title}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                SFIcon(SFIcons.TrashFill, tint = ui.feice.mochi.ios.LocalIosPalette.current.red, size = 19.dp)
+            }
         }
         Box(
             modifier = Modifier

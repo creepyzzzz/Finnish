@@ -1,5 +1,6 @@
 package com.basharat.neet.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -19,6 +20,12 @@ data class ChapterEntity(
     val ncertNumber: Int,
     val title: String,
     val sortOrder: Int,
+    /**
+     * v0.21.0 (DB v5): a chapter the student added (a topic the batch teaches on its own, e.g. "Basic Maths").
+     * Id `cus_<random>`, ncertNumber 0, classLevel = the class of the chapter it was placed after. Only these can be
+     * deleted. NCERT chapters can be renamed (their [title] changes; the NCERT name stays in NcertSyllabus).
+     */
+    @ColumnInfo(defaultValue = "0") val custom: Boolean = false,
 )
 
 /**
