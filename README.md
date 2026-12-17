@@ -41,6 +41,14 @@ The day's last tick lifts off its badge, becomes Tickfish and swims home. Today'
 
 [▶ Watch with sound](docs/media/tick-swims-free.mp4)
 
+### The drop
+
+Press Return and the task you typed becomes a drop. It falls into that day's tile, and the tile fills a little.
+
+<img src="docs/media/the-drop.gif" width="300" alt="A typed task turns into a drop that falls from the add sheet into today's tile on the date wheel">
+
+[▶ Watch with sound](docs/media/the-drop.mp4)
+
 ### Badge tick
 
 Every tick is a small award: a lift, a turn, a soft landing, and a click right as the tick draws.

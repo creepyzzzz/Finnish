@@ -156,6 +156,10 @@ fun GooeyAddSheet(
     val sheetColor = glass?.fallbackColor(dark)?.let { it.copy(alpha = max(it.alpha, 0.97f)) } ?: MochiDefaults.sheetBackground()
     val glyphColor = MochiTheme.colorScheme.onSurface
     val renderer = rememberMochiMetaballRenderer()
+    // v0.20.0: the drop's neck (the sheet's edge pulled up after the rising pill), its own metaball under the form.
+    val neckRenderer = rememberMochiMetaballRenderer()
+    val drop = com.basharat.neet.ui.components.LocalDrop.current
+    val pillColor = ui.feice.mochi.list.MochiListDefaults.colors().container
     val ime = WindowInsets.ime
     val status = WindowInsets.statusBars
     val margin = with(density) { 10.dp.toPx() }
@@ -181,6 +185,8 @@ fun GooeyAddSheet(
         val r = androidx.compose.ui.util.lerp(a.right, t.right, sides.value)
         var tp = androidx.compose.ui.util.lerp(a.top, t.top, top.value) + d
         val bt = androidx.compose.ui.util.lerp(a.bottom, t.bottom, bottom.value) + d
+        // v0.20.0: after a drop pinches off, the edge recoils with one small wobble.
+        if (drop != null && sides.value > 0.98f) tp += drop.recoil()
         tp = min(tp, bt - a.height * 0.6f)
         return Rect(min(l, r - 1f), tp, max(r, l + 1f), bt)
     }
@@ -213,6 +219,17 @@ fun GooeyAddSheet(
                 MochiMetaballFrame(a = MochiBlob(a, a.height / 2f), b = MochiBlob(b, br), fuse = fuse, blend = 0f),
                 MochiMetaballColors(buttonColor, lerp(buttonColor, sheetColor, smooth(0.15f, 0.7f, sides.value)), Color.Transparent),
             )
+            if (drop != null && sides.value > 0.98f) {
+                // The sheet is drawn in the + button's colour (its frame has blend 0), so the neck uses it too.
+                val face = buttonColor
+                drop.forEachNeck { bump, pill, corner, fuse ->
+                    drawMochiMetaball(
+                        neckRenderer,
+                        MochiMetaballFrame(a = MochiBlob(bump, bump.width / 2f), b = MochiBlob(pill, corner), fuse = fuse, blend = 1f),
+                        MochiMetaballColors(face, pillColor, Color.Transparent),
+                    )
+                }
+            }
             // The + on the button turns into a close x.
             val c = a.center
             val arm = a.height * 0.17f
@@ -296,6 +313,7 @@ fun GooeyAddSheet(
             val left = margin
             val topY = bottomLimit - p.height
             geo.target = Rect(left, topY, left + p.width, bottomLimit)
+            drop?.sheet = if (state.open) geo.target else Rect.Zero
             layout(w, h) { p.place(left.toInt(), topY.toInt()) }
         }
     }

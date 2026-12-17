@@ -277,11 +277,18 @@ private fun ActivityGrid(
             }
         }
         // Today's fill follows the ticks on a spring; a pulse ring goes out on each new tick.
-        val fill by animateFloatAsState(
-            todayFraction,
-            if (reduce) snap() else spring(dampingRatio = 0.8f, stiffness = 260f),
-            label = "todayFill",
-        )
+        // v0.20.0: a task added to today: the fill waits for its drop to land (Drop.kt), then settles.
+        val dropM = com.basharat.neet.ui.components.LocalDrop.current
+        val fillAnim = remember { androidx.compose.animation.core.Animatable(todayFraction) }
+        LaunchedEffect(todayFraction, reduce) {
+            if (reduce) {
+                fillAnim.snapTo(todayFraction)
+                return@LaunchedEffect
+            }
+            val land = dropM?.landDelayMs(todayEpochDay) ?: 0L
+            if (land > 0L) kotlinx.coroutines.delay(land)
+            fillAnim.animateTo(todayFraction, spring(dampingRatio = 0.8f, stiffness = 260f))
+        }
         val pulse = remember { Animatable(1f) }
         val lastDone = remember { intArrayOf(todayDone) }
         LaunchedEffect(todayDone) {
@@ -302,6 +309,50 @@ private fun ActivityGrid(
         val plan by rememberUpdatedState(planned)
         val open by rememberUpdatedState(onOpen)
         val lastIndex = todayIndex + (6 - todayDow) // v0.14.0: the rest of this week is drawn too (upcoming days)
+        val cellPx = with(androidx.compose.ui.platform.LocalDensity.current) { cell.toPx() }
+        val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { CellGap.toPx() }
+        val gridH = with(androidx.compose.ui.platform.LocalDensity.current) { height.toPx() }
+        val gridW = with(androidx.compose.ui.platform.LocalDensity.current) { width.toPx() }
+        if (dropM != null) {
+            // v0.20.0: where each day's square is, for the drop. Days not on the grid: off its right / left edge.
+            val target = remember(weeks, todayIndex, todayDow, cellPx, gapPx, activity.firstDay, corner) {
+                object : com.basharat.neet.ui.components.DropTarget {
+                    override fun locate(day: Long, out: com.basharat.neet.ui.components.DropSpot): Boolean {
+                        val co = coords[0] ?: return false
+                        if (!co.isAttached) return false
+                        val index = (day - activity.firstDay).toInt()
+                        val first = todayIndex - todayDow - (weeks - 1) * 7
+                        if (index < first || index > lastIndex) {
+                            val side = if (index > lastIndex) 1 else -1
+                            // Above the squares, so it leaves over the grid, not through it.
+                            out.land = co.localToWindow(Offset(if (side > 0) gridW + cellPx * 2f else -cellPx * 2f, -cellPx * 1.5f))
+                            out.rect = androidx.compose.ui.geometry.Rect(out.land, Size(cellPx, cellPx))
+                            out.side = side
+                            out.onLiquid = false
+                            out.valid = true
+                            return true
+                        }
+                        val rel = index - first
+                        val col = rel / 7
+                        val row = rel % 7
+                        val step = cellPx + gapPx
+                        val tl = co.localToWindow(Offset(col * step, row * step))
+                        out.rect = androidx.compose.ui.geometry.Rect(tl, Size(cellPx, cellPx))
+                        out.corner = cellPx * corner
+                        // Lands low in the square, where its fill rises from.
+                        out.land = Offset(tl.x + cellPx / 2f, tl.y + cellPx * 0.72f)
+                        out.onLiquid = false
+                        out.side = 0
+                        out.valid = true
+                        return true
+                    }
+                }
+            }
+            androidx.compose.runtime.DisposableEffect(dropM, target) {
+                dropM.register(target)
+                onDispose { dropM.unregister(target) }
+            }
+        }
 
         Canvas(
             Modifier
@@ -349,15 +400,33 @@ private fun ActivityGrid(
                 for (row in 0 until 7) {
                     val index = indexOf(col, row, weeks, todayIndex, todayDow)
                     if (hidden != null && hidden == activity.firstDay + index) continue
+                    // v0.20.0: a drop landing in this square: it presses in a touch and fills a little from the bottom.
+                    val dayKey = activity.firstDay + index
+                    val pr = dropM?.press(dayKey) ?: 1f
+                    val since = dropM?.since(dayKey) ?: -1f
                     if (index in (todayIndex + 1)..lastIndex) {
                         // v0.14.0: upcoming days of this week: a hairline cell, with a quiet fill when tasks are planned.
-                        val x0 = col * (c + g)
-                        val y0 = row * (c + g)
+                        val pi = c * (1f - pr) / 2f
+                        val x0 = col * (c + g) + pi
+                        val y0 = row * (c + g) + pi
+                        val cp = c - 2f * pi
                         val tf = ((a * 1.6f - (col + row * 0.5f) / (weeks + 3.5f)) / 0.6f).coerceIn(0f, 1f)
                         if (tf > 0f) {
-                            val has = (plan[activity.firstDay + index] ?: 0) > 0
-                            if (has) drawRoundRect(app.accent, Offset(x0, y0), Size(c, c), r, alpha = 0.16f * tf)
-                            drawRoundRect(ink.copy(alpha = 0.16f), Offset(x0 + 0.5f, y0 + 0.5f), Size(c - 1f, c - 1f), r, style = Stroke(1.dp.toPx()), alpha = tf)
+                            val pending = dropM?.pending(dayKey) ?: 0
+                            val has = (plan[dayKey] ?: 0) - pending > 0
+                            val rise = if (since >= 0f) dropFill(since) else -1f
+                            if (rise >= 0f) {
+                                // The drop's liquid rises from the bottom and settles into the planned tint.
+                                path.reset()
+                                path.addRoundRect(RoundRect(x0, y0, x0 + cp, y0 + cp, r))
+                                clipPath(path) {
+                                    val hgt = cp * rise
+                                    drawRect(app.accent, Offset(x0, y0 + cp - hgt), Size(cp, hgt), alpha = tf * (0.16f + 0.34f * (1f - rise)))
+                                }
+                            } else if (has) {
+                                drawRoundRect(app.accent, Offset(x0, y0), Size(cp, cp), r, alpha = 0.16f * tf)
+                            }
+                            drawRoundRect(ink.copy(alpha = 0.16f), Offset(x0 + 0.5f, y0 + 0.5f), Size(cp - 1f, cp - 1f), r, style = Stroke(1.dp.toPx()), alpha = tf)
                         }
                         continue
                     }
@@ -366,7 +435,7 @@ private fun ActivityGrid(
                     val delay = (col + row * 0.5f) / (weeks + 3.5f)
                     val t = ((a * 1.6f - delay) / 0.6f).coerceIn(0f, 1f)
                     if (t <= 0f) continue
-                    val s = 0.55f + 0.45f * t
+                    val s = (0.55f + 0.45f * t) * pr
                     val x = col * (c + g)
                     val y = row * (c + g)
                     val inset = c * (1f - s) / 2f
@@ -381,7 +450,7 @@ private fun ActivityGrid(
                         val tl = Offset(x + bi, y + bi)
                         val sz = Size(bs, bs)
                         drawRoundRect(app.cellEmpty, tl, sz, r, alpha = t)
-                        val f = fill.coerceIn(0f, 1f)
+                        val f = fillAnim.value.coerceIn(0f, 1f)
                         if (f > 0f) {
                             path.reset()
                             path.addRoundRect(RoundRect(tl.x, tl.y, tl.x + bs, tl.y + bs, r))
@@ -421,6 +490,15 @@ private fun ActivityGrid(
             }
         }
     }
+}
+
+/**
+ * v0.20.0: height (0..1) of the drop's liquid in an upcoming day's square, [ms] base ms after contact: it rises from
+ * the bottom (ease-out) and fills the square as the planned tint by ~260 ms.
+ */
+private fun dropFill(ms: Float): Float {
+    val k = (ms / 260f).coerceIn(0f, 1f)
+    return 1f - (1f - k) * (1f - k) * (1f - k)
 }
 
 /** Accent strength of a past day's cell from its (subtask-weighted) count. */

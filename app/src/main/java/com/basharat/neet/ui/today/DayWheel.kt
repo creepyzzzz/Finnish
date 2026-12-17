@@ -219,6 +219,9 @@ internal fun DayWheel(
     val daySheet = if (onOpenDay != null) LocalDaySheet.current else null
     // v0.19.0: the day-done moment (today's vial waits for the fish, then one bubble rises). Never in previews.
     val dayDone = if (onOpenDay != null) com.basharat.neet.ui.components.LocalDayDone.current else null
+    // v0.20.0: a new task drops into its day's tile (Drop.kt). Never in previews.
+    val dropM = if (onOpenDay != null) com.basharat.neet.ui.components.LocalDrop.current else null
+    val speedFactor by rememberUpdatedState(LocalSettings.current.speed.factor)
     val centreTile = remember { CentreTile() }
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -261,10 +264,19 @@ internal fun DayWheel(
             }
 
             val todayLevel = remember { Animatable(data.todayFraction) }
+            // v0.20.0: the off-screen peek (a third of a tile towards the drop's day, then back), visual only.
+            val peek = remember { Animatable(0f) }
             LaunchedEffect(data.todayFraction, reduce) {
                 motion.poke()
                 val wait = if (data.todayFraction >= 0.999f) dayDone?.fillDelayMs() ?: 0L else 0L
-                if (reduce) {
+                // v0.20.0: a task added to today: the level waits for its drop to land, then settles.
+                val land = dropM?.landDelayMs(data.firstDay + data.todayIndex) ?: 0L
+                if (land > 0L && !reduce && abs(todayLevel.value - data.todayFraction) > 0.0005f) {
+                    kotlinx.coroutines.delay(land)
+                    motion.poke()
+                    motion.kick(0.45f)
+                    todayLevel.animateTo(data.todayFraction, spring(dampingRatio = 0.7f, stiffness = 170f))
+                } else if (reduce) {
                     todayLevel.snapTo(data.todayFraction)
                 } else if (wait > 0L && abs(todayLevel.value - data.todayFraction) > 0.0005f) {
                     // v0.19.0: the day's last tick: the vial fills to the brim as Tickfish leaves its row.
@@ -390,6 +402,85 @@ internal fun DayWheel(
                         }
                     }
                     checkTick(value)
+                }
+            }
+
+            if (dropM != null) {
+                val spotPts = remember { FloatArray(8) }
+                val target = remember(itemPx, radius, cardPx, cardHPx, tile, heightPx) {
+                    object : com.basharat.neet.ui.components.DropTarget {
+                        override fun locate(day: Long, out: com.basharat.neet.ui.components.DropSpot): Boolean {
+                            val co = canvasCoords[0] ?: return false
+                            if (!co.isAttached) return false
+                            val d = currentData
+                            val i = (day - d.firstDay).toInt()
+                            val off = offset.value + peek.value
+                            val u = (i * itemPx - off) / itemPx
+                            val cx = widthPx / 2f
+                            val cy = heightPx / 2f
+                            if (i < 0 || i > d.todayIndex + FutureDays || abs(u) > 2.5f) {
+                                val side = if (u >= 0f) 1 else -1
+                                val edge = if (side > 0) widthPx + cardPx * 0.4f else -cardPx * 0.4f
+                                // Just above the tiles' tops, so the drop leaves over the wheel, not through it.
+                                out.land = co.localToWindow(Offset(edge, cy - cardHPx * 0.62f))
+                                out.rect = androidx.compose.ui.geometry.Rect(out.land, androidx.compose.ui.geometry.Size(cardPx, cardHPx))
+                                out.side = side
+                                out.onLiquid = false
+                                out.valid = true
+                                return true
+                            }
+                            val delta = i * itemPx - off
+                            val theta = delta / radius
+                            val b = DayWheelGeometry.bulge(delta, itemPx, 0f)
+                            val hw = cardPx * b / 2f
+                            val hh = cardHPx * b / 2f
+                            val push = DayWheelGeometry.push(delta, itemPx, cardPx, 0f)
+                            DayWheelGeometry.project(theta, radius, -hw, -hh, spotPts, 0)
+                            DayWheelGeometry.project(theta, radius, hw, -hh, spotPts, 2)
+                            DayWheelGeometry.project(theta, radius, hw, hh, spotPts, 4)
+                            DayWheelGeometry.project(theta, radius, -hw, hh, spotPts, 6)
+                            var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var bt = -Float.MAX_VALUE
+                            for (k in 0 until 4) {
+                                val x = spotPts[2 * k] + cx + push
+                                val y = spotPts[2 * k + 1] + cy
+                                l = min(l, x); r = max(r, x); t = min(t, y); bt = max(bt, y)
+                            }
+                            val tl = co.localToWindow(Offset(l, t))
+                            val rect = androidx.compose.ui.geometry.Rect(tl, androidx.compose.ui.geometry.Size(r - l, bt - t))
+                            val level = when {
+                                i > d.todayIndex -> 0f
+                                i == d.todayIndex -> todayLevel.value.coerceIn(0f, 1f)
+                                else -> d.fractions.getOrElse(i) { 0f }
+                            }
+                            out.rect = rect
+                            out.corner = if (tile == com.basharat.neet.data.settings.WheelTile.Rounded) rect.width * 0.30f else rect.width / 2f
+                            out.onLiquid = level >= 0.1f
+                            val y = if (out.onLiquid) rect.top + rect.height * (1f - level) else rect.top + rect.height * (if (circle(tile)) 0.84f else 0.83f)
+                            out.land = Offset(rect.center.x, y)
+                            out.side = 0
+                            out.valid = true
+                            return true
+                        }
+
+                        override fun peek(side: Int) {
+                            if (reduce) return
+                            // Mochi's Present token (response 0.42 s, damping 0.86) released with a velocity: it
+                            // travels a third of a tile out by itself and comes back.
+                            val zeta = 0.86f
+                            val omega = 2f * Math.PI.toFloat() / 0.42f * speedFactor
+                            val wd = omega * sqrt(1f - zeta * zeta)
+                            val tp = kotlin.math.atan2(wd, zeta * omega) / wd
+                            val reach = exp(-zeta * omega * tp) * sin(wd * tp) / wd
+                            val v = side * (itemPx / 3f) / reach
+                            scope.launch {
+                                peek.animateTo(0f, spring(dampingRatio = zeta, stiffness = omega * omega, visibilityThreshold = 0.5f), initialVelocity = v)
+                            }
+                        }
+                    }
+                }
+                androidx.compose.runtime.DisposableEffect(dropM, target) {
+                    dropM.register(target)
+                    onDispose { dropM.unregister(target) }
                 }
             }
 
@@ -554,7 +645,7 @@ internal fun DayWheel(
             ) {
                 @Suppress("UNUSED_VARIABLE")
                 val frame = motion.frame // redraw on every frame of the loop
-                val off = offset.value
+                val off = offset.value + peek.value
                 val d = currentData
                 val relax = if (reduce) 0f else smooth((motion.speed - 2f) / 10f)
                 val slope = if (reduce) 0f else motion.slope
@@ -582,7 +673,8 @@ internal fun DayWheel(
                     if (hidden != null && hidden == d.firstDay + i) continue
                     val delta = i * itemPx - off
                     val theta = delta / radius
-                    val b = DayWheelGeometry.bulge(delta, itemPx, relax)
+                    // v0.20.0: the tile presses in a touch as a drop lands in it (and springs back).
+                    val b = DayWheelGeometry.bulge(delta, itemPx, relax) * (dropM?.press(d.firstDay + i) ?: 1f)
                     val hw = cardPx * b / 2f
                     val hh = cardHPx * b / 2f
                     val push = DayWheelGeometry.push(delta, itemPx, cardPx, relax)
@@ -657,7 +749,8 @@ internal fun DayWheel(
                         today = i == d.todayIndex,
                         circle = circle,
                         bubble = if (i == d.todayIndex) dayDone?.bubble() ?: -1f else -1f,
-                        planned = future && (d.planned[d.firstDay + i] ?: 0) > 0,
+                        // v0.20.0: the planned dot waits for its drop.
+                        planned = future && (d.planned[d.firstDay + i] ?: 0) - (dropM?.pending(d.firstDay + i) ?: 0) > 0,
                         plannedColor = ink2,
                     )
                     canvas.restore()
@@ -685,6 +778,8 @@ internal fun captionFor(data: DayWheelData, index: Int): String {
         else -> "${day.format(CaptionDate)} · ${DayProgress.doneLabel(data.counts.getOrElse(index) { 0f })}"
     }
 }
+
+private fun circle(t: com.basharat.neet.data.settings.WheelTile) = t == com.basharat.neet.data.settings.WheelTile.Circle
 
 private fun smooth(x: Float): Float {
     val t = x.coerceIn(0f, 1f)

@@ -12,6 +12,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -173,6 +175,29 @@ class ReadmeMoments {
             hold(1800)
             end()
         }.onFailure { fail("pond", it) }
+
+        // 6. The drop (v0.20.0): a task for today drops into today's tile, then one for tomorrow into tomorrow's.
+        runCatching {
+            tab("Today"); settle(2500)
+            begin("the-drop")
+            hold(400)
+            compose.onAllNodes(hasContentDescription("New task"), useUnmergedTree = true)[0].performClick()
+            hold(1000)
+            val field = { compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction(), useUnmergedTree = true)[0] }
+            field().performTextInput("Revise Human Physiology")
+            hold(600)
+            field().performImeAction()
+            hold(1200)
+            compose.onAllNodes(hasText("Tomorrow"), useUnmergedTree = true)[0].performClick()
+            hold(400)
+            field().performTextInput("Chemistry PYQs")
+            hold(600)
+            field().performImeAction()
+            hold(1300)
+            compose.onAllNodes(hasContentDescription("Close new task"), useUnmergedTree = true)[0].performClick()
+            hold(1000)
+            end()
+        }.onFailure { fail("drop", it) }
 
         controller.pause().stop().destroy()
     }

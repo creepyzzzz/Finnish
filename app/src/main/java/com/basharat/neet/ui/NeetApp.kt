@@ -141,6 +141,15 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     dayDone.speed = settings.speed.factor
                     dayDone.hapticsOn = settings.vibration
                 }
+                // v0.20.0: adding a task sends a drop into its day's tile (Drop.kt). Same switches as the badge tick.
+                val drop = remember { com.basharat.neet.ui.components.DropMoment() }
+                SideEffect {
+                    drop.full = settings.tickBadge && !dayDoneReduce
+                    drop.speed = settings.speed.factor
+                    drop.density = density.density
+                    drop.hapticsOn = settings.vibration
+                    drop.todayShown = { tabs.selectedIndex == 0 && !nav.canPop }
+                }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion
                     confetti.amount = settings.confettiAmount / 100f
@@ -203,6 +212,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 CompositionLocalProvider(
                     LocalConfetti provides confetti,
                     com.basharat.neet.ui.components.LocalDayDone provides dayDone,
+                    com.basharat.neet.ui.components.LocalDrop provides drop,
                     LocalAddSheet provides addSheet,
                     com.basharat.neet.ui.today.LocalDaySheet provides daySheet,
                     com.basharat.neet.ui.guide.LocalGuide provides guide,
@@ -278,6 +288,8 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                         onAdd = { title, subs, day, minute -> todayVm.add(title, subs, day, minute) },
                         onEdit = { target, title, day, minute -> todayVm.edit(target, title, day, minute) },
                     )
+                    // v0.20.0: the drop flies above the sheet and its scrim (below the toasts, no touches).
+                    com.basharat.neet.ui.components.DropOverlay(drop, LocalAppColors.current.accent)
                     com.basharat.neet.ui.today.DaySheet(daySheet, todayVm)
                     // v0.18.0: the update sheet (GitHub Releases) and the once-per-launch check.
                     com.basharat.neet.update.UpdateHost()

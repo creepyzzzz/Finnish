@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.activity.compose.BackHandler
@@ -145,6 +146,11 @@ internal fun AddTaskContent(
     // v0.16.0: the inline picker that takes the keyboard's place (None = the keyboard's turn).
     var picker by remember { mutableStateOf(SheetPicker.None) }
     var timeDraft by remember { mutableIntStateOf(defaultMinute()) }
+    // v0.20.0: the drop (Drop.kt): the title field's place and the typed words, measured once at Return.
+    val drop = com.basharat.neet.ui.components.LocalDrop.current
+    val titleCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 4)
+    val bodyStyle = MochiTheme.textStyles.body
 
     /** Picker out; [refocus] = the keyboard comes back on the title so typing carries on. */
     fun closePicker(refocus: Boolean) {
@@ -199,8 +205,15 @@ internal fun AddTaskContent(
             onClose()
             return
         }
+        // v0.20.0: the typed words drop into their day's tile; the field is cleared below in the same frame.
+        val kind = drop?.launch(
+            day.toEpochDay(),
+            runCatching { measurer.measure(title.trimEnd(), bodyStyle.copy(color = cs.onSurface), maxLines = 1, softWrap = false) }.getOrNull(),
+            titleCoords[0],
+        ) ?: com.basharat.neet.ui.components.DropKind.None
         onAdd(clean, drafts.map { it.text.trim() }.filter { it.isNotEmpty() }, day, minute)
-        feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
+        // The flight brings its own sounds (pinch-off, then the landing); otherwise the save sound as before.
+        if (kind != com.basharat.neet.ui.components.DropKind.Flight) feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
         // Keep the chosen day and time for the next task (adding several for tomorrow is common); clear the text.
         title = ""
         drafts.clear()
@@ -277,6 +290,7 @@ internal fun AddTaskContent(
                     focusRequester = titleFocus,
                     imeAction = ImeAction.Done,
                     onReturn = { save(close = editing) },
+                    onPlaced = { titleCoords[0] = it },
                     // Tapping the title while a picker is open: picker away, keyboard up (focus brings it).
                     onFocused = { if (picker != SheetPicker.None) closePicker(refocus = false) },
                 )
@@ -489,6 +503,7 @@ private fun SheetField(
     imeAction: ImeAction,
     onReturn: () -> Unit,
     onFocused: () -> Unit = {},
+    onPlaced: ((androidx.compose.ui.layout.LayoutCoordinates) -> Unit)? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -516,7 +531,8 @@ private fun SheetField(
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focusRequester)
-                .onFocusChanged { if (it.isFocused) onFocused() },
+                .onFocusChanged { if (it.isFocused) onFocused() }
+                .then(if (onPlaced != null) Modifier.onGloballyPositioned(onPlaced) else Modifier),
             textStyle = styles.body.copy(color = cs.onSurface),
             cursorBrush = SolidColor(cs.primary),
             singleLine = true,

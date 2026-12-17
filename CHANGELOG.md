@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-17
+
+### Added
+- Creative moment "The drop": pressing Return in the + sheet turns the typed task into a drop that pulls out of the
+  sheet and falls into its day's tile on the date wheel (or day grid square), with Mochi's pinch-off and coalesce
+  sounds. Up to three drops at a time; typing fast is never blocked. Off with Tick Badges off or Reduce Motion on.
+
 ## [0.18.0] - 2026-12-16
 
 ### Added

@@ -36,6 +36,7 @@ CLIPS = {
     "koi-pond": dict(crop=(0, 530, 1080, 250), gif_w=900, gif_fps=20),
     "date-wheel": dict(crop=(80, 390, 920, 510), gif_w=720, gif_fps=25),
     "gooey-sheet": dict(crop=(0, 900, 1080, 1440), gif_w=540, gif_fps=20),
+    "the-drop": dict(crop=(0, 250, 1080, 1640), gif_w=480, gif_fps=25),
 }
 
 

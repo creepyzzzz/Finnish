@@ -1016,3 +1016,55 @@ Spec: project workspace `research/creative-moments.md` section 2. No new setting
   sheet's Done list for today. "A clean slate" (nothing planned) is unchanged.
 - Untested on a device: all of B (AGSL koi colours at the badge size, 120 Hz under load, sound timing, the skip
   touch sharing on ColorOS, the day sheet's scaled layer, dark mode), and A at the owner's real font / display size.
+
+## v0.20.0 changes (16 Dec 2026)
+
+Built on v0.19.0 (versionCode 20, versionName 0.20.0, DB still v4: no schema change, no new setting). Same signing key
+(`FINNISH_SIGNING=/workspace/tools/finnish-signing.properties`, cert SHA-256 f26e157d...), installs over v0.19 and keeps
+all data and settings. Not run on a device or emulator (no Limrun). Verified by a release build, `:app:testReleaseUnitTest`
+(new `V20DropTest`: beat order, velocity-matched path, landing on target, press spring), `apksigner verify`, and JVM
+frame renders (Robolectric native graphics + Roborazzi) of every case at 20 ms steps (wheel today / tomorrow / next
+week / fast typing, day grid, calm, dark). Spec: project workspace `research/creative-moments.md` section 1; research
+notes: `research/drop-research.md`.
+
+### Creative moment #1, "The drop" (`ui/components/Drop.kt`)
+- Trigger: Return (or the sheet's check button) on a NEW task in the + sheet (`AddTaskContent.save`), never edits. The
+  field clears and keeps focus and the keyboard in the same frame; the drop is decoration on top (overlay takes no
+  touches). Follows Effects > Tick Badges (`tickBadge`) and Reduce motion like the badge tick: off = calm version (no
+  flight, the day's tile does one soft press, the save sound as before).
+- No flight (save sound `Settle` as before) when: Today is not the page on screen (other tab or a pushed page), the
+  progress view is not composed or scrolled out of sight, or 3 drops are already in the air (`DropBeats.MaxInAir`).
+- One clock: `DropMoment` (LocalDrop, NeetApp) bumps one Long state per frame while a drop lives; read in the draw phase
+  only by `DropOverlay` (drawn just above GooeyAddSheet, so above its scrim, below toasts), the sheet's neck, and the
+  wheel / grid (press, held planned mark). Base ms at Motion speed Normal, clock x `Speed.factor`, x1.35 for a Return
+  within 600 ms of the last (rapid version).
+- Beats (`DropBeats`): 0 the words become a pill (card colour, hairline) exactly where the text was (`TextMeasurer`
+  at Return, title field's `onGloballyPositioned`); 0-140 it rises, ease-in (held by the neck, then quick); the sheet's
+  edge is pulled up after it (`forEachNeck`: a bump blob + the pill as one Mochi `drawMochiMetaball` frame in
+  GooeyAddSheet's blob Canvas, under the form, in the + button's colour because the sheet frame has blend 0; fuse =
+  `proximityFuse` with restGap = the gap at 140 ms, so it breaks exactly then); 140 `LiquidPinchOff` + the edge recoils
+  with one small damped wobble (`recoil`, added to the sheet's top); 140-460 flight, velocity-matched at the pinch: two
+  cubic Hermite pieces through an apex just above the tile's rim and beside it (on the side the pill came from), so it
+  is tossed over the rim and falls in (end speed = 2 x mean fall, like gravity); the pill rounds into a drop by 300
+  (words shrink whole and fade by 260, colour card -> accent 150-300), squash and stretch along the velocity (area
+  kept, up to 1.3), one quick prolate / oblate wobble after the pinch; 460 contact: `LiquidCoalesce`, the drop flattens
+  1.45 x 0.55 and merges (48 ms), one ring on the liquid surface (white ellipse) or around the tile's dot (accent
+  circle) when the tile has no liquid, clipped to the tile; the tile presses in by 4 % on Mochi's PressDown token as an
+  impulse response (`pressImpulse`, peak ~40 ms, gone by ~200). End 700.
+- Landing point (`DropTarget.locate`): the wheel publishes any day's projected tile rect (same projection as its draw);
+  liquid surface when the level is >= 0.1, else the tile's dot. Today's level waits for the drop (`landDelayMs`) and
+  then springs to the new value with a slosh kick (open question in the spec: kept, the drop lands in the liquid).
+  An upcoming day's planned dot waits for its drop (`pending`). Day grid: lands low in the day's square; an upcoming
+  square fills from the bottom and settles into its planned tint (`dropFill`), today's square fill waits for the drop.
+- Off-screen day (wheel |u| > 2.5, or a day not on the grid): the drop leaves over the wheel / grid past the edge;
+  at 400 the wheel peeks a third of a tile that way (`peek` Animatable added to the offset in the draw only: Present
+  token released with a velocity, travels out and back by itself; no haptic ticks) with a soft `LiquidCoalesce`; the
+  "Planned for" toast as before.
+- Android 12 and below: Mochi's metaball has no shader, so the neck is two plain shapes (the bump and the pill); the
+  rest is identical. The JVM renders also take that path, so the neck's gooey join is not visible in them.
+- README: new Moments clip "The drop" (`ReadmeMoments` clip 6, `scripts/readme-media.py` "the-drop").
+- Date wheel "two days overlapping at the outermost tile" report: not reproduced in any single frame rendered this
+  session; a two-column contact sheet of wheel frames shows exactly that picture at its seam (one frame's Fri next to
+  the next frame's Mon), so it is likely a contact-sheet artefact. Left unchanged (root cause not established).
+- Untested on a device: all of it (AGSL neck at 120 Hz, sound timing against Room latency, the pill's position with the
+  owner's font scale, dark mode / Liquid Glass colours of the neck, ColorOS IME timing).
