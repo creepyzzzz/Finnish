@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-17
+
+### Fixed
+- Widget ticks no longer flash a blank app window (ColorOS showed its app-open animation before the tick). Root cause:
+  Glance routes every action inside a collection (LazyColumn) item through its `ActionTrampolineActivity` (the
+  list's PendingIntent template is `PendingIntent.getActivity`), so the launcher saw an activity launch. The widget's
+  rows are now a plain Glance `Column`: a tick or untick (task, subtask, badge CheckBox or image circle) is a direct
+  broadcast PendingIntent to Glance's `ActionCallbackBroadcastReceiver`, with no activity. Row body, header and +
+  still open the app directly.
+- The drop animation plays again when adding a task: v0.25's `landVisible` gate (landing point under the top bar or
+  behind the + sheet = no drop) blocked every drop on large font / display size, where the open sheet sits above the
+  landing tile. The gate is removed; the drop always flies, as in v0.24. The other v0.25 drop refinements stay.
+
+### Changed
+- Long widget lists: the rows that fit are shown (estimated per size, font scale, title length; at most 10, Glance's
+  child limit) and a "+ N more" row opens the app on Today. The widget no longer scrolls.
+- A new row order (a row moving to Done, a new day, an edit in the app) draws the widget's rows in a fresh structure
+  (`WidgetRowsGen`, per widget id, saved in SharedPreferences), so a row slot never replays another task's tick.
+  A tap made on the widget keeps the order while its badge plays, so it is untouched. `V26WidgetTickTest`.
+
 ## [0.25.0] - 2026-12-17
 
 ### Added

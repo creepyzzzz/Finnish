@@ -80,7 +80,9 @@ object WidgetRenderer {
         withTimeout(6_000) {
             val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
             val options = manager.getAppWidgetOptions(appWidgetId) ?: Bundle()
-            TodayWidget(tasks, look, held).runComposition(
+            // v0.26.0: a new row order = a new row structure (WidgetRowsGen), so no slot replays another task's tick.
+            val gen = WidgetRowsGen.next(context, appWidgetId, WidgetRowsGen.signature(WidgetModel.from(tasks, held).rows))
+            TodayWidget(tasks, look, held, gen).runComposition(
                 context = context,
                 id = glanceId,
                 options = options,

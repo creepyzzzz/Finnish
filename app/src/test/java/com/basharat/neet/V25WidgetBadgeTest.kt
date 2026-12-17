@@ -209,16 +209,6 @@ class V25WidgetBadgeTest {
         rect = Rect(400f, landY - 60f, 520f, landY + 60f); land = Offset(460f, landY); this.side = side; valid = true
     }
 
-    @Test fun dropNeverLandsUnderTheBarOrBehindTheSheet() {
-        val m = DropMoment().apply { density = 3f; topLimit = 300f }
-        val sheet = Rect(0f, 1400f, 1080f, 2200f)
-        assertTrue(m.landVisible(spot(600f), sheet))
-        assertFalse(m.landVisible(spot(250f), sheet)) // under the top bar
-        assertFalse(m.landVisible(spot(1450f), sheet)) // behind the + sheet
-        assertTrue(m.landVisible(spot(1450f), Rect.Zero)) // sheet closed
-        assertTrue(m.landVisible(spot(100f, side = 1), sheet)) // off-screen day: leaves past the wheel's edge
-    }
-
     @Test fun reduceMotionMeansNoDrop() {
         val m = DropMoment().apply { density = 3f; reduce = true }
         assertEquals(com.basharat.neet.ui.components.DropKind.None, m.launch(1L, null, null))

@@ -23,6 +23,10 @@ class TodayWidgetReceiver : AppWidgetProvider() {
         renderAsync(context)
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        WidgetRowsGen.forget(context, appWidgetIds)
+    }
+
     override fun onEnabled(context: Context) {
         DayChangeReceiver.scheduleMidnight(context)
     }

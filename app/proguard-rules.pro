@@ -18,3 +18,7 @@
 # and the widget starts MainActivity by class; kept explicitly so a rename in code can never silently drop them.
 -keep class com.basharat.neet.MainActivity { <init>(); }
 -keep class com.basharat.neet.LauncherActivity { <init>(); }
+
+# v0.26.0: widget ticks are direct broadcasts to Glance's ActionCallbackBroadcastReceiver (no collection, no
+# ActionTrampolineActivity). It is named in Glance's manifest (AAPT keeps it); kept here as well.
+-keep class androidx.glance.appwidget.action.ActionCallbackBroadcastReceiver { <init>(); }

@@ -144,8 +144,6 @@ class DropMoment {
     var full = true
     /** v0.25.0: Reduce Motion: no flight and no press, the tile just changes (the save sound as before). */
     var reduce = false
-    /** v0.25.0: window y (px) of the top bar's lower edge: a tile above it is out of sight. */
-    var topLimit = 0f
     var speed = 1f
     var density = 1f
     /**
@@ -190,8 +188,8 @@ class DropMoment {
         if (scratch.rect.bottom < 48f * density) return DropKind.None
         val now = android.os.SystemClock.uptimeMillis()
         if (reduce) return DropKind.None
-        // v0.25.0: the landing point must be in sight: not under the top bar, not behind the + sheet.
-        if (!landVisible(scratch, sheet)) return DropKind.None
+        // v0.26.0: no "landing in sight" gate (v0.25's landVisible): with a large font / display size the open + sheet
+        // sits above the landing tile, so it blocked every drop. The drop always flies, as in v0.24.
         if (!full) {
             if (scratch.side != 0) return DropKind.None
             drops += Drop(day, null, Rect.Zero, Float.NaN, 0f, 0f, rate = 1f, calm = true)
@@ -229,14 +227,6 @@ class DropMoment {
         }
         kick()
         return DropKind.Flight
-    }
-
-    /** v0.25.0: false when [s]'s landing point would be under the top bar or behind the open + sheet. */
-    internal fun landVisible(s: DropSpot, sheet: Rect): Boolean {
-        if (s.side != 0) return true
-        if (s.land.y < topLimit) return false
-        if (sheet != Rect.Zero && s.land.y > sheet.top - 6f * density) return false
-        return true
     }
 
     private fun kick() {

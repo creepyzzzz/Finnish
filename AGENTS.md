@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.25.0 (versionCode 25, DB v5).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.26.0 (versionCode 26, DB v5).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -26,7 +26,7 @@ Read this file before changing anything. Keep changes small and only do what was
   keyAlias=finnish, keyPassword). `app/build.gradle.kts` signs release with it when the Gradle property
   `finnish.signing=<path to keystore.properties>` (set in `$GRADLE_USER_HOME/gradle.properties`) or env `FINNISH_SIGNING`
   points at it; otherwise (CI) it falls back to the debug key, so CI APKs do NOT install over the phone build.
-  Certificate SHA-256: `2680a0312094aad932f614f9130fe0ebb38db75b8af5d05560f7df23755332bf` (check with
+  Certificate SHA-256: `f26e157d93c8068b461dce5a45c40d925a23101fe671227dfcd9f9dfe6883a0d` (check with
   `apksigner verify --print-certs`). Every future release must use this key. Bump `versionCode` each release.
 - Local toolchain (sandbox is aarch64, 2 cores): `<project workspace>/toolchain/` (JDK 21, SDK platform 36 +
   build-tools 36.0.0 with aarch64 aapt2 via `android.aapt2FromMavenOverride`, truststore for the TLS proxy, `env.sh`,
@@ -289,6 +289,10 @@ app/src/main/java/com/basharat/neet/
   ActionCallback, or the app). Any failure pushes the static `widget_fallback` layout (also the initialLayout).
 - Widget look (v0.3.0, from the COUI build): iOS round rings (`ic_widget_circle`), a filled indigo + circle
   (`ic_widget_plus`), colours in `WidgetColors` matching AppTheme. Tapping a row ticks it.
+- **v0.26.0: never put tickable rows in a Glance LazyColumn / collection.** Glance sends collection-item actions
+  through its ActionTrampolineActivity (an activity launch: ColorOS played its app-open animation on every tick).
+  Rows are a plain Column (`WidgetFit` decides how many fit, then "+ N more" opens the app); ticks are direct
+  broadcasts. `WidgetRowsGen` flips the rows' structure when their order changes (see v0.26.0 changes).
 - A checkbox tap runs `ToggleTaskAction` (Room write, then renderAll in the same broadcast). Lists show as a header
   with n/m and their open subtasks indented (tickable). The + opens `MainActivity` with extra `quickAdd = true`.
 - New day: `DayChangeReceiver` (inexact alarm just after local midnight, re-armed each time; also clock/zone change,
@@ -1282,3 +1286,33 @@ Robolectric NATIVE graphics: inflates the layouts and every AVD) and `apksigner 
   top; `reduce` = no drop at all (Settle sound); Returns < `JoinMs` (90 base ms) apart for the same day join one
   drop (`Drop.count`, `pending` sums it).
 - `TodayEvent.Scheduled.day`: the "Planned for" toast waits `landDelayMs(day)` (<= 700 ms).
+
+## v0.26.0 changes (17 Dec 2026)
+
+Built on v0.25.0 (versionCode 26, versionName 0.26.0, DB still v5). Same signing key. Not run on a device. Verified
+by a release build, `:app:testReleaseUnitTest` (new `V26WidgetTickTest`) and `apksigner verify`. **Mochi stays b22d6a5.**
+
+### Widget ticks with no activity (TodayWidget.kt, WidgetRenderer.kt)
+- Root cause (read from glance-appwidget-1.2.0 bytecode): `LazyListTranslatorKt` sets the list's
+  `setPendingIntentTemplate` to `PendingIntent.getActivity(...)` and `ApplyActionKt` gives collection items fill-in
+  intents for the trampoline; outside a collection `RunCallbackAction` and the CheckBox's
+  `setOnCheckedChangeResponse` use `PendingIntent.getBroadcast` (mutable for the checked state) to
+  `ActionCallbackBroadcastReceiver`.
+- Rows: plain `Column` with `defaultWeight` (overflow clipped), `WidgetFit.visible` estimates row heights (48 dp
+  rows, two-line titles by length, font scale, time label) and leaves room for the "+ N more" row (34 dp, 26 dp
+  small); never ends on a list title with all its subtasks cut; `hiddenCount` counts tasks behind it.
+- `WidgetRowsGen`: per widget id, the last row-order signature + a generation in SharedPreferences `widget_rows`;
+  even = `Column`, odd = `Box > Column`, so a reorder re-inflates the rows (badges jump to their state) instead of
+  re-binding a slot to another task (Column children are keyed by position via `addStableView`). Same order = same
+  structure (a widget tap, the 330 ms beat, a second widget instance all reapply in place, so the badge plays).
+  `onDeleted` forgets the id. This also fixes v0.25's "a slot may show another task's transition once".
+- R8: `-keep` for Glance's `ActionCallbackBroadcastReceiver` added (it is in Glance's manifest too).
+
+### The drop always flies (Drop.kt, NeetApp.kt)
+- `landVisible` and `topLimit` removed: on large font / display size the open + sheet's top sits above the landing
+  tile, so every drop was cancelled. Other v0.25 drop refinements unchanged.
+
+### Today reorder: attempted, NOT shipped
+- Two render rounds (Robolectric + Roborazzi scratch, deleted) fixed the card shape, bulge and highlight but the
+  lifted first / last row still drew blank (Mochi's `ListCardClipNode` toggles a layer on press). Loop rule hit:
+  reverted. Findings, patch and tests: project workspace `work/reorder-rec/` (findings-v26.md).

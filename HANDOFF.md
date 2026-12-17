@@ -1,9 +1,10 @@
-# Finnish — handoff (2026-12-17, v0.25.0)
+# Finnish — handoff (2026-12-17, v0.26.0)
 
 App: **Finnish** (fin + finish pun; icon = Tickfish, a checkmark that is also a fish). NEET prep Android app for Tariq: general daily to-do list + home widget, and a subject-wise syllabus grid (Physics 28, Chemistry 19, Botany 17, Zoology 15 NCERT chapters; per-subject tick columns: NCERT read, Notes, PYQs, Revision 1, Revision 2, Mock test). Package `com.basharat.neet`. Built on Mochi (feice11/mochi-compose, JitPack b22d6a5), iOS 26 look, SF Pro (personal use only, never publish), accent #5856D6.
 
 ## State
-- Latest: **v0.25.0** (versionCode 25, DB v5): creative moment #4 "The badge on your home screen" (widget circles morph into the badge in the launcher on Android 12+, rows held while it plays, "all done" medal; Effects > Ticks > Widget Ticks) + the drop refined (level no longer falls after the landing, no blank frame, no landing out of sight, pasted lists share a drop, calmer Reduce Motion, toast waits for the landing). See AGENTS.md "v0.25.0 changes".
+- Latest: **v0.26.0** (versionCode 26, DB v5): widget ticks run with no activity (rows are a plain Glance Column, no LazyColumn trampoline; "+ N more" opens the app for long lists), the drop flies again (v0.25 `landVisible` gate removed). Today reorder clean-up was attempted and NOT shipped (findings in project workspace `work/reorder-rec/findings-v26.md`). See AGENTS.md "v0.26.0 changes".
+- Previous: **v0.25.0** (versionCode 25, DB v5): creative moment #4 "The badge on your home screen" (widget circles morph into the badge in the launcher on Android 12+, rows held while it plays, "all done" medal; Effects > Ticks > Widget Ticks) + the drop refined (level no longer falls after the landing, no blank frame, no landing out of sight, pasted lists share a drop, calmer Reduce Motion, toast waits for the landing). See AGENTS.md "v0.25.0 changes".
 - Previous: **v0.24.0** (versionCode 24, DB v5): creative moment #6 "The fish leaps the row" (a chapter's last tick: a koi skips along the row's badges, each dips with a rising note, it dives into the counter which rolls to 6/6, one shine sweeps the badges; Effects > Ticks > Fish Leap + Play it now; test hook `--es fishLeapTest play`). See AGENTS.md "v0.24.0 changes".
 - Previous: **v0.23.0** (versionCode 23, DB v5): Apple fire emoji for the streak (greyed at 0, one breath when it goes up); creative moment #5 "The badges travel" (chapter open: the row's badges and name fly into the page via Mochi shared elements, home again on back; Effects > Ticks > Badges Travel). See AGENTS.md "v0.23.0 changes".
 - Previous: **v0.22.0** (versionCode 22, DB v5): creative moment #3 "The day turns over" (first open of a new day: the date wheel seals the last day and turns to today with one lens click, streak line rolls, list rises; grid version; once per day via `lastSeenDay`; Effects > New Day switch + Play it now; test hook `--es dayTurnTest`). See AGENTS.md "v0.22.0 changes".
@@ -45,5 +46,6 @@ JDK 17/21, Android SDK, Gradle 8.14.3 (local toolchain in the project workspace 
 7. Open decisions: home concept (A Editorial recommended), asset images. Later: baseline profile, second widget.
 
 ## Known issues
+Today reorder (v0.26 findings): lifted first/last task row can draw blank; group card splits / bulges while dragging; no auto-scroll. Next fix plan in `work/reorder-rec/findings-v26.md`.
 v0.19.0 not run on a device: the fish moment (feel, AGSL colours at badge size, 120 Hz, sound timing) and Settings at the real ColorOS font size need Tariq's phone. JVM screenshots: project workspace `work/shots/` (scratch, Roborazzi).
 Card dividers stay sharp under the blur. Untested: RTL, 100% celebration, glass on ColorOS.
