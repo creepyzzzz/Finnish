@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
@@ -87,6 +88,11 @@ fun RoundCheck(
      * chapter page is on top: the tick was made, and seen, on the page).
      */
     quiet: (() -> Boolean)? = null,
+    /**
+     * v0.24.0 "The fish leaps the row": a draw-phase hook that adds to this badge's pose (the dip as the fish lands,
+     * its ripple, the row shine). Only the leap row passes one, so no other badge reads the leap clock.
+     */
+    ping: ((Pose) -> Unit)? = null,
 ) {
     if (!badge) {
         PlainRoundCheck(checked, modifier, color, size)
@@ -100,6 +106,7 @@ fun RoundCheck(
     val m = remember { BadgeMotion(checked) }
     val moment = if (handoffId != null) LocalDayDone.current else null
     val checkedNow by rememberUpdatedState(checked)
+    val pingNow by rememberUpdatedState(ping)
 
     LaunchedEffect(checked) {
         if (moment != null && handoffId != null && moment.binds(handoffId, checked)) {
@@ -155,6 +162,7 @@ fun RoundCheck(
         { p ->
             if (moment != null && handoffId != null && moment.binds(handoffId, checkedNow)) moment.badgePose(p, handoffId, checkedNow)
             else m.pose(p)
+            pingNow?.invoke(p)
         }
     }
 
@@ -202,7 +210,7 @@ private object BadgeClock {
 
 private enum class Mode { Rest, Award, Quick, Reverse }
 
-internal class Pose {
+class Pose {
     var level = 0f; var morph = 0f; var tick = 0f
     var scale = 1f; var sx = 1f; var sy = 1f; var rot = 0f
     var lift = 0f; var dent = 0f; var ripple = -1f; var shine = -1f
@@ -320,6 +328,8 @@ internal class BrushCache {
     var w = -1f
     var shadow: Brush = Brush.radialGradient(listOf(Color.Black, Color.Transparent))
     var specular: Brush = shadow
+    /** v0.24.0: the shine band, built once per size and moved with a translate (was a new Brush every frame). */
+    var band: Brush = shadow
 
     fun ensure(w: Float) {
         if (w == this.w) return
@@ -327,6 +337,13 @@ internal class BrushCache {
         val c = Offset(w / 2f, w / 2f)
         shadow = Brush.radialGradient(0f to Color.Black, 0.55f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent, center = c, radius = w * 0.62f)
         specular = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.34f), 0.42f to Color.White.copy(alpha = 0.06f), 0.6f to Color.Transparent, startY = 0f, endY = w)
+        band = Brush.linearGradient(
+            0f to Color.Transparent,
+            0.5f to Color.White.copy(alpha = 0.42f),
+            1f to Color.Transparent,
+            start = Offset(-w * 0.32f, -w * 0.34f),
+            end = Offset(w * 0.32f, w * 0.02f),
+        )
     }
 }
 
@@ -398,14 +415,9 @@ internal fun DrawScope.drawBadge(
                     // One reflective band sweeping across, filled through the badge outline (no clip, so AA).
                     BadgeMorph.writePath(p.morph, path, size, scaleFactor = grow)
                     val x = lerp(-0.55f, 1.55f, inOutSine(p.shine)) * w
-                    val band = Brush.linearGradient(
-                        0f to Color.Transparent,
-                        0.5f to Color.White.copy(alpha = 0.42f * sin(PI.toFloat() * p.shine)),
-                        1f to Color.Transparent,
-                        start = Offset(x - w * 0.32f, x * 0.5f - w * 0.34f),
-                        end = Offset(x + w * 0.32f, x * 0.5f + w * 0.02f),
-                    )
-                    drawPath(path, band)
+                    // The cached band sits at the origin: move the canvas to the band and the path back (no alloc).
+                    path.translate(Offset(-x, -x * 0.5f))
+                    translate(x, x * 0.5f) { drawPath(path, cache.band, alpha = sin(PI.toFloat() * p.shine).coerceIn(0f, 1f)) }
                 }
             }
         }

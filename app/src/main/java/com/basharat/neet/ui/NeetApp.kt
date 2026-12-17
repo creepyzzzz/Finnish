@@ -201,6 +201,35 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 }
                 val guide = remember { com.basharat.neet.ui.guide.GuideController() }
                 val celebration = remember { com.basharat.neet.ui.components.CelebrationState() }
+                // v0.24.0: "The fish leaps the row" (ui/syllabus/FishLeap.kt). Plain fields, set in composition.
+                val leap = com.basharat.neet.ui.syllabus.FishLeapMoment.shared
+                val mochiHaptic = MochiTheme.haptic
+                run {
+                    leap.setting = settings.fishLeap
+                    leap.reduce = dayDoneReduce
+                    leap.speed = settings.speed.factor
+                    leap.shown = { tabs.selectedIndex == 1 && !nav.canPop }
+                    leap.playNote = { rate, scale, dive ->
+                        // The tick's own click (Snap when ticks go through AppHaptics), quiet, a little higher each time.
+                        val routed = com.basharat.neet.ui.components.AppHaptics.on
+                        appSound.play(if (routed) ui.feice.mochi.sound.MochiSoundCue.Snap else ui.feice.mochi.sound.MochiSoundCue.ToggleOn, dynamicScale = scale, rate = rate)
+                        if (settings.vibration) {
+                            val kind = if (dive) com.basharat.neet.ui.components.AppHaptics.Kind.Click else com.basharat.neet.ui.components.AppHaptics.Kind.Tick
+                            if (!com.basharat.neet.ui.components.AppHaptics.play(kind, if (dive) 0.55f else 0.3f + 0.2f * (rate - 0.9f) / 0.22f, withSound = false)) {
+                                if (dive) mochiHaptic.lightClick() else mochiHaptic.microTick()
+                            }
+                        }
+                    }
+                }
+                // The 100 % moment owns the stage: no leap under it, none after it.
+                LaunchedEffect(celebration.playing) { if (celebration.playing != null) leap.onCelebration() }
+                // Settings > Play it now / the test hook: go to Syllabus, where the leap picks a row.
+                LaunchedEffect(leap.demoWanted) {
+                    if (leap.demoWanted) {
+                        if (nav.canPop) nav.popTo(0)
+                        tabs.select(1)
+                    }
+                }
                 CelebrationWatcher(graph, controller, celebration)
                 val anchor = remember { AddButtonAnchor() }
                 var subject by rememberSaveable { mutableIntStateOf(0) }

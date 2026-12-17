@@ -68,6 +68,12 @@ class MainActivity : ComponentActivity() {
                 openTodayRequests.intValue++
             }
         }
+        // v0.24.0 test hook (every build; it only plays an animation, no data changes): "The fish leaps the row" on
+        // the first chapter row on screen. --es fishLeapTest play (opens Syllabus).
+        intent?.getStringExtra("fishLeapTest")?.let {
+            intent.removeExtra("fishLeapTest")
+            com.basharat.neet.ui.syllabus.FishLeapMoment.shared.replay()
+        }
         if (BuildConfig.DEMO_SEED) {
             intent?.getStringExtra("seedAlmost")?.let { which ->
                 intent.removeExtra("seedAlmost")

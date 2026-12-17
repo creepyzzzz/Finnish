@@ -114,6 +114,8 @@ data class AppSettings(
     val dayTurn: Boolean = true,
     /** v0.23.0: opening a chapter, its badges and name fly from the row into the page (and home again on back). */
     val badgesTravel: Boolean = true,
+    /** v0.24.0: a chapter's last tick sends a koi leaping along its row into the counter. */
+    val fishLeap: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
@@ -257,6 +259,7 @@ internal fun Preferences.toSettings(): AppSettings {
         tickBadge = bool("tickBadge", d.tickBadge),
         dayTurn = bool("dayTurn", d.dayTurn),
         badgesTravel = bool("badgesTravel", d.badgesTravel),
+        fishLeap = bool("fishLeap", d.fishLeap),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
         soundsIgnorePhone = bool("soundsIgnorePhone", d.soundsIgnorePhone),
@@ -319,6 +322,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("tickBadge")] = tickBadge
     p[booleanPreferencesKey("dayTurn")] = dayTurn
     p[booleanPreferencesKey("badgesTravel")] = badgesTravel
+    p[booleanPreferencesKey("fishLeap")] = fishLeap
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
     p[booleanPreferencesKey("soundsIgnorePhone")] = soundsIgnorePhone

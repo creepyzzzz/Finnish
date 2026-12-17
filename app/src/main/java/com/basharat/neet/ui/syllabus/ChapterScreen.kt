@@ -180,6 +180,9 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
                         },
                         onClick = {
                             if (!done) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
+                            // v0.24.0: finishing the chapter here plays the fish leap once its row is back home.
+                            val leap = FishLeapMoment.shared
+                            if (FishLeapRules.completesRow(chapter, index, !done)) leap.armHome(chapter.id) else if (done) leap.disarmHome(chapter.id)
                             vm.setCell(chapter, index, !done)
                         },
                         modifier = com.basharat.neet.ui.components.BarBlurModifier

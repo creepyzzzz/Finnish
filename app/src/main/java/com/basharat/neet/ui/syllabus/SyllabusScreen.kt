@@ -120,6 +120,12 @@ import ui.feice.mochi.navigation.MochiTitleBarDefaults
 import ui.feice.mochi.navigation.mochiNavSource
 import ui.feice.mochi.navigation.mochiNavSharedElement
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import ui.feice.mochi.shape.MochiRoundedRectangle
@@ -230,6 +236,12 @@ fun SyllabusScreen(
     Box(
         Modifier
             .fillMaxSize()
+            .onPlaced {
+                // v0.24.0: the list's window rect, for the fish leap's clip and its preview row pick.
+                val leapM = FishLeapMoment.shared
+                leapM.listTop = it.positionInWindow().y
+                leapM.listBottom = leapM.listTop + it.size.height
+            }
             .mochiScrollIndicator(listState, insets = androidx.compose.foundation.layout.PaddingValues(top = pinTop + 4.dp, bottom = bottomBar + 4.dp)),
     ) {
         ProvideBarBlur(extra = blurExtra) {
@@ -304,6 +316,30 @@ fun SyllabusScreen(
         }
         }
 
+        // v0.24.0 "The fish leaps the row": the leap's overlay (over the list, under the pinned labels and the tab bar).
+        val leap = FishLeapMoment.shared
+        if (leap.active) {
+            FishLeapOverlay(
+                m = leap,
+                clipTop = { leap.listTop + pinTopPx + pinShown.value * pinHeight.floatValue },
+                clipBottomInset = with(density) { bottomBar.toPx() },
+                dark = MochiTheme.colorScheme.isDark,
+            )
+        }
+        LaunchedEffect(leap.homeRow) { leap.awaitHome { BadgeTravel.covered } }
+        LaunchedEffect(leap.demoWanted) {
+            if (!leap.demoWanted) return@LaunchedEffect
+            // Wait for Syllabus to be on top (Settings pops, the tab turns), then pick the first row fully on screen.
+            while (!leap.shown()) {
+                if (leap.demoExpired()) { leap.startDemo(null); return@LaunchedEffect }
+                kotlinx.coroutines.delay(60L)
+            }
+            kotlinx.coroutines.delay(420L)
+            val top = leap.listTop + pinTopPx + pinShown.value * pinHeight.floatValue
+            leap.startDemo(LeapDemo.pick(top, leap.listBottom - with(density) { bottomBar.toPx() }))
+            LeapDemo.clear()
+        }
+
         if (ui != null && columns.isNotEmpty()) {
             PinnedHeader(
                 visible = pinned,
@@ -362,21 +398,30 @@ internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState)
     val currentToast by rememberUpdatedState(toast)
     val currentCelebrate by rememberUpdatedState(LocalSettings.current.celebrate)
     LaunchedEffect(vm) {
+        val scope = this
         vm.eventFlow.collect { e ->
             // v0.9.0: a finished subject or syllabus gets the full 100 % moment (CelebrationWatcher) instead of a toast.
             if (e !is SyllabusEvent.ChapterComplete && currentCelebrate) return@collect
-            if (!com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Heavy)) haptic.success()
+            // v0.24.0: while the fish leaps the row, the landings are the feel (no heavy haptic) and the toast waits
+            // for the dive (it still carries the TalkBack announcement).
+            val leap = FishLeapMoment.shared
+            val leaping = leap.busy()
+            val wait = if (leaping) leap.toastDelayMs() else 0L
+            if (!leaping && !com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Heavy)) haptic.success()
             val (title, subtitle) = when (e) {
                 is SyllabusEvent.ChapterComplete -> e.title to "All ${e.columns} columns done"
                 is SyllabusEvent.SubjectComplete -> "${e.subject.title} complete" to "Every chapter, every column"
                 is SyllabusEvent.SyllabusComplete -> "Syllabus complete" to "All ${e.chapters} chapters, every column"
             }
-            currentToast.show(
-                title = title,
-                subtitle = subtitle,
-                icon = { tint -> SFIcon(SFIcons.CheckmarkSeal, tint = tint) },
-                feedback = MochiFeedbackKind.None,
-            )
+            val show = {
+                currentToast.show(
+                    title = title,
+                    subtitle = subtitle,
+                    icon = { tint -> SFIcon(SFIcons.CheckmarkSeal, tint = tint) },
+                    feedback = MochiFeedbackKind.None,
+                )
+            }
+            if (wait <= 0L) show() else scope.launch { kotlinx.coroutines.delay(wait); show() }
         }
     }
 }
@@ -625,6 +670,26 @@ private fun GridRow(
     val travel by remember(row.id) { androidx.compose.runtime.derivedStateOf { BadgeTravel.armed == row.id } }
     val shared = travelOn && travel
     val quiet = remember(row.id) { { BadgeTravel.quietInRow(row.id) } }
+    // v0.24.0 "The fish leaps the row" (FishLeap.kt): the tap that completes the row arms the leap; it starts when
+    // the row shows complete (once), and only the leap row reads the leap clock (badge pings, the rolling counter).
+    val leap = FishLeapMoment.shared
+    val leapHere by remember(row.id) { derivedStateOf { leap.rowId == row.id } }
+    val geo = remember(row.id) { RowGeo() }
+    LaunchedEffect(row.id, row.complete) { leap.rowComplete(row.id, row.complete) }
+    DisposableEffect(row.id) { onDispose { leap.rowGone(row.id) } }
+    val homeHere by remember(row.id) { derivedStateOf { leap.homeRow == row.id && leap.homeReady } }
+    LaunchedEffect(homeHere) { if (homeHere) leap.homeArrived(row.id, row.complete) }
+    val demoOn by remember { derivedStateOf { leap.demoWanted } }
+    if (demoOn) DisposableEffect(row.id) { LeapDemo.offer(row.id, geo); onDispose { LeapDemo.withdraw(row.id) } }
+    if (leapHere) {
+        val badgePx = with(LocalDensity.current) { tick.toPx() }
+        val dens = LocalDensity.current.density
+        SideEffect { leap.bind(row.id, geo, columns.size, color, badgePx, dens) }
+    }
+    val tap: (Int, Boolean) -> Unit = { i, next ->
+        leap.onGridTap(row.id, FishLeapRules.completesRow(row, i, next), next, row.doneCount)
+        onToggle(i, next)
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -683,28 +748,34 @@ private fun GridRow(
                 ),
             )
             Spacer(Modifier.width(10.dp))
-            Text(
-                text = "${row.doneCount}/${row.columnCount}",
-                style = AppType.rounded(13.sp).copy(fontFeatureSettings = Tabular),
-                color = if (row.complete) color else cs.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            val counterModifier = Modifier.padding(top = 2.dp).onPlaced { geo.counter = it }
+            if (leapHere) {
+                LeapCounter(row, color, cs.onSurfaceVariant, leap, counterModifier)
+            } else {
+                Text(
+                    text = "${row.doneCount}/${row.columnCount}",
+                    style = AppType.rounded(13.sp).copy(fontFeatureSettings = Tabular),
+                    color = if (row.complete) color else cs.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = counterModifier,
+                )
+            }
         }
         Box(Modifier.fillMaxWidth().padding(start = tickInset(), end = StripEnd, bottom = (LocalSettings.current.rows.vPad / 2).dp).then(ticksModifier)) {
             if (strip.scrolls) {
-                Box(Modifier.fillMaxWidth().mochiScrollFadeMask(strip.scroll, FadeExtent, vertical = false)) {
+                Box(Modifier.fillMaxWidth().onPlaced { geo.strip = it }.mochiScrollFadeMask(strip.scroll, FadeExtent, vertical = false)) {
                     Row(Modifier.horizontalScroll(strip.scroll), verticalAlignment = Alignment.CenterVertically) {
                         columns.forEachIndexed { i, c ->
-                            StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.width(ScrollCell), tick, if (shared) BadgeTravel.badgeKey(row.id, c.id) else null, quiet)
+                            StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { tap(i, it) }, Modifier.width(ScrollCell), tick, if (shared) BadgeTravel.badgeKey(row.id, c.id) else null, quiet, geo, i, leapHere)
                         }
                     }
                 }
             } else {
+                SideEffect { geo.strip = null }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     columns.forEachIndexed { i, c ->
-                        StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { onToggle(i, it) }, Modifier.weight(1f), tick, if (shared) BadgeTravel.badgeKey(row.id, c.id) else null, quiet)
+                        StageCircle(row.isDone(i), color, "${c.name}, ${row.title}", { tap(i, it) }, Modifier.weight(1f), tick, if (shared) BadgeTravel.badgeKey(row.id, c.id) else null, quiet, geo, i, leapHere)
                     }
                 }
             }
@@ -736,10 +807,17 @@ internal fun StageCircle(
     /** v0.23.0: the badge's shared-element key while its row is being opened (null = plain). */
     sharedKey: String? = null,
     quiet: (() -> Boolean)? = null,
+    /** v0.24.0: the row's layout for the fish leap (null = not a grid row), this badge's column, leap row or not. */
+    geo: RowGeo? = null,
+    column: Int = 0,
+    leap: Boolean = false,
 ) {
     val feedback = MochiTheme.feedback
+    val ping: ((com.basharat.neet.ui.components.Pose) -> Unit)? =
+        if (leap) remember(column) { { p -> FishLeapMoment.shared.badgePose(p, column) } } else null
     Box(
         modifier = modifier
+            .then(if (geo != null && column < FishLeapRules.MaxColumns) Modifier.onPlaced { geo.badges[column] = it } else Modifier)
             .height(44.dp)
             .mochiPressDeform(scale = 0.9f)
             .toggleable(
@@ -764,6 +842,7 @@ internal fun StageCircle(
             size = size,
             ringColor = color.copy(alpha = color.alpha * 0.5f),
             quiet = quiet,
+            ping = ping,
             modifier = if (sharedKey != null) Modifier.mochiNavSharedElement(sharedKey, contentScale = ContentScale.Fit) else Modifier,
         )
     }

@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.23.0 (versionCode 23, DB v5).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.24.0 (versionCode 24, DB v5).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1194,3 +1194,50 @@ workspace `research/creative-moments.md` section 3; research notes: `research/da
   Setting `badgesTravel` (default on, Effects > Ticks > "Badges Travel"); off or Reduce Motion = nothing registered =
   the v0.22.0 transition. Tests: `V23BadgesTravelTest`.
 
+
+## v0.24.0 changes (17 Dec 2026)
+
+Built on v0.23.0 (versionCode 24, versionName 0.24.0, DB still v5). Same signing key. Not run on a device. Verified
+by a release build, `:app:testReleaseUnitTest` (new `V24FishLeapTest`, Robolectric) and a scratch JVM frame-strip
+run (Robolectric + Roborazzi, deleted before commit): light, dark, untick mid-leap, ticked on the chapter page then
+back, scroll mid-leap, Play it now. Spec: project workspace `research/creative-moments.md` section 6; research:
+`research/fish-leap-research.md`. **Mochi stays b22d6a5.**
+
+### Creative moment #6, "The fish leaps the row" (`ui/syllabus/FishLeap.kt`)
+- `FishLeapMoment.shared` (one leap at a time). Trigger = the grid tap that completes the row
+  (`FishLeapRules.completesRow`: last remaining column, any column count). `onGridTap` arms it (holds the old count);
+  `GridRow`'s `LaunchedEffect(row.id, row.complete)` starts it ONCE when the row shows complete (the arm is consumed;
+  recomposition, scrolling back, process restore never replay; an arm older than 2.5 s expires).
+- One linear clock (base ms x Motion speed, x1.3 when the completing tap is within 650 ms of the previous grid tap).
+  Beats: 0 the last badge's award; 600 the koi slips out of badge 1; hops of ~550 ms total (85..130 ms each,
+  x0.93 shorter each, height ~ duration^2, touch-and-go); dive 210 ms (quadratic arc) into the counter; counter roll
+  300 ms; shine band across the badges (60 ms before impact, 140 ms spread, 280 ms each). Ends ~1.7 s.
+- Drawn by `FishLeapOverlay` in SyllabusScreen's root Box (over the list, under pinned labels / tab bar), composed
+  only while active, clipped to the list viewport, no pointer input. Positions are live `localToWindow` reads of
+  `RowGeo` (badges by column, counter, sideways strip), so scrolls and strip drags are followed; badges are leapt in
+  column order (RTL leaps right to left); a scrolled strip only uses badges inside it. Fish = `KoiFish` Kohaku,
+  markings = subject colour darkened, length 0.8 x tick size, shadow on the card, heading on a critically damped
+  angular spring (1/240 s sub-steps). 4 droplets per landing (3 at the counter). Nothing allocated per frame.
+- Badges: `RoundCheck(ping = ...)` new optional draw-phase hook; only the leap row passes it
+  (`FishLeapMoment.badgePose`: dip 1.08 x 0.92 damped sine, dent, ripple ring, shine). `Pose` is now public.
+  The award shine band brush is cached in `BrushCache.band` and moved with a translate (was a new Brush per frame).
+- Counter: the leap row shows `LeapCounter` (digits roll old grey -> new subject colour, "/N" crossfades; home and
+  preview versions pop); every other row keeps its plain Text.
+- Sound: per landing the tick's own cue (`ToggleOn`, or `Snap` when AppHaptics routes ticks), dynamic scale 0.5..0.62,
+  rate 0.90 -> 1.12 even in log-pitch, dive 1.14; straight on MochiSound (NeetApp `leap.playNote`). Haptics only
+  with Vibration on: AppHaptics Tick 0.3..0.5 / Click 0.55 with the new `withSound = false`, else Mochi microTick /
+  lightClick (Strength applies).
+- `SyllabusCelebrations`: while the leap is busy, no heavy haptic and the toast waits for the dive (<= 1.6 s).
+- Cancel / skip: untick (or the row showing incomplete) = fish fades 180 ms, started dips finish, counter true at
+  once; row disposed (scrolled away, subject switch) or Syllabus not shown (`shown` = tab 1 and no page pushed) =
+  ends at once; row scrolled out of the viewport = fade. A second row finishing during a leap gets none.
+- Chapter page: a completing tick there calls `armHome`; `awaitHome` (SyllabusScreen) waits for
+  `BadgeTravel.covered == null` and Syllabus shown, +350 ms, then the row plays it with the counter popping (it read
+  6/6 already). Expires after 30 s or 1 s unclaimed; untick on the page disarms.
+- 100 %: NeetApp `LaunchedEffect(celebration.playing)` -> `onCelebration()` (ends any leap, drops a pending home).
+- Setting `fishLeap` (default on, Effects > Ticks > "Fish Leap", counted in the Effects summary) + "Play it now".
+  Reduce Motion or off = nothing (v0.23 behaviour).
+- Test hook (every build, harmless, no data change): `adb shell am start -n com.basharat.neet/.MainActivity --es
+  fishLeapTest play` = Play it now (goes to Syllabus, plays on the topmost chapter row fully on screen).
+- Untested on a device: feel at 120 Hz, the note run's loudness on the phone speaker, haptics on the OPPO motor, RTL
+  and very large custom column counts on screen (logic covered by tests).

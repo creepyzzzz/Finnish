@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.badgesTravel, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
+    val all = listOf(s.tickBadge, s.badgesTravel, s.fishLeap, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -487,6 +487,16 @@ fun SettingsSubPage(page: SettingsPage) {
                                     info = "Opening a chapter, its ticks and name fly from the row into the page, and home again when you go back.",
                                 ) { v -> c.set { it.copy(badgesTravel = v) } }
                             }
+                            row(key = "leap") {
+                                SwitchRow(
+                                    "Fish Leap",
+                                    SFIcons.Waveform,
+                                    ios.teal,
+                                    s.fishLeap,
+                                    info = "Finishing a chapter, a little fish leaps along its ticks and dives into the count.",
+                                ) { v -> c.set { it.copy(fishLeap = v) } }
+                            }
+                            row(key = "leap-try") { FishLeapTryRow() }
                         }
                         neetListSection("newday", header = "New Day") {
                             row(key = "on") {
@@ -1282,6 +1292,22 @@ private fun MotionPreview(modifier: Modifier = Modifier) {
             drawCircle(accent, radius = knob / 2f, center = Offset(x + knob / 2f, h / 2f))
         }
     }
+}
+
+/** v0.24.0: "Play it now": goes to Syllabus and plays the fish leap on the first chapter row on screen (no data changes). */
+@Composable
+private fun FishLeapTryRow() {
+    val ios = LocalIosPalette.current
+    val s = LocalSettings.current
+    val (lead, style) = leadingFor(SFIcons.PlayCircle, ios.teal)
+    val on = s.fishLeap && !ui.feice.mochi.anim.mochiReduceMotion()
+    MochiListRow(
+        title = "Play it now",
+        leading = lead,
+        leadingStyle = style,
+        enabled = on,
+        onClick = if (on) ({ com.basharat.neet.ui.syllabus.FishLeapMoment.shared.replay() }) else null,
+    )
 }
 
 /** v0.22.0: "Play it now": pretends Today was last seen yesterday and goes to Today, where the day turns over. */

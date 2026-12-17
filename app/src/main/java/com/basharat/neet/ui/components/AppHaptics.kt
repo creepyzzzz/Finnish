@@ -62,12 +62,13 @@ object AppHaptics {
     }
 
     /** Plays [kind] at [scale] (0..1, times Strength). Returns false when off (the caller then uses Mochi). */
-    fun play(kind: Kind, scale: Float = 1f): Boolean {
+    fun play(kind: Kind, scale: Float = 1f, withSound: Boolean = true): Boolean {
         if (!on) return false
         val now = SystemClock.uptimeMillis()
         if (kind == Kind.Tick && now - lastMs < 22) return true
         lastMs = now
-        sound?.invoke(kind)
+        // v0.24.0: [withSound] = false when the caller plays its own note (the fish leap's rising run).
+        if (withSound) sound?.invoke(kind)
         val v = vib() ?: return true
         val s = (scale * strength).coerceIn(0.1f, 1f)
         val effect: VibrationEffect = runCatching {

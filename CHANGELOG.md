@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-17
+
+### Added
+- "The fish leaps the row" (creative moment #6): the tick that finishes a chapter (its last column, however many
+  columns the subject has) plays its badge award, then a small koi in the subject colour slips out of the first
+  badge and skips along the row badge to badge like a stone. Each badge dips as it lands, with a little splash, and
+  the tick's own click plays a little higher each time. The last leap dives into the count, which rolls "5/6" to
+  "6/6" in the subject colour, and one light band sweeps the badges. About a second.
+  Fast ticking plays it once at 1.3x. Unticking during it fades the fish away. Touches, scrolls and navigation are
+  never blocked. A chapter finished on its own page plays once its row is back in the list. The 100% moment wins
+  when both happen. Reduce Motion: nothing extra. Settings > Motion & Effects > Effects > Ticks: "Fish Leap" switch
+  (on) and "Play it now".
+
+### Changed
+- The "All 6 columns done" toast waits for the fish to reach the count while it leaps, without the heavy buzz.
+- The badge shine no longer creates a new gradient every frame (same look, less work).
+
 ## [0.23.0] - 2026-12-17
 
 ### Added
