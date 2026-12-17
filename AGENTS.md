@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.21.0 (versionCode 21, DB v5).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.22.0 (versionCode 22, DB v5).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1123,3 +1123,51 @@ Chapters, Rename, a custom chapter page and its menu. Research: project workspac
   saved since v0.21 -> kept. Reset to Defaults -> Large. `toSettings` / `writeTo` are `internal` (tests).
 - Untested on a device: everything above (day-sheet swipes / reorder / inline subtask with the real keyboard, the +
   sheet over the day sheet on ColorOS, Copy sheet detents at the owner's font size, chapter dialogs).
+
+## v0.22.0 changes (17 Dec 2026)
+
+Built on v0.21.0 (versionCode 22, versionName 0.22.0, DB still v5). Same signing key, installs over v0.21 and keeps all
+data and settings. Not run on a device or emulator (no Limrun). Verified by a release build, `:app:testReleaseUnitTest`
+(new `V22DayTurnTest`: once-per-day rule, first install, same day, clock back, skipped days, long gap cap, streak roll,
+settings round trip + Reset keeps the day, moment begin / skip / flush), `apksigner verify`, and one JVM frame run
+(Robolectric + Roborazzi scratch test, not committed) of the wheel version at 0-3300 ms: starts on yesterday, cap
+draws, one-tile turn, dot pops, list rises, the streak line sits in the gap above the first card without touching it. Spec: project
+workspace `research/creative-moments.md` section 3; research notes: `research/day-turns-over-research.md`.
+**Mochi stays b22d6a5.**
+
+### Creative moment #3, "The day turns over" (`ui/components/DayTurn.kt`)
+- `DayTurnRules.decide(lastSeen, today)`: 0 (never stored) = first install / first v0.22 run -> nothing, store today;
+  same day -> nothing; clock went back -> nothing, store today; else play from `max(lastSeen, today - MaxSpin(7))`,
+  sealed only when the start tile is the last day seen. `streakFrom`: N-1 -> N only after yesterday and N >= 2.
+- Settings: `dayTurn` (Effects > New Day > Day Turns Over, default on, counted in the Effects summary) and
+  `lastSeenDay` (epoch day; state, kept by `keepState`). Written by `DayTurnMoment.markSeen` when the moment ends or is
+  skipped, or by `flushWrite` when nothing plays.
+- `DayTurnMoment` (LocalDayTurn, NeetApp; plain fields set in composition: enabled, reduce = mochiReduceMotion(),
+  speed, lastSeen, markSeen, todayShown (same rule as the drop), playSettle, replay). `ProgressCard` calls
+  `begin(today)` in a `remember` once Today's data is loaded and Today is on screen (idempotent per day,
+  `DayTurnSession.handledDay`), then `run(plan)` in a LaunchedEffect: one linear clock 0..2900 base ms at the Motion
+  speed (calm 0..2500). Everything reads `plan.t()` in the draw / layer phase only.
+- Skip: a root `pointerInput` on the MochiNavHost (Initial pass, never consumes) calls `skip()` on any press:
+  `t()` jumps to the end, the wheel's visual turn snaps home (`onSkip`), the day is stored.
+- Wheel (`DayWheel(turn = ...)`): the real `offset` stays on today; the turn is `turnShift` (visual offset added in the
+  draw and the liquid physics, like `peek`), so a finger catches the wheel on today with no jump. Beats: 0-300 seal
+  (sealed tile's slope / waves -> 0, cap line (2.4 dp, near-white) drawn left to right on the surface, a white line near
+  the top on a full vial + one 4.5 % bob 140-460; nothing on an empty day); 300 `turnShift.animateTo(0, SettleSpring)`
+  from rest (critically damped: same time for any gap, so a long gap spins faster), detent ticks muted, one haptic
+  tick + `LensClick` when it enters today's detent; 620-1000 today's dot pops in (`dotPop`); cap fades 1100-1500
+  (the tile returns to the live slope smoothly).
+- Streak line (`DayTurnStreakLine`, wheel mode, only with Show streak on and streak > 0): flame + `MochiCounterText`
+  in a zero-height layout 2 dp under the wheel (sits in the gap above the first card, no layout change); blur-in
+  900-1250, rolls at 1000, blur-out 2500-2850 (`mochiBlurReveal`). Grid mode: the card's own `Streak` rolls at 1000.
+- Grid (`ActivityGrid(turn = ...)`): the sealed day's cell crossfades from its old today look (accent outline + fill
+  height) to its final shade over 0-420; today's cell traces its outline 380-900 (`PathMeasure`), then one
+  `MochiSoundCue.Settle` + soft tick.
+- List arrival: `Modifier.dayTurnArrive(today, index)` (rise 14 dp + alpha; blur only on the empty block) on
+  "A clean slate" and, through `neetListSection(arrive = ...)` (new optional param, applied to every slice of the
+  card so it moves whole), Today's open section (index 0) and Done (index 1). 450 ms + 45 ms per index, 420 ms ease-out.
+- Calm version (Reduce motion): no turn, seal, sound or arrival; the streak line fades in and out (alpha only).
+- Test hook (every build, harmless): `adb shell am start -n com.basharat.neet/.MainActivity --es dayTurnTest 1`
+  (yesterday), `3`, `10` (long gap), `first` (first install, nothing plays), `today` (nothing). Opens on Today.
+  Settings > Effects > New Day > Play it now = `replay()` (last seen = yesterday, pop to Today).
+- Untested on a device: all of it (sound timing at app start, 120 Hz feel, the streak line's fit at the owner's font
+  scale, ColorOS cold-start timing of Today's data).

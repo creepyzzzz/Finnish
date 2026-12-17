@@ -93,6 +93,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.theme.MochiTheme
@@ -214,6 +215,8 @@ internal fun DayWheel(
     showCaption: Boolean = true,
     /** v0.14.0: tap the centred day (not today) = open it; gets the epoch day and the tile's window rect + corner. */
     onOpenDay: ((day: Long, rect: androidx.compose.ui.geometry.Rect, corner: Float, look: DaySourceLook?) -> Unit)? = null,
+    /** v0.22.0: the day turning over (DayTurn.kt): starts on the last day you saw, seals it, turns to today. */
+    turn: com.basharat.neet.ui.components.DayTurnPlan? = null,
 ) {
     // v0.15.0: the day sheet takes the tapped tile over (container transform): that tile is not drawn meanwhile.
     val daySheet = if (onOpenDay != null) LocalDaySheet.current else null
@@ -221,6 +224,7 @@ internal fun DayWheel(
     val dayDone = if (onOpenDay != null) com.basharat.neet.ui.components.LocalDayDone.current else null
     // v0.20.0: a new task drops into its day's tile (Drop.kt). Never in previews.
     val dropM = if (onOpenDay != null) com.basharat.neet.ui.components.LocalDrop.current else null
+    val turnM = if (onOpenDay != null) com.basharat.neet.ui.components.LocalDayTurn.current else null
     val speedFactor by rememberUpdatedState(LocalSettings.current.speed.factor)
     val centreTile = remember { CentreTile() }
     val density = LocalDensity.current
@@ -266,6 +270,13 @@ internal fun DayWheel(
             val todayLevel = remember { Animatable(data.todayFraction) }
             // v0.20.0: the off-screen peek (a third of a tile towards the drop's day, then back), visual only.
             val peek = remember { Animatable(0f) }
+            // v0.22.0: the day turning over is a visual offset on top of the real one (which is on today all along),
+            // so a finger that catches the wheel mid-turn catches it on today, with no jump. Any touch snaps it home.
+            val turnShift = remember {
+                val full = turn != null && !turn.calm && !turn.finished && turnM != null
+                val from = if (full) (turn!!.fromDay - data.firstDay).toInt().coerceIn(0, data.todayIndex) else data.todayIndex
+                Animatable((from - data.todayIndex) * itemPx)
+            }
             LaunchedEffect(data.todayFraction, reduce) {
                 motion.poke()
                 val wait = if (data.todayFraction >= 0.999f) dayDone?.fillDelayMs() ?: 0L else 0L
@@ -305,19 +316,19 @@ internal fun DayWheel(
                     try {
                         var lastNs = 0L
                         while (isActive) {
-                            if (motion.idle(offset.isRunning, todayLevel.isRunning) && abs(GravitySource.slope().let { if (tilt) it else 0f } - motion.target) < 0.01f) {
+                            if (motion.idle(offset.isRunning || turnShift.isRunning, todayLevel.isRunning) && abs(GravitySource.slope().let { if (tilt) it else 0f } - motion.target) < 0.01f) {
                                 lastNs = 0L
                                 motion.wake.receive()
                             }
                             androidx.compose.runtime.withFrameNanos { now ->
                                 val dt = if (lastNs == 0L) {
-                                    motion.reset(offset.value)
+                                    motion.reset(offset.value + turnShift.value)
                                     1f / 60f
                                 } else {
                                     ((now - lastNs) / 1e9f).coerceIn(0.001f, 0.05f)
                                 }
                                 lastNs = now
-                                motion.step(dt, offset.value, itemPx, if (tilt) GravitySource.slope() else 0f)
+                                motion.step(dt, offset.value + turnShift.value, itemPx, if (tilt) GravitySource.slope() else 0f)
                                 motion.frame++
                             }
                         }
@@ -402,6 +413,53 @@ internal fun DayWheel(
                         }
                     }
                     checkTick(value)
+                }
+            }
+
+            if (turnM != null) {
+                LaunchedEffect(turn, itemPx) {
+                    val ti = currentData.todayIndex
+                    val fromI = if (turn == null || turn.calm) ti else (turn.fromDay - currentData.firstDay).toInt().coerceIn(0, ti)
+                    if (turn == null || turn.calm || turn.finished || fromI == ti) {
+                        if (turnShift.value != 0f) turnShift.snapTo(0f)
+                        return@LaunchedEffect
+                    }
+                    turnShift.snapTo((fromI - ti) * itemPx)
+                    motion.lastTick = DayWheelGeometry.hapticIndex(offset.value + turnShift.value, itemPx, count, Int.MIN_VALUE)
+                    turnM.onSkip = {
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            turnShift.snapTo(0f)
+                            motion.lastTick = DayWheelGeometry.hapticIndex(offset.value, itemPx, count, Int.MIN_VALUE)
+                            motion.poke()
+                        }
+                    }
+                    motion.poke()
+                    androidx.compose.runtime.snapshotFlow { turn.t() }.first { it >= com.basharat.neet.ui.components.DayTurnBeats.TurnStart }
+                    if (turn.finished) {
+                        turnShift.snapTo(0f)
+                        return@LaunchedEffect
+                    }
+                    motion.poke()
+                    var clicked = false
+                    // The wheel's own settle spring from rest; ticks muted, one click as it enters today's detent.
+                    turnShift.animateTo(0f, SettleSpring) {
+                        val idx = DayWheelGeometry.hapticIndex(offset.value + value, itemPx, count, motion.lastTick)
+                        if (idx != motion.lastTick) {
+                            motion.lastTick = idx
+                            if (idx == ti && !clicked) {
+                                clicked = true
+                                val w = abs(velocity) / itemPx
+                                if (!com.basharat.neet.ui.components.AppHaptics.play(
+                                        com.basharat.neet.ui.components.AppHaptics.Kind.Tick,
+                                        (0.75f / (1f + w / 18f)).coerceAtLeast(0.3f),
+                                    )
+                                ) {
+                                    if (vibrate) feedback.wheelTick(w)
+                                }
+                                LensClick.play(w)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -645,8 +703,11 @@ internal fun DayWheel(
             ) {
                 @Suppress("UNUSED_VARIABLE")
                 val frame = motion.frame // redraw on every frame of the loop
-                val off = offset.value + peek.value
+                val off = offset.value + peek.value + turnShift.value
                 val d = currentData
+                // v0.22.0: the day turning over (tt = base ms into it, -1 = not playing).
+                val tt = if (turn != null && !turn.calm && turnM != null) turn.t() else -1f
+                val sealI = if (tt >= 0f && turn!!.sealed && tt < turn.end) (turn.fromDay - d.firstDay).toInt() else Int.MIN_VALUE
                 val relax = if (reduce) 0f else smooth((motion.speed - 2f) / 10f)
                 val slope = if (reduce) 0f else motion.slope
                 val waveAmp = if (reduce) 0f else motion.energy * 6.dp.toPx()
@@ -674,7 +735,22 @@ internal fun DayWheel(
                     val delta = i * itemPx - off
                     val theta = delta / radius
                     // v0.20.0: the tile presses in a touch as a drop lands in it (and springs back).
-                    val b = DayWheelGeometry.bulge(delta, itemPx, relax) * (dropM?.press(d.firstDay + i) ?: 1f)
+                    var b = DayWheelGeometry.bulge(delta, itemPx, relax) * (dropM?.press(d.firstDay + i) ?: 1f)
+                    // Sealing the last day: its surface goes flat and a cap draws across it; a full day bobs once.
+                    var flat = 0f
+                    var cap = -1f
+                    var capAlpha = 0f
+                    if (i == sealI) {
+                        val lv = d.fractions.getOrElse(i) { if (i == d.todayIndex) 0f else 0f }
+                        capAlpha = 1f - com.basharat.neet.ui.components.DayTurnBeats.smooth(
+                            (tt - com.basharat.neet.ui.components.DayTurnBeats.CapFadeFrom) /
+                                (com.basharat.neet.ui.components.DayTurnBeats.CapFadeTo - com.basharat.neet.ui.components.DayTurnBeats.CapFadeFrom),
+                        )
+                        flat = com.basharat.neet.ui.components.DayTurnBeats.smooth(tt / com.basharat.neet.ui.components.DayTurnBeats.SealEnd) * capAlpha
+                        if (lv > 0.04f) cap = com.basharat.neet.ui.components.DayTurnBeats.ease((tt - 40f) / 260f)
+                        if (lv >= 0.998f && tt in 140f..460f) b *= 1f + 0.045f * sin(Math.PI.toFloat() * (tt - 140f) / 320f)
+                    }
+                    val dotScale = if (tt >= 0f && i == d.todayIndex) dotPop((tt - com.basharat.neet.ui.components.DayTurnBeats.DotFrom) / 380f) else 1f
                     val hw = cardPx * b / 2f
                     val hh = cardHPx * b / 2f
                     val push = DayWheelGeometry.push(delta, itemPx, cardPx, relax)
@@ -732,8 +808,8 @@ internal fun DayWheel(
                         w = cardPx,
                         h = cardHPx,
                         level = level,
-                        slope = slope,
-                        amp = waveAmp,
+                        slope = slope * (1f - flat),
+                        amp = waveAmp * (1f - flat),
                         phase = motion.phase + i * 1.7f,
                         alpha = alpha,
                         base = ink.copy(alpha = (if (cs.isDark) 0.08f else 0.045f) + focus * (if (cs.isDark) 0.05f else 0.03f)),
@@ -752,6 +828,9 @@ internal fun DayWheel(
                         // v0.20.0: the planned dot waits for its drop.
                         planned = future && (d.planned[d.firstDay + i] ?: 0) - (dropM?.pending(d.firstDay + i) ?: 0) > 0,
                         plannedColor = ink2,
+                        cap = cap,
+                        capAlpha = capAlpha,
+                        dotScale = dotScale,
                     )
                     canvas.restore()
                 }
@@ -780,6 +859,13 @@ internal fun captionFor(data: DayWheelData, index: Int): String {
 }
 
 private fun circle(t: com.basharat.neet.data.settings.WheelTile) = t == com.basharat.neet.data.settings.WheelTile.Circle
+
+/** v0.22.0: today's dot pops in (0 -> a touch over 1 -> 1); [k] 0..1 over ~380 ms. */
+private fun dotPop(k: Float): Float {
+    if (k <= 0f) return 0f
+    if (k >= 1f) return 1f
+    return (1f - exp(-5f * k) * cos(8f * k)).coerceAtLeast(0f)
+}
 
 private fun smooth(x: Float): Float {
     val t = x.coerceIn(0f, 1f)
@@ -911,6 +997,11 @@ private fun DrawScope.drawCard(
     plannedColor: Color = Color.Gray,
     /** v0.19.0: 0..1 while one bubble rises through a full vial; -1 = none. */
     bubble: Float = -1f,
+    /** v0.22.0: the seal's cap line, drawn 0..1 from the left across the surface; -1 = none. */
+    cap: Float = -1f,
+    capAlpha: Float = 1f,
+    /** v0.22.0: today's dot pops in as the wheel lands. */
+    dotScale: Float = 1f,
 ) {
     // v0.13.0: a flat tile (faint body + hairline), weekday word on top, the date big in the middle, and one quiet
     // marker underneath: a dot for today, the month on the 1st. Liquid = how much of that day got done.
@@ -930,7 +1021,7 @@ private fun DrawScope.drawCard(
         if (month != null && monthAt != null) {
             drawText(month, color = if (onFill) onLiquid.copy(alpha = 0.9f) else accent, topLeft = monthAt, alpha = alpha)
         } else if (today && !circle) {
-            drawCircle(if (onFill) onLiquid else accent, dotR, dotC, alpha = alpha)
+            if (dotScale > 0.01f) drawCircle(if (onFill) onLiquid else accent, dotR * dotScale, dotC, alpha = alpha)
         } else if (planned) {
             // v0.14.0: a quiet grey dot = tasks planned on this upcoming day.
             drawCircle(plannedColor, dotR, if (circle) Offset(w / 2f, h * 0.84f) else dotC, alpha = alpha * 0.9f)
@@ -976,10 +1067,22 @@ private fun DrawScope.drawCard(
             }
         }
     }
+    if (cap > 0f && capAlpha > 0.003f && level > 0.04f) {
+        // v0.22.0: the day is sealed: a cap line across the (now flat) surface; on a full vial, a white line near the top.
+        val full = level >= 0.998f
+        val y = if (full) h * 0.11f else h * (1f - level)
+        val col = if (full) onLiquid else androidx.compose.ui.graphics.lerp(liquid, Color.White, 0.9f)
+        clipPath(shapes.card) {
+            drawLine(
+                col, Offset(0f, y), Offset(w * cap.coerceIn(0f, 1f), y),
+                strokeWidth = 2.4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, alpha = alpha * capAlpha * (if (full) 0.9f else 1f),
+            )
+        }
+    }
     // Circle tiles: today is a hairline accent ring just outside the tile (no room for a dot inside).
-    if (today && circle) {
+    if (today && circle && dotScale > 0.01f) {
         val gap = 2.5.dp.toPx()
-        drawCircle(accent, w / 2f + gap, Offset(w / 2f, h / 2f), alpha = alpha * 0.9f, style = Stroke(1.2.dp.toPx()))
+        drawCircle(accent, w / 2f + gap, Offset(w / 2f, h / 2f), alpha = alpha * 0.9f * dotScale.coerceIn(0f, 1f), style = Stroke(1.2.dp.toPx()))
     }
 }
 

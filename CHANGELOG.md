@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-17
+
+### Added
+- "The day turns over" (creative moment #3): the first time Today shows on a new day, the date wheel starts on the
+  last day you saw, seals it (its liquid goes still, a cap line draws across; a full day bobs once), and turns to
+  today on its settle spring with one lens click; today's dot pops in; a small streak line ("12 days") blurs in under
+  today, rolls up by one and blurs away; the list rises into place. Day grid: the last day's cell takes its final
+  shade, today's cell draws its outline, the streak number rolls in place, one soft settle sound.
+- Several days away: one fast turn across the gap (at most 7 tiles), one click. Broken streak: no line, no "0".
+- Settings > Motion & Effects > Effects > New Day: "Day Turns Over" switch (on) and "Play it now".
+- Test hook: `am start ... --es dayTurnTest <1|3|10|first|today>`.
+
+### Notes
+- Once per calendar day (`lastSeenDay` in the settings DataStore; kept by Reset to Defaults). Nothing plays on first
+  install or on the first day of v0.22. Any touch skips to the end; Reduce Motion = only the streak line fades.
+
 ## [0.21.0] - 2026-12-17
 
 ### Added

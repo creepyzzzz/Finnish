@@ -242,8 +242,9 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val on = listOf(s.tickBadge, s.confetti, s.progressFish, s.celebrate).count { it }
-    return when (on) { 4 -> "All On"; 0 -> "Off"; else -> "$on On" }
+    val all = listOf(s.tickBadge, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
+    val on = all.count { it }
+    return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
 
 /** Short value for the Style row ("Liquid Glass" -> "Glass", "Thick glass" -> "Thick"), so the row never truncates. */
@@ -477,6 +478,18 @@ fun SettingsSubPage(page: SettingsPage) {
                                     info = "Ticks lift, turn and shine. The last task of the day sets the tick free as Tickfish. Off: a quick fill.",
                                 ) { v -> c.set { it.copy(tickBadge = v) } }
                             }
+                        }
+                        neetListSection("newday", header = "New Day") {
+                            row(key = "on") {
+                                SwitchRow(
+                                    "Day Turns Over",
+                                    SFIcons.Sunrise,
+                                    ios.orange,
+                                    s.dayTurn,
+                                    info = "The first time you open Finnish each day, the date wheel turns from your last day to today. Any touch skips it.",
+                                ) { v -> c.set { it.copy(dayTurn = v) } }
+                            }
+                            row(key = "try") { DayTurnTryRow() }
                         }
                         neetListSection("confetti", header = "Confetti") {
                             row(key = "on") { SwitchRow("Confetti", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
@@ -1234,6 +1247,22 @@ private fun MotionPreview(modifier: Modifier = Modifier) {
             drawCircle(accent, radius = knob / 2f, center = Offset(x + knob / 2f, h / 2f))
         }
     }
+}
+
+/** v0.22.0: "Play it now": pretends Today was last seen yesterday and goes to Today, where the day turns over. */
+@Composable
+private fun DayTurnTryRow() {
+    val turn = com.basharat.neet.ui.components.LocalDayTurn.current
+    val ios = LocalIosPalette.current
+    val s = LocalSettings.current
+    val (lead, style) = leadingFor(SFIcons.PlayCircle, ios.orange)
+    MochiListRow(
+        title = "Play it now",
+        leading = lead,
+        leadingStyle = style,
+        enabled = s.dayTurn,
+        onClick = if (s.dayTurn && turn != null) ({ turn.replay() }) else null,
+    )
 }
 
 /** "Play it now": the 100 % moment as a preview (Physics colours, no real numbers). */

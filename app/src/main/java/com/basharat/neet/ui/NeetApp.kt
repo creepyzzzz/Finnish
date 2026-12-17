@@ -1,5 +1,6 @@
 package com.basharat.neet.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -177,6 +178,27 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 val copySheet = remember { com.basharat.neet.ui.today.CopySheetState() }
                 // v0.21.0: no drop flight while a day sheet covers the wheel (the + sheet can open over it now).
                 SideEffect { drop.todayShown = { tabs.selectedIndex == 0 && !nav.canPop && !daySheet.open } }
+                // v0.22.0: the first open of a new day turns the day over (DayTurn.kt). Effects > New Day; Reduce
+                // motion = the calm version. Any touch skips it (root pointer filter below, never consumes).
+                val dayTurn = remember { com.basharat.neet.ui.components.DayTurnMoment() }
+                // Plain fields, set in composition (Today reads them while it composes, before any SideEffect).
+                run {
+                    dayTurn.enabled = settings.dayTurn
+                    dayTurn.reduce = dayDoneReduce
+                    dayTurn.speed = settings.speed.factor
+                    dayTurn.hapticsOn = settings.vibration
+                    dayTurn.lastSeen = { controller.current.lastSeenDay }
+                    dayTurn.markSeen = { day -> if (controller.current.lastSeenDay.toLong() != day) controller.set { it.copy(lastSeenDay = day.toInt()) } }
+                    dayTurn.todayShown = { tabs.selectedIndex == 0 && !nav.canPop && !daySheet.open }
+                    dayTurn.playSettle = { appSound.play(ui.feice.mochi.sound.MochiSoundCue.Settle) }
+                    dayTurn.replay = {
+                        val today = java.time.LocalDate.now().toEpochDay().toInt()
+                        controller.set { it.copy(lastSeenDay = today - 1) }
+                        com.basharat.neet.ui.components.DayTurnSession.forget()
+                        if (nav.canPop) nav.popTo(0)
+                        tabs.select(0)
+                    }
+                }
                 val guide = remember { com.basharat.neet.ui.guide.GuideController() }
                 val celebration = remember { com.basharat.neet.ui.components.CelebrationState() }
                 CelebrationWatcher(graph, controller, celebration)
@@ -215,6 +237,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     LocalConfetti provides confetti,
                     com.basharat.neet.ui.components.LocalDayDone provides dayDone,
                     com.basharat.neet.ui.components.LocalDrop provides drop,
+                    com.basharat.neet.ui.components.LocalDayTurn provides dayTurn,
                     LocalAddSheet provides addSheet,
                     com.basharat.neet.ui.today.LocalDaySheet provides daySheet,
                     com.basharat.neet.ui.today.LocalCopySheet provides copySheet,
@@ -228,7 +251,15 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     val blurMax = with(density) { 22.dp.toPx() }
                     MochiNavHost(
                         nav,
-                        Modifier.fillMaxSize().then(
+                        Modifier.fillMaxSize().pointerInput(dayTurn) {
+                            // v0.22.0: any touch down ends the day-turn moment (observed on the Initial pass, not consumed).
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    if (e.changes.any { it.pressed && !it.previousPressed }) dayTurn.skip()
+                                }
+                            }
+                        }.then(
                             if (blurOn) {
                                 Modifier.graphicsLayer {
                                     val p = daySheet.progress

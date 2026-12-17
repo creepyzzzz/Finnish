@@ -1,5 +1,6 @@
 package com.basharat.neet.ui.today
 
+import com.basharat.neet.ui.components.dayTurnArrive
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -459,7 +460,7 @@ fun TodayScreen(
                 item(key = "progress", contentType = "progress") { ProgressCard(state, planned, Modifier.barBlur()) }
 
                 if (open.isNotEmpty()) {
-                    neetListSection("today", reorder = openSection) {
+                    neetListSection("today", reorder = openSection, arrive = { Modifier.dayTurnArrive(state.todayEpochDay, 0, blur = 0.dp) }) {
                         rows(open, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = true, rows = openReorder)
                         }
@@ -471,13 +472,14 @@ fun TodayScreen(
                             // v0.19.0: the Tickfish mark the last tick swims to, and the words.
                             com.basharat.neet.ui.components.AllDoneBlock("today", priority = 0, modifier = Modifier.barBlur())
                         } else {
-                            TodayEmpty(allDone = false, modifier = Modifier.barBlur())
+                            // v0.22.0: "A clean slate" blurs in as the day turns over.
+                            TodayEmpty(allDone = false, modifier = Modifier.dayTurnArrive(state.todayEpochDay, 0).barBlur())
                         }
                     }
                 }
 
                 if (done.isNotEmpty() && settings.showCompleted) {
-                    neetListSection("done", header = "Done", reorder = doneSection) {
+                    neetListSection("done", header = "Done", reorder = doneSection, arrive = { Modifier.dayTurnArrive(state.todayEpochDay, 1, blur = 0.dp) }) {
                         rows(done, key = { it.id }, contentType = { if (it.isList) "list" else "task" }) { task ->
                             Item(task, swipeDone = false, rows = doneReorder)
                         }

@@ -90,6 +90,8 @@ fun LazyListScope.neetListSection(
      * subtasks. The row keys given to `rows(key = ...)` are the reorder keys; indexes are section positions.
      */
     reorder: SectionReorder? = null,
+    /** v0.22.0: an extra modifier on every slice of the card (the day-turn arrival); null = none. */
+    arrive: (@Composable () -> Modifier)? = null,
     content: MochiListSectionScope.() -> Unit,
 ) {
     val rows = Rows().apply(content)
@@ -116,7 +118,7 @@ fun LazyListScope.neetListSection(
             val index = iv.start + i
             Segment(
                 key, index, index == 0, index == total - 1, header.takeIf { index == 0 }, footer.takeIf { index == total - 1 }, colors,
-                reorder = reorder, rowKey = iv.key?.invoke(i), lastIndex = total - 1,
+                reorder = reorder, rowKey = iv.key?.invoke(i), lastIndex = total - 1, arrive = arrive,
             ) {
                 iv.content(i)
             }
@@ -200,9 +202,11 @@ private fun Segment(
     reorder: SectionReorder? = null,
     rowKey: Any? = null,
     lastIndex: Int = 0,
+    arrive: (@Composable () -> Modifier)? = null,
     content: @Composable () -> Unit,
 ) {
     val c = colors ?: MochiListDefaults.colors()
+    val arriveModifier = arrive?.invoke() ?: Modifier
     val shapes = shapesFor(cardCorner())
     val shape = when {
         first && last -> shapes.both
@@ -234,7 +238,7 @@ private fun Segment(
     }
     val cardModifier = (if (last) Modifier else Modifier.coverSpacing(spacing)).then(reorderModifier).onPlaced { clip.coords = it }
     val dragging = r?.state?.isDragging == true
-    Column(Modifier.fillMaxWidth().then(if (r != null) Modifier.rowReorderZ(r.state, rowKey!!) else Modifier)) {
+    Column(Modifier.fillMaxWidth().then(if (r != null) Modifier.rowReorderZ(r.state, rowKey!!) else Modifier).then(arriveModifier)) {
         // v0.13.0: headers fade (and blur) as they pass under the top bar, never sitting beside the small title.
         if (header != null) Box(Modifier.fillMaxWidth().barFade().barBlur()) { MochiListSectionHeader(header, color = c.secondary) }
         ListCardImpl(

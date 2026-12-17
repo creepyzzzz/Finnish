@@ -51,6 +51,23 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra("seedDemo")
             lifecycleScope.launch(Dispatchers.IO) { com.basharat.neet.data.DemoSeed.run(AppGraph.get(applicationContext)) }
         }
+        // v0.22.0 test hook (every build; it only replays an animation): "The day turns over" on demand.
+        // --es dayTurnTest 1 = last seen yesterday, 3 = three days away, 10 = a long gap (spins 7), first = never seen
+        // (first install: no animation), today = already seen today. Opens on Today.
+        intent?.getStringExtra("dayTurnTest")?.let { mode ->
+            intent.removeExtra("dayTurnTest")
+            val day = java.time.LocalDate.now().toEpochDay().toInt()
+            val seen = when (mode) {
+                "first" -> 0
+                "today" -> day
+                else -> mode.toIntOrNull()?.coerceIn(1, 400)?.let { day - it }
+            }
+            if (seen != null) {
+                AppGraph.get(applicationContext).settingsController.set { it.copy(lastSeenDay = seen) }
+                com.basharat.neet.ui.components.DayTurnSession.forget()
+                openTodayRequests.intValue++
+            }
+        }
         if (BuildConfig.DEMO_SEED) {
             intent?.getStringExtra("seedAlmost")?.let { which ->
                 intent.removeExtra("seedAlmost")

@@ -110,6 +110,8 @@ data class AppSettings(
     val progressFish: Boolean = true,
     /** v0.17.0: ticks play the badge award (lift, spin, cloth press, shine). Off = a quick fill. */
     val tickBadge: Boolean = true,
+    /** v0.22.0: the first open of a new day turns the date wheel (day grid) over to today. */
+    val dayTurn: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
@@ -163,10 +165,12 @@ data class AppSettings(
     val tipDay: Int = 0,
     /** Which 100 % moments were already celebrated: bit = subject ordinal, bit 4 = whole syllabus. -1 = not set yet. */
     val celebrated: Int = -1,
+    /** v0.22.0: epoch day Today was last shown on (0 = never: first install, or first run of v0.22). State, kept by Reset. */
+    val lastSeenDay: Int = 0,
 ) {
     /** Reset all settings resets the look only: the launcher icon, guide / tips progress and celebrations stay. */
     fun keepState(): AppSettings = AppSettings(
-        appIcon = appIcon, guideDone = guideDone, guideDay = guideDay, tipsDone = tipsDone, tipDay = tipDay, celebrated = celebrated,
+        appIcon = appIcon, guideDone = guideDone, guideDay = guideDay, tipsDone = tipsDone, tipDay = tipDay, celebrated = celebrated, lastSeenDay = lastSeenDay,
     )
 
     /** Effective font scale: the system scale softened (1.3 -> 1.15) unless the user follows it fully, times the app's own text size. */
@@ -249,6 +253,7 @@ internal fun Preferences.toSettings(): AppSettings {
         confettiAmount = int("confettiAmount", d.confettiAmount).coerceIn(25, 200),
         progressFish = bool("progressFish", d.progressFish),
         tickBadge = bool("tickBadge", d.tickBadge),
+        dayTurn = bool("dayTurn", d.dayTurn),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
         soundsIgnorePhone = bool("soundsIgnorePhone", d.soundsIgnorePhone),
@@ -283,6 +288,7 @@ internal fun Preferences.toSettings(): AppSettings {
         tipsDone = int("tipsDone", d.tipsDone),
         tipDay = int("tipDay", d.tipDay),
         celebrated = int("celebrated", d.celebrated),
+        lastSeenDay = int("lastSeenDay", d.lastSeenDay),
     )
 }
 
@@ -308,6 +314,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[intPreferencesKey("confettiAmount")] = confettiAmount
     p[booleanPreferencesKey("progressFish")] = progressFish
     p[booleanPreferencesKey("tickBadge")] = tickBadge
+    p[booleanPreferencesKey("dayTurn")] = dayTurn
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
     p[booleanPreferencesKey("soundsIgnorePhone")] = soundsIgnorePhone
@@ -340,6 +347,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[intPreferencesKey("tipsDone")] = tipsDone
     p[intPreferencesKey("tipDay")] = tipDay
     p[intPreferencesKey("celebrated")] = celebrated
+    p[intPreferencesKey("lastSeenDay")] = lastSeenDay
 }
 
 /**

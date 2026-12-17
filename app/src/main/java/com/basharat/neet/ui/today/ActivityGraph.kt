@@ -54,6 +54,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.floor
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.graphics.asAndroidPath
 import ui.feice.mochi.anim.mochiReduceMotion
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.effect.content.MochiBlurText
@@ -91,26 +93,55 @@ internal fun ProgressCard(state: TodayUiState, planned: Map<Long, Int> = emptyMa
     val settings = LocalSettings.current
     val shape = com.basharat.neet.ui.components.cardShape()
     val wheel = settings.showGraph && settings.progressUi == com.basharat.neet.data.settings.ProgressUi.Wheel && state.activity.counts.isNotEmpty()
+    // v0.22.0: the first open of a new day turns the day over (DayTurn.kt). Decided once per day, as soon as Today's
+    // data is there and Today is the page on screen; played by the wheel / grid below and the rows under them.
+    val turnM = com.basharat.neet.ui.components.LocalDayTurn.current
+    val turnReady = state.loaded && state.activity.counts.isNotEmpty()
+    val turnShown = turnM?.todayShown?.invoke() ?: false
+    val turnGen = com.basharat.neet.ui.components.DayTurnSession.generation
+    val turn = remember(turnM, state.todayEpochDay, turnReady, turnShown, turnGen) {
+        if (turnM != null && turnReady && turnShown) turnM.begin(state.todayEpochDay) else turnM?.active(state.todayEpochDay)
+    }
+    if (turnM != null) {
+        LaunchedEffect(turn, turnReady, turnShown, turnGen) {
+            if (turn != null) turnM.run(turn) else if (turnReady && turnShown) turnM.flushWrite()
+        }
+    }
     if (wheel) {
         // v0.12.0: the date wheel sits straight on the page (no card, no summary line, no caption): the tiles' liquid
         // carries the progress. Edge to edge (the list's 16 dp side insets are bled into).
-        DayWheel(
-            data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total, planned) {
-                DayWheelData(
-                    firstDay = state.activity.firstDay,
-                    todayIndex = (state.todayEpochDay - state.activity.firstDay).toInt().coerceAtLeast(0),
-                    fractions = state.activity.fractions,
-                    counts = state.activity.counts,
-                    todayFraction = state.fraction,
-                    todayUnits = state.doneUnits,
-                    todayTotal = state.total,
-                    planned = planned,
+        androidx.compose.foundation.layout.Box(modifier.bleed(16.dp).padding(vertical = 4.dp)) {
+            DayWheel(
+                data = remember(state.activity, state.todayEpochDay, state.fraction, state.doneUnits, state.total, planned) {
+                    DayWheelData(
+                        firstDay = state.activity.firstDay,
+                        todayIndex = (state.todayEpochDay - state.activity.firstDay).toInt().coerceAtLeast(0),
+                        fractions = state.activity.fractions,
+                        counts = state.activity.counts,
+                        todayFraction = state.fraction,
+                        todayUnits = state.doneUnits,
+                        todayTotal = state.total,
+                        planned = planned,
+                    )
+                },
+                showCaption = false,
+                onOpenDay = openDay,
+                turn = turn,
+            )
+            // v0.22.0: the streak line under today's tile, in the gap above the list (zero height: no layout change).
+            if (turn != null && settings.showStreak && !turn.finished) {
+                com.basharat.neet.ui.components.DayTurnStreakLine(
+                    turn,
+                    state.streak,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .layout { m, c ->
+                            val p = m.measure(c.copy(minHeight = 0, minWidth = 0))
+                            layout(p.width, 0) { p.place(0, -2.dp.roundToPx()) }
+                        },
                 )
-            },
-            modifier = modifier.bleed(16.dp).padding(vertical = 4.dp),
-            showCaption = false,
-            onOpenDay = openDay,
-        )
+            }
+        }
         return
     }
     Column(
@@ -148,7 +179,14 @@ internal fun ProgressCard(state: TodayUiState, planned: Map<Long, Int> = emptyMa
                 )
             }
             Spacer(Modifier.weight(1f))
-            if (settings.showStreak) Streak(state.streak, Modifier.padding(bottom = 5.dp))
+            if (settings.showStreak) {
+                // v0.22.0: on a new day's first open the number rolls up in place (from yesterday's value).
+                val rolled by remember(turn) {
+                    androidx.compose.runtime.derivedStateOf { turn == null || turn.calm || turn.t() >= com.basharat.neet.ui.components.DayTurnBeats.Roll }
+                }
+                val from = remember(turn, state.streak) { if (turn == null) state.streak else com.basharat.neet.ui.components.DayTurnRules.streakFrom(state.streak, turn.gap) }
+                Streak(if (rolled) state.streak else from, Modifier.padding(bottom = 5.dp))
+            }
         }
         if (!settings.showGraph) return@Column
         Spacer(Modifier.height(12.dp))
@@ -169,6 +207,7 @@ internal fun ProgressCard(state: TodayUiState, planned: Map<Long, Int> = emptyMa
                 },
                 modifier = Modifier.bleed(16.dp),
                 onOpenDay = openDay,
+                turn = turn,
             )
             return@Column
         }
@@ -184,6 +223,7 @@ internal fun ProgressCard(state: TodayUiState, planned: Map<Long, Int> = emptyMa
             fixedWeeks = settings.graphWeeks,
             corner = settings.cellShape.corner,
             sundayFirst = settings.weekStart == WeekStart.Sunday,
+            turn = turn,
         )
         Spacer(Modifier.height(8.dp))
         val caption = activityCaption(state, selected)
@@ -256,6 +296,8 @@ private fun ActivityGrid(
     fixedWeeks: Int,
     corner: Float,
     sundayFirst: Boolean,
+    /** v0.22.0: the day turning over (last day's cell takes its final shade, today's cell draws its outline). */
+    turn: com.basharat.neet.ui.components.DayTurnPlan? = null,
 ) {
     val app = LocalAppColors.current
     val ink = MochiTheme.colorScheme.onSurface
@@ -298,6 +340,21 @@ private fun ActivityGrid(
             }
             lastDone[0] = todayDone
         }
+
+        // v0.22.0: one soft settle as today's outline closes (full version only; skipped = silent).
+        val turnM = com.basharat.neet.ui.components.LocalDayTurn.current
+        if (turn != null && !turn.calm && turnM != null) {
+            LaunchedEffect(turn) {
+                val at = com.basharat.neet.ui.components.DayTurnBeats.OutlineFrom + com.basharat.neet.ui.components.DayTurnBeats.OutlineFor
+                androidx.compose.runtime.snapshotFlow { turn.t() }.first { it >= at }
+                if (turn.t() < turn.end && !turn.finished) {
+                    turnM.playSettle()
+                    com.basharat.neet.ui.components.AppHaptics.play(com.basharat.neet.ui.components.AppHaptics.Kind.Tick, 0.5f)
+                }
+            }
+        }
+        val measure = remember { android.graphics.PathMeasure() }
+        val traced = remember { Path() }
 
         // Index of each drawn cell in activity.counts, laid out week by week.
         val todayIndex = (todayEpochDay - activity.firstDay).toInt()
@@ -442,7 +499,39 @@ private fun ActivityGrid(
                     val topLeft = Offset(x + inset, y + inset)
                     val size = Size(c * s, c * s)
                     val isToday = index == todayIndex
-                    if (isToday) {
+                    // v0.22.0: the day turning over. tt = base ms into the moment, or -1 when nothing plays.
+                    val tt = if (turn != null && !turn.calm) turn.t() else -1f
+                    val turnFrom = if (tt >= 0f && turn!!.sealed) (turn.fromDay - activity.firstDay).toInt() else Int.MIN_VALUE
+                    if (isToday && tt >= 0f && tt < com.basharat.neet.ui.components.DayTurnBeats.OutlineFrom + com.basharat.neet.ui.components.DayTurnBeats.OutlineFor) {
+                        // Today's cell draws its outline from the top, clockwise; the empty body comes in with it.
+                        val k = com.basharat.neet.ui.components.DayTurnBeats.smooth((tt - com.basharat.neet.ui.components.DayTurnBeats.OutlineFrom) / com.basharat.neet.ui.components.DayTurnBeats.OutlineFor)
+                        drawRoundRect(app.cellEmpty, topLeft, size, r, alpha = t * k)
+                        path.reset()
+                        path.addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width, topLeft.y + size.height, r))
+                        measure.setPath(path.asAndroidPath(), true)
+                        val len = measure.length
+                        traced.reset()
+                        if (k > 0f) {
+                            measure.getSegment(0f, len * k, traced.asAndroidPath(), true)
+                            drawPath(traced, app.accent, alpha = t, style = Stroke(1.5.dp.toPx()))
+                        }
+                    } else if (index == turnFrom && tt < com.basharat.neet.ui.components.DayTurnBeats.CellShadeFor) {
+                        // The last day you saw: its "today" look (outline + its fill) gives way to its final shade.
+                        val k = com.basharat.neet.ui.components.DayTurnBeats.smooth(tt / com.basharat.neet.ui.components.DayTurnBeats.CellShadeFor)
+                        val n = list[index]
+                        val level = cellLevel(n)
+                        drawRoundRect(app.cellEmpty, topLeft, size, r, alpha = t)
+                        val f = activity.fractions.getOrElse(index) { 0f }.coerceIn(0f, 1f) * (1f - k)
+                        if (f > 0f) {
+                            path.reset()
+                            path.addRoundRect(RoundRect(topLeft.x, topLeft.y, topLeft.x + size.width, topLeft.y + size.height, r))
+                            clipPath(path) {
+                                drawRect(app.accent, Offset(topLeft.x, topLeft.y + size.height * (1f - f)), Size(size.width, size.height * f), alpha = t)
+                            }
+                        }
+                        if (level > 0f) drawRoundRect(app.accent, topLeft, size, r, alpha = level * t * k)
+                        drawRoundRect(app.accent, topLeft, size, r, style = Stroke(1.5.dp.toPx()), alpha = t * (1f - k))
+                    } else if (isToday) {
                         val p = pulse.value
                         val bump = if (p < 1f) 1f + 0.16f * kotlin.math.sin(p * Math.PI.toFloat()) else 1f
                         val bs = c * s * bump
