@@ -136,6 +136,16 @@ interface SyllabusDao {
     @Query("UPDATE chapter SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: String, sortOrder: Int)
 
+    /** v0.27.0: move a chapter to another subject (grouping edit), placed at the end of that subject. */
+    @Query("UPDATE chapter SET subject = :subject, sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setChapterSubject(id: String, subject: com.basharat.neet.data.Subject, sortOrder: Int)
+
+    @Query("SELECT * FROM cell_tick WHERE chapterId = :chapterId")
+    suspend fun ticksOf(chapterId: String): List<CellTickEntity>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), 0) FROM chapter WHERE subject = :subject")
+    suspend fun maxSortOrder(subject: com.basharat.neet.data.Subject): Int
+
     /** v0.21.0: rename a chapter (NCERT or added). */
     @Query("UPDATE chapter SET title = :title WHERE id = :id")
     suspend fun setChapterTitle(id: String, title: String)

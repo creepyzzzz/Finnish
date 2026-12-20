@@ -1,11 +1,16 @@
 package com.basharat.neet.data
 
-/** The four NEET sections. Stored in Room by [name]; never rename a constant (it is persisted). */
+/**
+ * The six NEET sections (v0.27.0). Stored in Room by [name]; never rename a constant (it is persisted).
+ * Chemistry is permanently split into Physical, Inorganic and Organic, just as Biology is Zoology and Botany.
+ */
 enum class Subject(val title: String, val short: String) {
     PHYSICS("Physics", "Phy"),
-    CHEMISTRY("Chemistry", "Chem"),
-    BOTANY("Botany", "Bot"),
+    PHYSICAL("Physical", "Phys"),
+    INORGANIC("Inorganic", "Inorg"),
+    ORGANIC("Organic", "Org"),
     ZOOLOGY("Zoology", "Zoo"),
+    BOTANY("Botany", "Bot"),
 }
 
 /**

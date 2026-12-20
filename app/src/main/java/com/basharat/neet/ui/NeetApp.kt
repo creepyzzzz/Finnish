@@ -235,7 +235,8 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 }
                 CelebrationWatcher(graph, controller, celebration)
                 val anchor = remember { AddButtonAnchor() }
-                var subject by rememberSaveable { mutableIntStateOf(0) }
+                var subjectName by rememberSaveable(key = "syllabus-subject-v27") { androidx.compose.runtime.mutableStateOf(Subject.PHYSICS.name) }
+                val subject = Subject.entries.firstOrNull { it.name == subjectName }?.ordinal ?: 0
                 // Quick-add requests from the widget: back to Today, then open the sheet.
                 val handled = rememberSaveable { mutableIntStateOf(0) }
                 LaunchedEffect(quickAddRequests) {
@@ -334,7 +335,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                                             nav = nav,
                                             toast = toast,
                                             selected = subject,
-                                            onSelect = { subject = it },
+                                            onSelect = { subjectName = Subject.entries[it].name },
                                         )
                                         else -> SettingsScreen(nav = nav)
                                     }
@@ -343,7 +344,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                             route.startsWith(Routes.CHAPTER) ->
                                 ChapterScreen(chapterId = route.removePrefix(Routes.CHAPTER), toast = toast, onClosed = { nav.pop() })
                             route.startsWith(Routes.ORDER) ->
-                                EditOrderScreen(subject = Subject.valueOf(route.removePrefix(Routes.ORDER)), toast = toast)
+                                EditOrderScreen(subject = Subject.entries.firstOrNull { it.name == route.removePrefix(Routes.ORDER) } ?: Subject.PHYSICS, toast = toast)
                             route.startsWith(Routes.SETTINGS) ->
                                 SettingsSubPage(SettingsPage.valueOf(route.removePrefix(Routes.SETTINGS)))
                         }
@@ -369,7 +370,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     val app = LocalAppColors.current
                     val ios = LocalIosPalette.current
                     val palette = remember(app, ios) {
-                        listOf(app.accent, app.physics, app.chemistry, app.botany, app.zoology, ios.yellow, ios.teal)
+                        listOf(app.accent, app.physics, app.inorganic, app.zoology, app.botany, ios.yellow, ios.teal)
                     }
                     // v0.19.0: the tick that swims free (above the sheets and toasts; shares touches, never takes them).
                     com.basharat.neet.ui.components.DayDoneOverlay(dayDone, app.accent)
@@ -421,7 +422,7 @@ private fun CelebrationWatcher(
     }
 }
 
-private const val SyllabusBit = 1 shl 4
+private const val SyllabusBit = 1 shl 6
 
 /** v0.14.0: Compose haptics with Vibration off. */
 private object NoHaptics : androidx.compose.ui.hapticfeedback.HapticFeedback {

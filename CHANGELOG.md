@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-20
+
+### Changed
+- Chemistry is no longer a subject. Just as Biology is Zoology and Botany, Chemistry is now split permanently
+  into **Physical** (8 chapters), **Inorganic** (4) and **Organic** (7). Subjects are Physics, Physical,
+  Inorganic, Organic, Zoology and Botany, picked from a scrollable pill row with full labels.
+- Updating keeps everything: chapter progress ticks move with their chapters into Physical, Inorganic or
+  Organic, each new subject starts with a copy of your Chemistry progress columns, and overall progress counts
+  every chapter once. A chapter you added under Chemistry is placed by its title, otherwise in Physical.
+- Each of Physical, Inorganic and Organic has its own columns, order, colour shade and 100 % celebration.
+  Chapter page ··· > Move to Subject lets you regroup any chapter later; its ticks follow.
+
 ## [0.26.2] - 2026-12-17
 
 ### Fixed

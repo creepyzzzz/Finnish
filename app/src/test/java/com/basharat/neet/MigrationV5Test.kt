@@ -72,18 +72,21 @@ class MigrationV5Test {
         }
         val setup = s.getJSONArray("setupQueries")
         for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
-        // The 79 NCERT chapters, one renamed order in Physics (Laws of Motion first).
+        // The 79 NCERT chapters as the old app stored them (every che* chapter under CHEMISTRY),
+        // one renamed order in Physics (Laws of Motion first).
         NcertSyllabus.chapters.forEach { c ->
             val order = if (c.id == "phy11_05") 0 else c.sortOrder
+            val oldSubject = if (c.id.startsWith("che")) "CHEMISTRY" else c.subject.name
             sql.execSQL(
                 "INSERT INTO chapter (id, subject, classLevel, ncertNumber, title, sortOrder) VALUES (?, ?, ?, ?, ?, ?)",
-                arrayOf<Any>(c.id, c.subject.name, c.classLevel, c.ncertNumber, c.title, order),
+                arrayOf<Any>(c.id, oldSubject, c.classLevel, c.ncertNumber, c.title, order),
             )
         }
         var colId = 1L
-        Subject.entries.forEach { subj ->
+        // Old enum order: Physics 1..3, Chemistry 4..6, Botany 7..9, Zoology 10..12.
+        listOf("PHYSICS", "CHEMISTRY", "BOTANY", "ZOOLOGY").forEach { subj ->
             listOf("NCERT read", "Notes", "PYQs").forEachIndexed { i, n ->
-                sql.execSQL("INSERT INTO progress_column (id, subject, name, position) VALUES (?, ?, ?, ?)", arrayOf<Any>(colId++, subj.name, n, i))
+                sql.execSQL("INSERT INTO progress_column (id, subject, name, position) VALUES (?, ?, ?, ?)", arrayOf<Any>(colId++, subj, n, i))
             }
         }
         // Ticks: phy11_01 x3 (Physics columns 1..3), che12_10 col 4, bio11_09 (Zoology) col 10.
@@ -114,14 +117,15 @@ class MigrationV5Test {
         assertTrue(chapters.none { it.custom })
         assertEquals(0, chapters.first { it.id == "phy11_05" }.sortOrder) // the student's order is kept
         assertEquals("Laws of Motion", chapters.first { it.id == "phy11_04" }.title)
+        // v0.27.0 (DB v6) also ran: che12_10 is Organic now, its tick moved to Organic's copy of column 4 (id 16).
         val ticks = d.syllabus().ticks().first().map { it.chapterId to it.columnId }.toSet()
-        assertEquals(setOf("phy11_01" to 1L, "phy11_01" to 2L, "phy11_01" to 3L, "che12_10" to 4L, "bio11_09" to 10L), ticks)
-        assertEquals(12, d.syllabus().columns().first().size)
+        assertEquals(setOf("phy11_01" to 1L, "phy11_01" to 2L, "phy11_01" to 3L, "che12_10" to 16L, "bio11_09" to 10L), ticks)
+        assertEquals(18, d.syllabus().columns().first().size)
         val tasks = d.tasks().byIds(listOf(1, 2, 3, 4))
         assertEquals(4, tasks.size)
         assertEquals(1080, tasks.first { it.id == 1L }.dueMinute)
         assertEquals(2L, tasks.first { it.id == 4L }.parentId)
-        assertEquals(5, d.openHelper.readableDatabase.version)
+        assertEquals(6, d.openHelper.readableDatabase.version)
     }
 
     @Test fun chapterActionsAfterTheMigration() = runBlocking {

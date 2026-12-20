@@ -196,7 +196,7 @@ class ReadmeScreenshots {
         dao.upsert(TaskEntity(title = "Organic chemistry: Hydrocarbons", dueEpochDay = d + 1, completedAt = null, createdAt = now, orderKey = key++))
 
         val syl = db.syllabus()
-        mapOf(Subject.PHYSICS to 9, Subject.CHEMISTRY to 6, Subject.BOTANY to 12, Subject.ZOOLOGY to 4).forEach { (subject, chapters) ->
+        mapOf(Subject.PHYSICS to 9, Subject.PHYSICAL to 4, Subject.INORGANIC to 2, Subject.ORGANIC to 5, Subject.ZOOLOGY to 4, Subject.BOTANY to 12).forEach { (subject, chapters) ->
             val cols = syl.columnsOf(subject)
             syl.chaptersOf(subject).take(chapters).forEachIndexed { ci, ch ->
                 cols.take((cols.size - ci / 2).coerceAtLeast(1)).forEach { c -> syl.tick(CellTickEntity(ch.id, c.id, now - ci * 86_400_000L)) }

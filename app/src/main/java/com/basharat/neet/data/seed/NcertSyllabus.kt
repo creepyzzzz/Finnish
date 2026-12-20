@@ -2,14 +2,16 @@ package com.basharat.neet.data.seed
 
 import com.basharat.neet.data.Subject
 import com.basharat.neet.data.Subject.BOTANY
-import com.basharat.neet.data.Subject.CHEMISTRY
+import com.basharat.neet.data.Subject.INORGANIC
+import com.basharat.neet.data.Subject.ORGANIC
+import com.basharat.neet.data.Subject.PHYSICAL
 import com.basharat.neet.data.Subject.PHYSICS
 import com.basharat.neet.data.Subject.ZOOLOGY
 import com.basharat.neet.data.db.ChapterEntity
 
 /**
  * NCERT rationalised syllabus (Reprint 2026-27), 79 chapters.
- * Physics 28 (14 + 14), Chemistry 19 (9 + 10), Botany 17 (10 + 7), Zoology 15 (9 + 6).
+ * Physics 28 (14 + 14), Physical 8, Inorganic 4, Organic 7, Zoology 15 (9 + 6), Botany 17 (10 + 7).
  * The Botany/Zoology split is the common coaching convention, not an official NTA list.
  *
  * Ids are stable forever: "phy11_04", "che12_10", "bio11_09". Biology ids keep the NCERT book number,
@@ -31,15 +33,29 @@ object NcertSyllabus {
         "Dual Nature of Radiation and Matter", "Atoms", "Nuclei",
         "Semiconductor Electronics: Materials, Devices and Simple Circuits",
     )
+    // v0.27.0: no Chemistry subject. The old Chemistry book is split permanently, like Biology.
     private val chemistry11 = listOf(
-        "Some Basic Concepts of Chemistry", "Structure of Atom", "Classification of Elements and Periodicity in Properties",
-        "Chemical Bonding and Molecular Structure", "Thermodynamics", "Equilibrium", "Redox Reactions",
-        "Organic Chemistry: Some Basic Principles and Techniques", "Hydrocarbons",
+        "Some Basic Concepts of Chemistry" to PHYSICAL,
+        "Structure of Atom" to PHYSICAL,
+        "Classification of Elements and Periodicity in Properties" to INORGANIC,
+        "Chemical Bonding and Molecular Structure" to INORGANIC,
+        "Thermodynamics" to PHYSICAL,
+        "Equilibrium" to PHYSICAL,
+        "Redox Reactions" to PHYSICAL,
+        "Organic Chemistry: Some Basic Principles and Techniques" to ORGANIC,
+        "Hydrocarbons" to ORGANIC,
     )
     private val chemistry12 = listOf(
-        "Solutions", "Electrochemistry", "Chemical Kinetics", "The d- and f-Block Elements", "Coordination Compounds",
-        "Haloalkanes and Haloarenes", "Alcohols, Phenols and Ethers", "Aldehydes, Ketones and Carboxylic Acids",
-        "Amines", "Biomolecules",
+        "Solutions" to PHYSICAL,
+        "Electrochemistry" to PHYSICAL,
+        "Chemical Kinetics" to PHYSICAL,
+        "The d- and f-Block Elements" to INORGANIC,
+        "Coordination Compounds" to INORGANIC,
+        "Haloalkanes and Haloarenes" to ORGANIC,
+        "Alcohols, Phenols and Ethers" to ORGANIC,
+        "Aldehydes, Ketones and Carboxylic Acids" to ORGANIC,
+        "Amines" to ORGANIC,
+        "Biomolecules" to ORGANIC,
     )
     private val biology11 = listOf(
         "The Living World" to BOTANY,
@@ -84,6 +100,9 @@ object NcertSyllabus {
     private fun bio(classLevel: Int, titles: List<Pair<String, Subject>>) =
         titles.mapIndexed { i, (t, s) -> chapter("bio", s, classLevel, i + 1, t) }
 
+    private fun chem(classLevel: Int, titles: List<Pair<String, Subject>>) =
+        titles.mapIndexed { i, (t, s) -> chapter("che", s, classLevel, i + 1, t) }
+
     private fun chapter(prefix: String, subject: Subject, classLevel: Int, n: Int, title: String) = ChapterEntity(
         id = "%s%d_%02d".format(prefix, classLevel, n),
         subject = subject,
@@ -95,7 +114,7 @@ object NcertSyllabus {
 
     val chapters: List<ChapterEntity> =
         book("phy", PHYSICS, 11, physics11) + book("phy", PHYSICS, 12, physics12) +
-            book("che", CHEMISTRY, 11, chemistry11) + book("che", CHEMISTRY, 12, chemistry12) +
+            chem(11, chemistry11) + chem(12, chemistry12) +
             bio(11, biology11) + bio(12, biology12)
 
     /** v0.21.0: the NCERT name of a chapter id (for "leave empty for the NCERT name" after a rename). */

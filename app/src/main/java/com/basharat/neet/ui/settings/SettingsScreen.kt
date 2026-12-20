@@ -1049,8 +1049,8 @@ private fun StylePicker(selected: SurfaceStyle, modifier: Modifier = Modifier, o
                         val w = size.width
                         val h = size.height
                         val r = CornerRadius(10.dp.toPx())
-                        // "Content": four subject-coloured cards.
-                        val colors = listOf(app.physics, app.chemistry, app.botany, app.zoology)
+                        // "Content": subject-coloured cards.
+                        val colors = listOf(app.physics, app.inorganic, app.zoology, app.botany)
                         colors.forEachIndexed { i, col ->
                             val y = h * (0.1f + i * 0.2f)
                             drawRoundRect(col, Offset(w * 0.12f, y), Size(w * (0.76f - i * 0.1f), h * 0.13f), CornerRadius(3.dp.toPx()), alpha = 0.9f)
@@ -1133,7 +1133,7 @@ private fun StylePreview(selected: SurfaceStyle, modifier: Modifier = Modifier) 
         ) {
             val w = size.width
             val h = size.height
-            val subjects = listOf(app.physics, app.chemistry, app.botany, app.zoology)
+            val subjects = listOf(app.physics, app.physical, app.inorganic, app.organic, app.zoology, app.botany)
             val rowH = 46.dp.toPx()
             val gap = 10.dp.toPx()
             val period = (rowH + gap) * subjects.size

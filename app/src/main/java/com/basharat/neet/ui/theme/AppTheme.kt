@@ -47,7 +47,9 @@ import ui.feice.mochi.theme.MochiTopBarStyle
 data class AppColors(
     val accent: Color,
     val physics: Color,
-    val chemistry: Color,
+    val physical: Color,
+    val inorganic: Color,
+    val organic: Color,
     val botany: Color,
     val zoology: Color,
     /** Empty contribution-graph cell. */
@@ -59,7 +61,9 @@ data class AppColors(
 private val LightColors = AppColors(
     accent = Color(0xFF5856D6),
     physics = Color(0xFF3D8BF2),
-    chemistry = Color(0xFFF2994A),
+    physical = Color(0xFFE8833A),
+    inorganic = Color(0xFFC98A2D),
+    organic = Color(0xFFD95D39),
     botany = Color(0xFF34B36B),
     zoology = Color(0xFFE8618C),
     cellEmpty = Color(0x14787880),
@@ -69,7 +73,9 @@ private val LightColors = AppColors(
 private val DarkColors = AppColors(
     accent = Color(0xFF5E5CE6),
     physics = Color(0xFF5AA2FF),
-    chemistry = Color(0xFFFFAA5C),
+    physical = Color(0xFFFF9F5A),
+    inorganic = Color(0xFFE3B341),
+    organic = Color(0xFFFF7A59),
     botany = Color(0xFF4CCB82),
     zoology = Color(0xFFFF7BA3),
     cellEmpty = Color(0x24787880),
@@ -206,9 +212,11 @@ fun subjectColor(subject: Subject): Color {
     val c = LocalAppColors.current
     return when (subject) {
         Subject.PHYSICS -> c.physics
-        Subject.CHEMISTRY -> c.chemistry
-        Subject.BOTANY -> c.botany
+        Subject.PHYSICAL -> c.physical
+        Subject.INORGANIC -> c.inorganic
+        Subject.ORGANIC -> c.organic
         Subject.ZOOLOGY -> c.zoology
+        Subject.BOTANY -> c.botany
     }
 }
 

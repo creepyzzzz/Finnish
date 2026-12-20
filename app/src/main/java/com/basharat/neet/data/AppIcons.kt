@@ -39,7 +39,7 @@ object AppIcons {
     AppIcon("leaping", "Leaping", "Leaping", IconGroup.Pose, "The Tickfish arcing up out of the water with a small splash.", R.drawable.ic_tf_leaping_bg, R.drawable.ic_tf_leaping_fg, R.mipmap.ic_tf_leaping),
     AppIcon("sleeping", "Sleeping", "Sleeping", IconGroup.Pose, "Eyes closed with a tiny z bubble, for night time and rest days.", R.drawable.ic_tf_sleeping_bg, R.drawable.ic_tf_sleeping_fg, R.mipmap.ic_tf_sleeping),
     AppIcon("half_full", "HalfFull", "Half Full", IconGroup.Style, "Glass fish filling up with liquid, like progress toward the goal.", R.drawable.ic_tf_half_full_bg, R.drawable.ic_tf_half_full_fg, R.mipmap.ic_tf_half_full),
-    AppIcon("subjects", "Subjects", "Subjects", IconGroup.Style, "Body striped in the four subject colours on white.", R.drawable.ic_tf_subjects_bg, R.drawable.ic_tf_subjects_fg, R.mipmap.ic_tf_subjects),
+    AppIcon("subjects", "Subjects", "Subjects", IconGroup.Style, "Body striped in the subject colours on white.", R.drawable.ic_tf_subjects_bg, R.drawable.ic_tf_subjects_fg, R.mipmap.ic_tf_subjects),
     AppIcon("outline", "Outline", "Outline", IconGroup.Style, "Crisp indigo line-art Tickfish on white, the minimal one.", R.drawable.ic_tf_outline_bg, R.drawable.ic_tf_outline_fg, R.mipmap.ic_tf_outline),
     AppIcon("winter", "Winter", "Winter", IconGroup.Season, "Icy glass with a cap of snow and falling snowflakes.", R.drawable.ic_tf_winter_bg, R.drawable.ic_tf_winter_fg, R.mipmap.ic_tf_winter),
     AppIcon("spring", "Spring", "Spring", IconGroup.Season, "Blush glass with a cherry blossom and a drifting petal.", R.drawable.ic_tf_spring_bg, R.drawable.ic_tf_spring_fg, R.mipmap.ic_tf_spring),

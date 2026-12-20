@@ -87,6 +87,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
     var menu by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var renaming by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var deleting by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var moving by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val addSheet = ui.feice.mochi.basic.rememberMochiSheetState()
     val custom = chapter?.custom == true
     val menuItems = androidx.compose.runtime.remember(custom) {
@@ -94,6 +95,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
             *listOfNotNull(
                 ui.feice.mochi.basic.MochiItem("Rename", icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.Pencil, tint = t, size = 20.dp) }, onClick = { renaming = true }),
                 ui.feice.mochi.basic.MochiItem("Add Chapter After", icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.Plus, tint = t, size = 20.dp) }, onClick = { addSheet.show() }),
+                ui.feice.mochi.basic.MochiItem("Move to Subject", icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.ArrowUpArrowDown, tint = t, size = 20.dp) }, onClick = { moving = true }),
                 if (custom) {
                     ui.feice.mochi.basic.MochiItem("Delete Chapter", destructive = true, icon = { t -> SFIcon(com.basharat.neet.ui.icons.SFIcons.Trash, tint = t, size = 20.dp) }, onClick = { deleting = true })
                 } else {
@@ -195,6 +197,7 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
     }
 
     ChapterRenameDialog(chapter = chapter?.takeIf { renaming }, vm = vm, onDismiss = { renaming = false })
+    ChapterSubjectDialog(chapter = chapter?.takeIf { moving }, vm = vm, toast = toast, onDismiss = { moving = false })
     ChapterDeleteDialog(
         chapter = chapter?.takeIf { deleting },
         vm = vm,

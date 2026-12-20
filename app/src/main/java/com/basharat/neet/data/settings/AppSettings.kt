@@ -169,7 +169,7 @@ data class AppSettings(
     val tipsDone: Int = 0,
     /** Local epoch day the last tip was shown (at most one tip a day). */
     val tipDay: Int = 0,
-    /** Which 100 % moments were already celebrated: bit = subject ordinal, bit 4 = whole syllabus. -1 = not set yet. */
+    /** Which 100 % moments were already celebrated: bit = subject ordinal, bit 6 = whole syllabus. -1 = not set yet. */
     val celebrated: Int = -1,
     /** v0.22.0: epoch day Today was last shown on (0 = never: first install, or first run of v0.22). State, kept by Reset. */
     val lastSeenDay: Int = 0,
@@ -223,6 +223,18 @@ internal const val TickMarkerKey = "tickV21"
  * and was never set explicitly as far as the app can know, so it becomes Large once. Small or Large stay. Anything
  * saved since v0.21.0 ([writtenSinceV21]) is kept exactly, so picking Regular again sticks.
  */
+/** v0.27.0: written with every save from v0.27.0 on, once [celebrated] uses the six-subject bit layout. */
+internal const val CelebratedMarkerKey = "celebratedV27"
+
+/**
+ * v0.27.0 celebrated mask. The old four-subject bits cannot be remapped safely: a branch (say Organic) could
+ * already have been 100 % inside an unfinished Chemistry, so its completion was never recorded and a remap
+ * would celebrate it on first open. A pre-v0.27 mask therefore reads as -1 (never set): the celebration
+ * watcher's existing stored < 0 path baselines the current six-subject mask silently. No replay, and no
+ * branch celebration is suppressed. Masks written from v0.27.0 on (marker present) pass through untouched.
+ */
+internal fun celebratedOnRead(stored: Int, migrated: Boolean): Int = if (migrated) stored else -1
+
 internal fun tickSizeOnRead(stored: GridCell?, writtenSinceV21: Boolean): GridCell = when {
     stored == null -> AppSettings().gridCell
     !writtenSinceV21 && stored == GridCell.Regular -> GridCell.Wide
@@ -296,7 +308,10 @@ internal fun Preferences.toSettings(): AppSettings {
         guideDay = int("guideDay", d.guideDay),
         tipsDone = int("tipsDone", d.tipsDone),
         tipDay = int("tipDay", d.tipDay),
-        celebrated = int("celebrated", d.celebrated),
+        celebrated = celebratedOnRead(
+            stored = int("celebrated", d.celebrated),
+            migrated = this[booleanPreferencesKey(CelebratedMarkerKey)] == true,
+        ),
         lastSeenDay = int("lastSeenDay", d.lastSeenDay),
     )
 }
@@ -359,6 +374,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[intPreferencesKey("tipsDone")] = tipsDone
     p[intPreferencesKey("tipDay")] = tipDay
     p[intPreferencesKey("celebrated")] = celebrated
+    p[booleanPreferencesKey(CelebratedMarkerKey)] = true
     p[intPreferencesKey("lastSeenDay")] = lastSeenDay
 }
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -98,7 +102,8 @@ import com.basharat.neet.ui.components.ProvideBarBlur
 import com.basharat.neet.ui.components.barBlur
 import com.basharat.neet.ui.theme.LocalSettings
 import com.basharat.neet.ui.guide.guideTarget
-import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipDefaults
 import ui.feice.mochi.basic.MochiToastState
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
@@ -122,6 +127,7 @@ import ui.feice.mochi.navigation.mochiNavSharedElement
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.DisposableEffect
@@ -131,8 +137,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
-
-private val SubjectNames = Subject.entries.map { it.title }.toImmutableList()
 
 private const val GridHeaderKey = "grid-header"
 
@@ -274,12 +278,7 @@ fun SyllabusScreen(
             },
         ) {
             item(key = "picker", contentType = "picker") {
-                MochiSegmentedControl(
-                    selectedIndex = selected,
-                    onSelect = onSelect,
-                    items = SubjectNames,
-                    modifier = Modifier.fillMaxWidth().barBlur(),
-                )
+                SubjectPicker(selected = selected, onSelect = onSelect, modifier = Modifier.fillMaxWidth().barBlur())
             }
             item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, all = state, percent = settings.syllabusPercent, fish = settings.progressFish) } }
             if (ui != null && columns.isNotEmpty()) {
@@ -358,6 +357,79 @@ fun SyllabusScreen(
 
     ColumnsSheet(state = columnsSheet, subject = subject, columns = columns, vm = vm, toast = toast)
     ui?.let { AddChapterSheet(state = chapterSheet, subject = subject, chapters = it.chapters, vm = vm, toast = toast) }
+}
+
+/**
+ * v0.27.0 six subjects: full labels in one scrollable pill row (a segmented control cannot fit
+ * Physics / Physical / Inorganic / Organic / Zoology / Botany at the owner's large font).
+ * The selected pill is kept centred; targets are 44 dp; TalkBack hears the selected state.
+ */
+@Composable
+private fun SubjectPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    val reduce = mochiReduceMotion()
+    val positions = remember { FloatArray(Subject.entries.size) }
+    val widths = remember { IntArray(Subject.entries.size) }
+    var viewportPx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(selected, viewportPx, reduce) {
+        if (viewportPx <= 0 || widths[selected] <= 0) return@LaunchedEffect
+        val target = (positions[selected] + widths[selected] / 2f - viewportPx / 2f)
+            .toInt()
+            .coerceIn(0, scroll.maxValue.coerceAtLeast(0))
+        if (reduce) scroll.scrollTo(target) else scroll.animateScrollTo(target, spring(dampingRatio = 1f, stiffness = 500f))
+    }
+    Box(
+        modifier
+            .onSizeChanged { viewportPx = it.width }
+            .mochiScrollFadeMask(scroll, FadeExtent, vertical = false),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scroll)
+                .selectableGroup()
+                .padding(horizontal = 2.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Subject.entries.forEachIndexed { index, subject ->
+                Box(
+                    Modifier
+                        .heightIn(min = 44.dp)
+                        .onPlaced {
+                            positions[index] = it.positionInParent().x
+                            widths[index] = it.size.width
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val subjectCol = subjectColor(subject)
+                    MochiChip(
+                        label = subject.title,
+                        selected = index == selected,
+                        onClick = { onSelect(index) },
+                        colors = MochiChipDefaults.colors().copy(
+                            selectedContainer = subjectCol,
+                            selectedContent = Color.Black,
+                        ),
+                        leadingIcon = {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(subjectCol, MochiCapsule)
+                                    .clearAndSetSemantics {},
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                this.selected = index == selected
+                            },
+                    )
+                }
+            }
+        }
+    }
 }
 
 private fun LazyListScope.chapterSection(

@@ -181,6 +181,11 @@ class SyllabusViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.syllabus.addChapter(subject, name, afterId)?.let(onAdded) }
     }
 
+    /** v0.27.0: move a chapter to another subject (grouping edit). */
+    fun moveChapter(id: String, subject: Subject) {
+        viewModelScope.launch { graph.syllabus.moveChapter(id, subject) }
+    }
+
     fun deleteChapter(id: String) {
         viewModelScope.launch { graph.syllabus.deleteChapter(id) }
     }

@@ -221,3 +221,42 @@ fun AddChapterSheet(
         }
     }
 }
+
+/** v0.27.0: move a chapter to another subject, so Physical / Inorganic / Organic grouping stays editable. */
+@Composable
+fun ChapterSubjectDialog(
+    chapter: ChapterRowUi?,
+    vm: SyllabusViewModel,
+    toast: MochiToastState?,
+    onDismiss: () -> Unit,
+) {
+    MochiDialog(
+        visible = chapter != null,
+        onDismissRequest = onDismiss,
+        title = "Move to Subject",
+        message = chapter?.title,
+        actions = persistentListOf(MochiDialogAction("Cancel", MochiDialogActionRole.Cancel)),
+    ) {
+        NeetListCard {
+            Subject.entries.forEach { subject ->
+                MochiListRow(
+                    title = subject.title,
+                    checked = chapter?.subject == subject,
+                    onClick = {
+                        val c = chapter ?: return@MochiListRow
+                        if (c.subject != subject) {
+                            vm.moveChapter(c.id, subject)
+                            toast?.show(
+                                title = "Moved to ${subject.title}",
+                                subtitle = c.title,
+                                icon = { tint -> SFIcon(SFIcons.Checkmark, tint = tint) },
+                                feedback = MochiFeedbackKind.None,
+                            )
+                        }
+                        onDismiss()
+                    },
+                )
+            }
+        }
+    }
+}

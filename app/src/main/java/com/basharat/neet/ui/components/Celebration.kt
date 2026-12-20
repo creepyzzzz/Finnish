@@ -105,7 +105,7 @@ val LocalCelebration = staticCompositionLocalOf<CelebrationState?> { null }
  *  2. a school of fish swims in from both sides and lines up along a big tick; as the last one arrives they FUSE
  *     into Tickfish, who draws itself over them (a heavy confirm), pops its eye (a light click) and bobs;
  *  3. type-led reveal above the liquid: the subject in its colour, "100 %" rolling up, then what it means in words
- *     (success haptic); the whole syllabus gets four layered liquids, four schools and two confetti bursts;
+ *     (success haptic); the whole syllabus gets six layered liquids, six schools and two confetti bursts;
  *  4. Tickfish swims off, the liquid drains, the veil lifts.
  * Bubbles rise the whole time and pop as rings at the surface. Flat colours only. Everything is drawn in one Canvas
  * from a clock read in the draw phase; the texts only recompose when their beat starts. Reduce motion: a still
@@ -134,11 +134,13 @@ private fun MomentPlayer(moment: Moment, confetti: ConfettiState?, onDone: () ->
     val density = LocalDensity.current
     val colors: List<Color> = remember(moment, app) {
         when (moment.subject) {
-            null -> listOf(app.physics, app.chemistry, app.botany, app.zoology)
+            null -> listOf(app.physics, app.physical, app.inorganic, app.organic, app.zoology, app.botany)
             Subject.PHYSICS -> listOf(app.physics)
-            Subject.CHEMISTRY -> listOf(app.chemistry)
-            Subject.BOTANY -> listOf(app.botany)
+            Subject.PHYSICAL -> listOf(app.physical)
+            Subject.INORGANIC -> listOf(app.inorganic)
+            Subject.ORGANIC -> listOf(app.organic)
             Subject.ZOOLOGY -> listOf(app.zoology)
+            Subject.BOTANY -> listOf(app.botany)
         }
     }
     val main = colors.first()

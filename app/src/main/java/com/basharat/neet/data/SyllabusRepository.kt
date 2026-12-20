@@ -124,6 +124,31 @@ class SyllabusRepository(
         }
     }
 
+    /**
+     * v0.27.0: moves a chapter to another subject (so Physical / Inorganic / Organic grouping stays editable),
+     * placed at the end of that subject. Ticks move to the target subject's columns by matching name first, then
+     * position. A tick with no matching target column stays stored against its old column (hidden, never deleted),
+     * so moving the chapter back brings it back. Returns false when nothing changed.
+     */
+    suspend fun moveChapter(id: String, subject: Subject): Boolean = db.withTransaction {
+        val chapter = dao.chapter(id) ?: return@withTransaction false
+        if (chapter.subject == subject) return@withTransaction false
+        val fromColumns = dao.columnsOf(chapter.subject)
+        val toColumns = dao.columnsOf(subject)
+        val ticks = dao.ticksOf(id)
+        val fromById = fromColumns.associateBy { it.id }
+        ticks.forEach { tick ->
+            val from = fromById[tick.columnId] ?: return@forEach
+            val target = toColumns.firstOrNull { it.name.equals(from.name, ignoreCase = true) }
+                ?: toColumns.getOrNull(fromColumns.indexOf(from))
+                ?: return@forEach
+            dao.tick(CellTickEntity(id, target.id, tick.doneAt))
+            dao.untick(id, tick.columnId)
+        }
+        dao.setChapterSubject(id, subject, dao.maxSortOrder(subject) + 1)
+        true
+    }
+
     /** Deletes a chapter the student added, with its ticks. NCERT chapters are never deleted. */
     suspend fun deleteChapter(id: String): Boolean = dao.deleteCustomChapter(id) > 0
 

@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.26.2 (versionCode 28, DB v5).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.27.0 (versionCode 29, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -57,7 +57,8 @@ There is **no material3** in this app. Do not add it, Material icons, Navigation
   LocalIosPalette, LocalMochiControlPalette, LocalMochiLiquidThumbs) + `SfTextStyles` + materials. iOS system surfaces
   only: light white cards on grouped `#F2F2F7`, dark `#1C1C1E` cards on true black `#000000`. Accent = iOS indigo
   `#5856D6` / `#5E5CE6` (blue belongs to Physics). Subjects (light / dark): Physics `#3D8BF2`/`#5AA2FF`,
-  Chemistry `#F2994A`/`#FFAA5C`, Botany `#34B36B`/`#4CCB82`, Zoology `#E8618C`/`#FF7BA3`. `LocalAppColors` also
+  Physical `#E8833A`/`#FF9F5A`, Inorganic `#C98A2D`/`#E3B341`, Organic `#D95D39`/`#FF7A59`,
+  Zoology `#E8618C`/`#FF7BA3`, Botany `#34B36B`/`#4CCB82`. `LocalAppColors` also
   holds `cellEmpty` (graph) and `quietAction` (grey swipe capsules). Hex values live ONLY in AppTheme.kt, the widget's
   `WidgetColors` and `res/values*/colors.xml`. No gradients and no animated background (the v0.2.0 AGSL drift is gone;
   the owner wants backgrounds later). `NeetPage` = opaque grouped background (pushed pages must stay opaque).
@@ -1336,3 +1337,30 @@ device. Verified by a release build, all unit tests (new `V262WidgetRootAdapterT
 - `WidgetRenderer.composeViews`: one `runComposition` per size (single size = plain RemoteViews), `WidgetList.attach`
   on each, then `RemoteViews(Map<SizeF, RemoteViews>)` (12+) or `RemoteViews(landscape = wider, portrait)` (11-).
 - Picker preview: `previewLayout` (static sample) + `previewImage` PNG rendered from it (light + night).
+
+## v0.27.0 changes (20 Dec 2026)
+
+Built on v0.26.2 (versionCode 29, versionName 0.27.0, **DB v6**). Same signing key, installs over v0.26.2 and
+keeps all data. **Mochi stays b22d6a5.**
+
+- **No Chemistry subject.** Just as there is no Biology subject (only Zoology and Botany), Chemistry is split
+  permanently into **Physical (8 chapters), Inorganic (4) and Organic (7)**. Subjects are now Physics, Physical,
+  Inorganic, Organic, Zoology, Botany. No single/split option, no aggregate Chemistry, no sync system.
+- **DB v5 -> v6** (`Migrations.V5_TO_V6`, schema `6.json`; table shape unchanged, the bump runs the data move
+  once): NCERT Chemistry chapters move by permanent id (`che11_01` etc. keep their ids, titles, class and ticks).
+  Physical keeps the old Chemistry column ids; Inorganic and Organic get copies of the Chemistry columns (same
+  names and order) and their ticks are re-pointed to the copies, `doneAt` intact. A chapter added under old
+  Chemistry is placed by obvious title words (Organic/Inorganic), otherwise Physical, so nothing is hidden.
+  Each new subject's order is renumbered 1..n preserving the old relative order. Overall progress counts every
+  chapter once. Old migrations (v2 -> v3) use the frozen old subject-name list, never the new enum.
+- **Celebrated mask baselined** on read (`celebratedOnRead`, marker `celebratedV27`): a pre-v0.27 mask reads as
+  never-set (-1), so the watcher silently baselines the current six-subject mask (syllabus = bit 6). A branch
+  already at 100 % inside old Chemistry cannot replay. Reset to Defaults keeps the mask, no Chemistry returns.
+- **Subject picker**: six full labels cannot fit a segmented control at the owner's large font, so Syllabus uses
+  one scrollable Mochi chip row (44 dp targets, selected pill auto-centres, edge fades, TalkBack selected state,
+  Reduce Motion snaps). Physical/Inorganic/Organic use Chemistry-family orange shades (hex only in AppTheme.kt).
+- **Grouping stays editable**: chapter page ··· > Move to Subject moves any chapter between subjects (placed at
+  the end of the target; ticks follow by column name, then position; an unmatched tick stays stored against its
+  old column, hidden, and returns if the chapter moves back). Add / rename / delete / reorder / columns work per
+  new subject exactly as they did for Zoology and Botany.
+- Separate 100 % celebrations for Physical, Inorganic and Organic; whole-syllabus moment now layers six liquids.

@@ -47,7 +47,7 @@ object DemoSeed {
                 cols.take(6 - ci).forEach { c -> syl.tick(CellTickEntity(ch.id, c.id, now - ci * 86_400_000L)) }
             }
             // Other subjects at different levels so the fish bar can be checked (about 55 %, 100 %, 30 %).
-            listOf(Subject.CHEMISTRY to 0.55f, Subject.BOTANY to 1f, Subject.ZOOLOGY to 0.3f).forEach { (subject, share) ->
+            listOf(Subject.PHYSICAL to 0.55f, Subject.INORGANIC to 0.35f, Subject.ORGANIC to 0.7f, Subject.ZOOLOGY to 0.3f, Subject.BOTANY to 1f).forEach { (subject, share) ->
                 val sc = syl.columnsOf(subject)
                 val chapters = syl.chaptersOf(subject)
                 val cells = chapters.flatMap { ch -> sc.map { c -> ch.id to c.id } }
