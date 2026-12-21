@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectableGroup
@@ -35,10 +34,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
-import ui.feice.mochi.shape.MochiCapsule
 import com.basharat.neet.ui.components.LiquidProgressBar
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -129,7 +126,6 @@ import androidx.compose.ui.layout.onPlaced
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -411,14 +407,6 @@ private fun SubjectPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modi
                             selectedContainer = subjectCol,
                             selectedContent = Color.Black,
                         ),
-                        leadingIcon = {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .background(subjectCol, MochiCapsule)
-                                    .clearAndSetSemantics {},
-                            )
-                        },
                         modifier = Modifier
                             .heightIn(min = 44.dp)
                             .semantics(mergeDescendants = true) {

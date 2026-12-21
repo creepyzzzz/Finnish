@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-21
+
+### Changed
+- The coloured dot beside each subject name in the Syllabus subject picker is removed. Subject colours stay
+  on the selected pill, progress bar, ticks and celebrations.
+
 ## [0.27.0] - 2026-12-20
 
 ### Changed

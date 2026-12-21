@@ -1364,3 +1364,12 @@ keeps all data. **Mochi stays b22d6a5.**
   old column, hidden, and returns if the chapter moves back). Add / rename / delete / reorder / columns work per
   new subject exactly as they did for Zoology and Botany.
 - Separate 100 % celebrations for Physical, Inorganic and Organic; whole-syllabus moment now layers six liquids.
+
+## v0.27.1 changes (21 Dec 2026)
+
+Built on v0.27.0 (versionCode 30, versionName 0.27.1, DB still v6). Same signing key. **Mochi stays b22d6a5.**
+
+- Owner asked to remove the dots with subject names: the 8 dp subject-colour dot (MochiChip leadingIcon) is
+  gone from the Syllabus subject picker pills. That was the only dot-beside-a-subject-name in the app (Move to
+  Subject rows never had one). Subject colours stay everywhere else: selected pill fill, liquid progress bar,
+  ticks and celebrations are unchanged. Nothing else changed.
