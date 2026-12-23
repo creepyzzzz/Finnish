@@ -89,7 +89,7 @@ ksp {
 val mochi = "b22d6a5"
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("com.github.feice11.mochi-compose:mochi-compose:$mochi")
@@ -101,7 +101,7 @@ dependencies {
     // Settings (v0.4.0): Preferences DataStore, applied live app-wide.
     implementation("androidx.datastore:datastore-preferences:1.1.7")
 
-    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
@@ -120,7 +120,7 @@ dependencies {
 
     // Test only: README screenshots on the JVM (no emulator). Run with
     // ./gradlew :app:recordRoborazziDebug -Pscreenshots
-    testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("org.robolectric:robolectric:4.18.1")
