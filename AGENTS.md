@@ -1489,3 +1489,8 @@ versionCode 37. Setting `tickSplash` (default on, Effects > Ticks, enabled only 
   1900 dp/s^2 at 240 Hz substeps, stretched by speed; drops falling back into the pool make small rings; 3 pool rings;
   1.1 s. The impact also drops strength 1.25 into the page water; Today then skips its immediate ripple.launch on
   tickTask / tickSub (finishDay keeps it).
+
+## v0.33.1 changes (24 Dec 2026)
+
+versionCode 38. Tariq disliked both: removed TickRipple.kt (the v0.28 ring shader and its v0.33 wave-equation rewrite;
+setting tickRipple) and Splash.kt (setting tickSplash, RoundCheck hook). Do not bring back page-wide tick distortion.

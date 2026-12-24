@@ -28,8 +28,8 @@ android {
         applicationId = "com.basharat.neet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.33.0"
+        versionCode = 38
+        versionName = "0.33.1"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"

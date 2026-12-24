@@ -36,8 +36,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.boundsInRoot
-import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.basharat.neet.ui.theme.LocalSettings
@@ -109,10 +107,6 @@ fun RoundCheck(
     val moment = if (handoffId != null) LocalDayDone.current else null
     val checkedNow by rememberUpdatedState(checked)
     val pingNow by rememberUpdatedState(ping)
-    // v0.34.0 "The coin splash": where this badge sits (root), for the splash at its landing.
-    val splash = LocalSplash.current
-    val colorNow by rememberUpdatedState(color)
-    val spot = remember { floatArrayOf(Float.NaN, 0f, 0f) }
 
     LaunchedEffect(checked) {
         if (moment != null && handoffId != null && moment.binds(handoffId, checked)) {
@@ -142,14 +136,6 @@ fun RoundCheck(
             TickSound.claim((TickStart / factor).toLong())
             m.mode = Mode.Award
             total = AwardTotal
-            if (splash != null && splash.enabled && !spot[0].isNaN()) {
-                val at = androidx.compose.ui.geometry.Offset(spot[0], spot[1])
-                val r = spot[2]
-                launch {
-                    kotlinx.coroutines.delay((ImpactAt / factor).toLong())
-                    if (checkedNow) splash.impact(at, r, colorNow)
-                }
-            }
         } else if (checked) {
             factor = speed
             TickSound.claim(0L)
@@ -183,17 +169,7 @@ fun RoundCheck(
     Box(
         modifier.size(size)
             .then(if (press) Modifier.mochiPressDeform(scale = 0.84f, follow = 1.5.dp) else Modifier)
-            .then(if (moment != null && handoffId != null) Modifier.onPlaced { moment.placeBadge(handoffId, it) } else Modifier)
-            .then(
-                if (splash != null) {
-                    Modifier.onPlaced {
-                        val b = it.boundsInRoot()
-                        spot[0] = b.center.x; spot[1] = b.center.y; spot[2] = b.width / 2f
-                    }
-                } else {
-                    Modifier
-                },
-            ),
+            .then(if (moment != null && handoffId != null) Modifier.onPlaced { moment.placeBadge(handoffId, it) } else Modifier),
     ) {
         // Shadow, dent and ripple: on the card, never turned with the badge. Own layer, so a frame re-records only it.
         Canvas(Modifier.matchParentSize().graphicsLayer()) {

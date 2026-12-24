@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-24
+
+### Removed
+- The page water wave on a tick (Ripple) and the coin Splash, with their switches. A tick is back to the v0.32 behaviour.
+
 ## [0.33.0] - 2026-12-24
 
 ### Changed
