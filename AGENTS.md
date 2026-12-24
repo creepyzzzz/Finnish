@@ -1501,3 +1501,5 @@ versionCode 39. Second home widget `widget/DaysWidget.kt` (DaysWidgetReceiver, p
 Bitmap grid: start DaysWidget.Start = 2026-06-22, end = settings.examDay; rows chosen to maximise square size, filled
 column by column. Light + dark bitmaps in layout/ and layout-night/ widget_days.xml (System theme picks via resources).
 Redrawn from WidgetRenderer.renderAll (midnight, app writes, app open) and on Exam Day change. Tariq's terms: Done / To go.
+
+v0.34.1 (versionCode 40): Days widget picker preview = layout/widget_days_preview.xml + drawable(-night)-nodpi/days_widget_preview.png (PIL-rendered sample: 317 days, 185 done).
