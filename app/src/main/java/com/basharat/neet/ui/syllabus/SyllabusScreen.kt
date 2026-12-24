@@ -150,6 +150,8 @@ fun SyllabusScreen(
     onSelect: (Int) -> Unit,
 ) {
     val vm = syllabusViewModel()
+    val inkContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.remember(inkContext) { InkStore.load(inkContext); 0 }
     val state by vm.state.collectAsStateWithLifecycle()
     val subject = Subject.entries[selected]
     val ui = state.subject(subject)
@@ -530,6 +532,7 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiStat
             key = subject,
             label = "${subject.title} progress",
             fish = fish,
+            koi = ui?.chaptersDone,
             modifier = Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.Tank),
             onTap = { full ->
                 com.basharat.neet.ui.guide.GuideBus.fire(com.basharat.neet.ui.guide.Signal.TankTapped)
@@ -797,6 +800,9 @@ private fun GridRow(
                 softWrap = false,
                 modifier = Modifier.width(numberWidth()).padding(top = 2.dp),
             )
+            // v0.29.0 "Ink that fades" (InkFade.kt).
+            val inkOn = LocalSettings.current.inkFade
+            val ink = if (inkOn) InkModel.ink(row, InkStore.get(row.id), System.currentTimeMillis()) else 1f
             Text(
                 text = row.title,
                 style = styles.body.copy(hyphens = Hyphens.None, lineBreak = LineBreak.Heading),
@@ -805,7 +811,7 @@ private fun GridRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).then(
                     if (shared) Modifier.mochiNavSharedElement(BadgeTravel.nameKey(row.id), contentScale = ContentScale.Fit) else Modifier,
-                ),
+                ).then(if (inkOn) Modifier.inkFade(ink, row.id.hashCode(), animate = !ui.feice.mochi.anim.mochiReduceMotion()) else Modifier),
             )
             Spacer(Modifier.width(10.dp))
             val counterModifier = Modifier.padding(top = 2.dp).onPlaced { geo.counter = it }

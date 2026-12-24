@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-24
+
+### Added
+- Ink Fades: in the Syllabus, a chapter's name slowly fades the longer you leave it, in patches like old ink. Ticking any of its columns, or the new Revised Today row on the chapter page, soaks fresh ink back in. Effects > Syllabus > Ink Fades.
+- A Koi per Chapter: the Syllabus pond starts with one koi and every chapter you finish hatches another (up to ten), appearing in a ring of water and growing in with a wiggle. Effects > Syllabus > A Koi per Chapter.
+
 ## [0.28.0] - 2026-12-24
 
 ### Added

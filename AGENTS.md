@@ -1405,3 +1405,23 @@ Not run on a device.
   `tickTask` / `tickSub` / `finishDay`. One AGSL RenderEffect (API 33+), up to 3 rings (uniforms r0..r2 =
   x, y, t, amp px), speed 820 dp/s, band 20 dp, amp 6.5 dp x (1 - t/0.95)^2, shrinking with radius; crest highlight.
   No RenderEffect and no frame clock at rest. Shader compile failure -> silently no effect. Off with Reduce Motion.
+
+## v0.29.0 changes (24 Dec 2026) - creative batch 2 of 4
+
+versionCode 33, DB v6 (no schema change), settings `inkFade`, `koiHatch` (default on, in the Effects summary). Not run
+on a device.
+
+- **Ink that fades** (`ui/syllabus/InkFade.kt`): `InkModel.ink(row, rev, now)` = exp(-(days since newest column tick or
+  revision - 0.5) / S), S = (4 + 4 x ticked columns) x (1 + 0.6 x revisions) days, max 120; never-studied = 1.
+  `InkStore` = SharedPreferences "ink" (`chapterId -> "count,at,previousAt"`, a mutableStateMap), loaded by Syllabus and
+  the chapter page; `toggleToday` marks / takes back today's revision. `Modifier.inkFade(ink, seed, animate)` on the
+  grid row's name: AGSL alpha mask (fBm patches + specks, floor ~0.32 inside patches, x(1 - 0.25 fade)); a rise > 0.06
+  plays a 1.1 s ragged left-to-right soak from the old level. No RenderEffect when ink > 0.97. API < 33: alpha
+  0.42 + 0.58 ink. Chapter page: "Memory" section (Revised Today + Fresh / Fading / Faint / Almost gone) when the
+  chapter has ticks or revisions.
+- **A koi per chapter** (`LiquidProgressBar(koi = subject.chaptersDone)`): FishCount 6 -> 10 (per-fish arrays
+  extended); `koiLimit` = count clamped 1..10 (null = LegacyKoi 6, the Settings preview / setting off). Width-fit rule
+  unchanged for the first six, 0.8 lengths apart after. A rise on the same subject marks new slots Pending; the next
+  step hatches them (random spot in the water, ripple + 3 bubbles, easeOutBack growth over 1.5 s with faster tail
+  beat). `KoiSeen` (process map key -> last count) makes a hatch missed while the pond was disposed play when it comes
+  back. Subject switch never hatches. Needs Fish in Bar and no Reduce Motion to animate.

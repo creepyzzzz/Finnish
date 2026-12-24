@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -105,6 +106,11 @@ fun LiquidProgressBar(
      * this with false; a full bar calls it with true (the Syllabus replays the 100 % moment).
      */
     onTap: ((full: Boolean) -> Unit)? = null,
+    /**
+     * v0.29.0 "Every chapter hatches a koi": how many koi live in the pond (the Syllabus passes the subject's finished
+     * chapters; 1..10). Null = the old school of six. A rise on the same [key] hatches the new koi.
+     */
+    koi: Int? = null,
 ) {
     val reduce = mochiReduceMotion()
     val speed = LocalSettings.current.speed.factor
@@ -114,6 +120,12 @@ fun LiquidProgressBar(
     val level = remember { Animatable(target) }
     val sim = remember { LiquidSim() }
     sim.school(key)
+    val hatchOn = LocalSettings.current.koiHatch
+    SideEffect {
+        val count = if (hatchOn) koi else null
+        sim.koi(count, key, animate = !reduce && fish && progress != null, previous = if (count != null) KoiSeen.get(key) else null)
+        if (count != null && progress != null) KoiSeen.put(key, count)
+    }
     val tint by animateColorAsState(color, if (reduce) snap() else tween(420), label = "liquidTint")
     var frame by remember { mutableLongStateOf(0L) }
     val seen = remember { arrayOfNulls<Any>(1) }
@@ -246,6 +258,13 @@ fun LiquidProgressBar(
     )
 }
 
+/** v0.29.0: the koi count each pond (by key) last showed in this run, so a hatch missed while disposed still plays. */
+private object KoiSeen {
+    private val map = HashMap<Any?, Int>()
+    fun get(key: Any?): Int? = map[key]
+    fun put(key: Any?, n: Int) { map[key] = n }
+}
+
 /** The whole liquid: slosh oscillator, wave phase, fish, bubbles. Advanced only by the frame loop. */
 private class LiquidSim {
     var time = 0f
@@ -263,24 +282,75 @@ private class LiquidSim {
     // (limited turn rate + angular inertia = wide, smooth arcs), speed. Steering = wander (smooth noise) + soft
     // avoidance of the tank walls (looked at a little ahead) + separation from the others. Up and down are free, so
     // they cruise, climb, dive and cross each other instead of ping-ponging.
-    private val fishDepth = floatArrayOf(0.5f, 0.36f, 0.64f, 0.44f, 0.58f, 0.4f) // starting lane (share of height)
-    private val fishSpeed = floatArrayOf(13f, 16f, 10f, 14.5f, 11f, 15.5f) // cruise, dp per second
-    private val fishScale = floatArrayOf(1f, 0.86f, 0.94f, 0.8f, 0.9f, 0.84f)
-    private val fishPhase = floatArrayOf(0f, 1.7f, 3.1f, 4.4f, 2.3f, 5.2f)
-    private val fishFreq = floatArrayOf(1f, 1.23f, 0.81f, 1.11f, 0.92f, 1.37f) // personal wander tempo
+    private val fishDepth = floatArrayOf(0.5f, 0.36f, 0.64f, 0.44f, 0.58f, 0.4f, 0.52f, 0.33f, 0.62f, 0.47f) // starting lane (share of height)
+    private val fishSpeed = floatArrayOf(13f, 16f, 10f, 14.5f, 11f, 15.5f, 12f, 14f, 10.5f, 13.5f) // cruise, dp per second
+    private val fishScale = floatArrayOf(1f, 0.86f, 0.94f, 0.8f, 0.9f, 0.84f, 0.78f, 0.88f, 0.82f, 0.76f)
+    private val fishPhase = floatArrayOf(0f, 1.7f, 3.1f, 4.4f, 2.3f, 5.2f, 0.9f, 3.8f, 2.7f, 5.9f)
+    private val fishFreq = floatArrayOf(1f, 1.23f, 0.81f, 1.11f, 0.92f, 1.37f, 1.05f, 0.87f, 1.29f, 0.96f) // personal wander tempo
     private val fishX = FloatArray(FishCount) // centre, px
     private val fishY = FloatArray(FishCount)
-    private val fishA = floatArrayOf(0f, PI.toFloat(), 0.3f, PI.toFloat() - 0.4f, -0.2f, PI.toFloat() + 0.3f) // heading, rad
+    private val fishA = floatArrayOf(0f, PI.toFloat(), 0.3f, PI.toFloat() - 0.4f, -0.2f, PI.toFloat() + 0.3f, 0.6f, PI.toFloat() - 0.7f, -0.5f, PI.toFloat() + 0.6f) // heading, rad
     private val fishW = FloatArray(FishCount) // angular velocity, rad/s
     private val fishS = FloatArray(FishCount) // speed, px/s
     private val fishFlip = FloatArray(FishCount) // seconds left of a change of mind (a wide U-turn)
-    private val fishFlipSide = floatArrayOf(1f, -1f, -1f, 1f, 1f, -1f)
+    private val fishFlipSide = floatArrayOf(1f, -1f, -1f, 1f, 1f, -1f, 1f, -1f, 1f, -1f)
     private var fishPlaced = false
     private val fishShown = FloatArray(FishCount)
     private val fishBeat = FloatArray(FishCount) // tail-beat phase, advances with swim speed
     // v0.10.0: realistic koi (ported from KoiPondEffect, MIT), one per slot; varieties change with the subject.
     private val koi = Array(FishCount) { KoiFish(KoiVariety.Kohaku, seed = it * 5 + 1) }
     private var schoolKey: Any? = Unit
+
+    // v0.29.0 "Every chapter hatches a koi": how many koi live in this pond (the subject's finished chapters, at least
+    // one, at most FishCount). Raising it on the same subject hatches the new koi; a new subject just sets it.
+    private var koiLimit = LegacyKoi
+    private var limitKey: Any? = Unit
+    private val hatchAge = FloatArray(FishCount) { -1f } // seconds since it hatched, < 0 = not hatching
+
+    /**
+     * [previous] = how many koi this pond last showed for [key] anywhere in this run ([KoiSeen]), so a chapter finished
+     * while the pond was scrolled away (and disposed) still hatches when the pond comes back.
+     */
+    fun koi(count: Int?, key: Any?, animate: Boolean, previous: Int?) {
+        val n = (count ?: LegacyKoi).coerceIn(1, FishCount)
+        if (limitKey != key) {
+            limitKey = key
+            for (i in 0 until FishCount) hatchAge[i] = -1f
+            koiLimit = if (count != null && previous != null) previous.coerceIn(1, FishCount) else n
+        }
+        if (n == koiLimit) return
+        if (n < koiLimit) for (i in n until FishCount) hatchAge[i] = -1f
+        if (animate && n > koiLimit) {
+            for (i in koiLimit until n) hatchAge[i] = Pending
+        }
+        koiLimit = n
+    }
+
+    /** A new koi: it appears small in the open water with a ring and a few bubbles, and grows in with a happy wiggle. */
+    private fun hatch(i: Int) {
+        val h = lastH
+        val d = lastDensity
+        val fillEnd = (min(edgeBase(lastLevel, lastW, h, d), lastW) - h * 0.6f).coerceAtLeast(h * 0.8f)
+        val x = h * 0.6f + (fillEnd - h * 0.6f) * (0.25f + 0.5f * rnd.nextFloat())
+        val y = h * (0.35f + 0.3f * rnd.nextFloat())
+        fishX[i] = x; fishY[i] = y
+        fishShown[i] = 0f
+        hatchAge[i] = 0f
+        fishA[i] = if (rnd.nextBoolean()) 0f else PI.toFloat()
+        ripple(x, y, 1.1f)
+        for (k in 0 until 3) {
+            val bi = rnd.nextInt(BubbleCount)
+            val fillW = min(edgeBase(lastLevel, lastW, h, d), lastW).coerceAtLeast(1f)
+            bubX[bi] = (x / fillW + (rnd.nextFloat() - 0.5f) * 0.04f).coerceIn(0f, 1f)
+            bubY[bi] = (y / h - 0.05f * k).coerceIn(0.15f, 0.85f)
+            bubR[bi] = 0.5f + rnd.nextFloat() * 0.4f
+        }
+    }
+
+    private fun hatching(): Boolean {
+        for (i in 0 until FishCount) if (hatchAge[i] >= 0f) return true
+        return false
+    }
 
     /** Each subject gets its own mix of koi varieties (stable per subject). */
     fun school(key: Any?) {
@@ -427,7 +497,7 @@ private class LiquidSim {
         return if (t in 0f..CelebrateSeconds) 1f - t / CelebrateSeconds else 0f
     }
 
-    fun wantsFrames(level: Float): Boolean = level > 0.0005f || abs(tilt) > 0.002f || abs(tiltVel) > 0.002f || celebrating() > 0f
+    fun wantsFrames(level: Float): Boolean = level > 0.0005f || abs(tilt) > 0.002f || abs(tiltVel) > 0.002f || celebrating() > 0f || hatching()
 
     fun step(dt: Float, level: Float, fishOn: Boolean) {
         if (dt <= 0f) return
@@ -457,6 +527,7 @@ private class LiquidSim {
             }
         }
         lastLevel = level
+        if (fishOn && level > 0.0005f) for (i in 0 until FishCount) if (hatchAge[i] == Pending) hatch(i)
         // Pond: pellets sink a touch and expire, ripples spread, lilypads spring back after a push.
         for (k in 0 until PelletCount) {
             if (pelEaten[k] >= 0f) { pelEaten[k] += dt; if (pelEaten[k] > 0.5f) pelEaten[k] = -1f }
@@ -482,11 +553,24 @@ private class LiquidSim {
         val y1 = h * 0.8f
         for (i in 0 until FishCount) {
             val len = baseLen * fishScale[i] * fit
-            val fits = fishOn && level > 0.0005f && (xmax - xmin) > len * (0.9f + i * 1.45f)
+            // v0.29.0: only the pond's own koi (koiLimit); past the first six they pack a little closer.
+            val room = if (i < LegacyKoi) 0.9f + i * 1.45f else 0.9f + (LegacyKoi - 1) * 1.45f + (i - LegacyKoi + 1) * 0.8f
+            val hatchingNow = hatchAge[i] >= 0f
+            val fits = fishOn && level > 0.0005f && i < koiLimit && ((xmax - xmin) > len * room || hatchingNow)
             val goal = if (fits) 1f else 0f
-            fishShown[i] += (goal - fishShown[i]) * min(1f, dt * 5f)
+            if (hatchingNow) {
+                hatchAge[i] += dt
+                val t = (hatchAge[i] / HatchSeconds).coerceIn(0f, 1f)
+                // Grows from a speck with a small overshoot (easeOutBack), then hands over to the normal fade.
+                val c = 1.9f
+                fishShown[i] = if (fits) (1f + (c + 1f) * (t - 1f) * (t - 1f) * (t - 1f) + c * (t - 1f) * (t - 1f)).coerceIn(0f, 1.12f) else 0f
+                fishBeat[i] += dt * 9f // the happy wiggle
+                if (t >= 1f) { hatchAge[i] = -1f; fishShown[i] = min(fishShown[i], 1f) }
+            } else {
+                fishShown[i] += (goal - fishShown[i]) * min(1f, dt * 5f)
+            }
             // A hidden fish waits somewhere random in the current tank, so the school spreads out as it grows.
-            if (fishShown[i] < 0.02f && rnd.nextFloat() < dt * 2f) {
+            if (!hatchingNow && fishShown[i] < 0.02f && rnd.nextFloat() < dt * 2f) {
                 fishX[i] = xmin + (xmax - xmin) * rnd.nextFloat()
                 fishY[i] = h * (0.25f + 0.5f * rnd.nextFloat())
             }
@@ -797,7 +881,11 @@ private class LiquidSim {
     private companion object {
         const val PelletCount = 4
         const val RippleCount = 8
-        const val FishCount = 6
+        const val FishCount = 10
+        /** Without a koi count (the Settings preview): the old school of six. */
+        const val LegacyKoi = 6
+        const val HatchSeconds = 1.5f
+        const val Pending = -2f
         const val BubbleCount = 10
         const val FishLength = 0.68f // of bar height (koi are slender)
         const val CelebrateSeconds = 1.8f

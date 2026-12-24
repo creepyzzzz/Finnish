@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -554,6 +554,25 @@ fun SettingsSubPage(page: SettingsPage) {
                         }
                         neetListSection("fish", header = "Syllabus") {
                             row(key = "fish") { SwitchRow("Fish in Bar", SFIcons.DropFill, ios.cyan, s.progressFish, info = "Little fish swim in the Syllabus bar. Tap it to stir them.") { v -> c.set { it.copy(progressFish = v) } } }
+                            row(key = "koi") {
+                                SwitchRow(
+                                    "A Koi per Chapter",
+                                    SFIcons.Sparkles,
+                                    ios.orange,
+                                    s.koiHatch,
+                                    enabled = s.progressFish,
+                                    info = "The pond starts with one koi. Every chapter you finish hatches another, up to ten. Off: the usual six.",
+                                ) { v -> c.set { it.copy(koiHatch = v) } }
+                            }
+                            row(key = "ink") {
+                                SwitchRow(
+                                    "Ink Fades",
+                                    SFIcons.Pencil,
+                                    ios.brown,
+                                    s.inkFade,
+                                    info = "Chapter names slowly fade the longer you leave them, so you can see what needs revising. A tick, or Revised Today on the chapter page, brings the ink back.",
+                                ) { v -> c.set { it.copy(inkFade = v) } }
+                            }
                         }
                         neetListSection("celebrate", header = "100%") {
                             row(key = "on") {

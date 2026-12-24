@@ -59,6 +59,8 @@ private val TickDate = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 @Composable
 fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Unit = {}) {
     val vm = syllabusViewModel()
+    val inkContext = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.remember(inkContext) { InkStore.load(inkContext); 0 }
     val state by vm.state.collectAsStateWithLifecycle()
     val chapter = state.chapter(chapterId)
     val columns = chapter?.let { state.subject(it.subject)?.columns }
@@ -74,6 +76,8 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
     )
 
     SyllabusCelebrations(vm, toast)
+    val inkOn = com.basharat.neet.ui.theme.LocalSettings.current.inkFade
+    val rev = InkStore.get(chapterId)
 
     // v0.23.0 "The badges travel": the row's badges and name fly in (see BadgeTravel). While this page is on top,
     // a tick here changes the grid row's badge quietly, so it flies home ticked without a pop.
@@ -190,6 +194,35 @@ fun ChapterScreen(chapterId: String, toast: MochiToastState, onClosed: () -> Uni
                         modifier = com.basharat.neet.ui.components.BarBlurModifier
                             .heightIn(min = com.basharat.neet.ui.theme.LocalSettings.current.rows.minHeight.dp),
                     )
+                }
+            }
+
+            // v0.29.0 "Ink that fades": how fresh this chapter is, and Revised Today to re-ink it.
+            if (inkOn && (chapter.doneCount > 0 || rev != null)) {
+                neetListSection("memory", header = "Memory", footer = "The chapter name fades the longer you leave it. Revising brings the ink back.") {
+                    row(key = "revised") {
+                        val today = rev != null && InkStore.revisedToday(chapterId)
+                        val ink = InkModel.ink(chapter, rev, System.currentTimeMillis())
+                        MochiListRow(
+                            title = "Revised Today",
+                            value = InkModel.word(ink),
+                            leading = { SFIcon(com.basharat.neet.ui.icons.SFIcons.Pencil, tint = color) },
+                            trailing = {
+                                RoundCheck(
+                                    checked = today,
+                                    color = color,
+                                    size = 24.dp,
+                                    ringColor = color.copy(alpha = color.alpha * 0.5f),
+                                )
+                            },
+                            onClick = {
+                                if (!today) com.basharat.neet.ui.components.TickSound.defer { feedback.toggle(true) } else feedback.toggle(false)
+                                InkStore.toggleToday(chapterId)
+                            },
+                            modifier = com.basharat.neet.ui.components.BarBlurModifier
+                                .heightIn(min = com.basharat.neet.ui.theme.LocalSettings.current.rows.minHeight.dp),
+                        )
+                    }
                 }
             }
         }
