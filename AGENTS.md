@@ -1523,3 +1523,11 @@ part{i} (700 KB Blob parts of the BackupFile zip). Auto backup from MainActivity
 cloud_backup/last). Firebase config hand-written in res/values/google_services.xml (no google-services plugin); source json
 kept outside the repo at /workspace/keys/google-services.json. Firestore rules: owner-only on users/{uid}/**.
 New deps (firebase-bom 33.7.0, credentials 1.3.0, googleid 1.1.1) needed one online gradle run; offline works after.
+
+## v0.38.0 changes (24 Dec 2026)
+
+versionCode 44. File backup UI removed (BackupFile now only builds/restores the zip for CloudBackup). Settings top = AccountRow
+(58dp avatar: initial on accent + Google G badge; signed out = white circle G, tap = sign in). SettingsPage.Account ->
+AccountPage (hero, Backup section, Restore, Sign Out with confirm). CloudBackup.ui is Compose state (Ui/Busy); Auto Backup
+flag in SharedPreferences cloud_backup/auto (default on). Google G = res/drawable/ic_google_g.xml. Tariq: no generic icons
+for brand things; use the real logo.

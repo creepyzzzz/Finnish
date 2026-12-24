@@ -2,7 +2,6 @@ package com.finnish.app.data.backup
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import com.finnish.app.AppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,7 +11,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * v0.35.0 Backup to a file: one zip with the Room database (neet.db, checkpointed so it is one self-contained file)
+ * v0.35.0 backup zip (v0.38.0: used only by CloudBackup; the file backup UI was removed): one zip with the Room database (neet.db, checkpointed so it is one self-contained file)
  * and the settings DataStore. Restore replaces both and restarts the app. File names do not depend on the package,
  * so a backup from the old app ID restores into the renamed app (com.finnish.app).
  */
@@ -22,11 +21,6 @@ object BackupFile {
     private const val MARK = "finnish-backup.txt"
 
     private fun prefsFile(c: Context) = File(c.filesDir, "datastore/$PREFS")
-
-    suspend fun export(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
-        val bytes = exportBytes(context)
-        context.applicationContext.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
-    }
 
     /** The backup zip in memory (also what the cloud backup uploads). */
     suspend fun exportBytes(context: Context): ByteArray = withContext(Dispatchers.IO) {
@@ -56,11 +50,6 @@ object BackupFile {
     }
 
     /** Reads the backup into temp files first; nothing is replaced unless it holds a real Finnish database. */
-    suspend fun restore(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        val bytes = context.applicationContext.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-        restoreBytes(context, bytes)
-    }
-
     suspend fun restoreBytes(context: Context, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val tmp = File(app.cacheDir, "restore").apply { deleteRecursively(); mkdirs() }

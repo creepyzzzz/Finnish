@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-24
+
+### Changed
+- Settings opens on your Google account card (real Google "G", your name, when it last backed up). Signed out, the card is Sign in with Google.
+- New Google Account page: Last Backup, Back Up Now, Auto Backup, Restore from Cloud (with the cloud copy's date), Sign Out. First backup runs right after sign-in.
+
+### Removed
+- Back Up to File and Restore from File.
+
 ## [0.37.0] - 2026-12-24
 
 ### Added

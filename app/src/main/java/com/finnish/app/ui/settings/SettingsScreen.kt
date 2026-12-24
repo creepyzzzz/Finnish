@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -116,7 +118,7 @@ val LocalSettingsController = staticCompositionLocalOf<SettingsController?> { nu
  */
 enum class SettingsPage(val title: String) {
     Style("Style"), TextSize("Text & Size"), Shapes("Shapes & Icons"), Bars("Bars & Menus"), AppIcon("App Icon"),
-    Today("Today Layout"), Motion("Motion"), Effects("Effects"), Vibration("Vibration"),
+    Today("Today Layout"), Motion("Motion"), Effects("Effects"), Vibration("Vibration"), Account("Google Account"),
 }
 
 /*
@@ -140,30 +142,15 @@ fun SettingsScreen(nav: MochiNavigator) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val appContext = context.applicationContext
     val updater = remember { com.finnish.app.AppGraph.get(appContext).updater }
-    // v0.35.0: Backup to a file / Restore from a file.
-    val backupScope = androidx.compose.runtime.rememberCoroutineScope()
-    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var cloudEmail by remember { mutableStateOf(runCatching { com.finnish.app.data.backup.CloudBackup.email }.getOrNull()) }
-    var cloudBusy by remember { mutableStateOf(false) }
-    var cloudLast by remember { mutableStateOf(com.finnish.app.data.backup.CloudBackup.lastBackupMillis(appContext)) }
-    var confirmCloudRestore by remember { mutableStateOf(false) }
-    val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
-    ) { uri ->
-        if (uri != null) backupScope.launch {
-            val ok = runCatching { com.finnish.app.data.backup.BackupFile.export(appContext, uri) }.isSuccess
-            if (ok) toast?.show(title = "Backed up", subtitle = "Everything is in the file you saved", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
-            else toast?.show(title = "Backup failed", subtitle = "Try saving it somewhere else", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-        }
-    }
-    val pickBackup = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) restoreUri = uri }
     com.finnish.app.ui.guide.GuideBlocker("resetDialog", confirmReset)
     TabReselect { listState.animateScrollToItem(0) }
     ProvideBarBlur {
         MochiLazyLargeTitleScaffold(title = "Settings", listState = listState, background = LocalPageVeil.current) {
             item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
+            // v0.38.0: the Google account, first, the way iOS Settings opens on your Apple Account.
+            neetListSection("account") {
+                row(key = "account") { AccountRow(nav) }
+            }
             neetListSection("appearance", header = "Appearance") {
                 row(key = "theme") {
                     PickerRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
@@ -231,59 +218,6 @@ fun SettingsScreen(nav: MochiNavigator) {
                     ) { v -> c.set { it.copy(autoUpdate = v) } }
                 }
             }
-            neetListSection("backup", header = "Backup", footer = if (cloudEmail != null) "Backs up on its own every 12 hours when you open Finnish." else null) {
-                if (cloudEmail == null) {
-                    row(key = "signin") {
-                        ActionRow(if (cloudBusy) "Signing In…" else "Sign In with Google", SFIcons.ArrowDownCircleFill, ios.green) {
-                            if (!cloudBusy) backupScope.launch {
-                                cloudBusy = true
-                                val r = runCatching { com.finnish.app.data.backup.CloudBackup.signIn(context) }
-                                cloudEmail = com.finnish.app.data.backup.CloudBackup.email
-                                if (r.isSuccess && cloudEmail != null) {
-                                    toast?.show(title = "Signed in", subtitle = "Tap Back Up Now, or restore your cloud copy", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
-                                } else {
-                                    toast?.show(title = "Sign-in didn't finish", subtitle = r.exceptionOrNull()?.message?.take(60) ?: "Try again", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-                                }
-                                cloudBusy = false
-                            }
-                        }
-                    }
-                } else {
-                    row(key = "account") { InfoRow("Account", SFIcons.InfoFill, ios.gray, cloudEmail ?: "") }
-                    row(key = "now") {
-                        val last = if (cloudLast > 0) android.text.format.DateUtils.getRelativeTimeSpanString(cloudLast).toString() else "Never"
-                        ActionRow(if (cloudBusy) "Backing Up…" else "Back Up Now · $last", SFIcons.ArrowDownCircleFill, ios.green) {
-                            if (!cloudBusy) backupScope.launch {
-                                cloudBusy = true
-                                val ok = runCatching { com.finnish.app.data.backup.CloudBackup.backUp(appContext) }
-                                cloudLast = com.finnish.app.data.backup.CloudBackup.lastBackupMillis(appContext)
-                                cloudBusy = false
-                                if (ok.isSuccess) toast?.show(title = "Backed up to the cloud", subtitle = "Safe in your Google account", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
-                                else toast?.show(title = "Cloud backup failed", subtitle = ok.exceptionOrNull()?.message?.take(60) ?: "Check your internet", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-                            }
-                        }
-                    }
-                    row(key = "cloudrestore") {
-                        ActionRow("Restore from Cloud", SFIcons.ArrowCounterclockwise, ios.blue) { if (!cloudBusy) confirmCloudRestore = true }
-                    }
-                    row(key = "signout") {
-                        ActionRow("Sign Out", SFIcons.ArrowUturnLeft, ios.gray) {
-                            com.finnish.app.data.backup.CloudBackup.signOut()
-                            cloudEmail = null
-                        }
-                    }
-                }
-                row(key = "save") {
-                    ActionRow("Back Up to File", SFIcons.DocOnDoc, ios.blue) {
-                        saveBackup.launch("Finnish-backup-${java.time.LocalDate.now()}.zip")
-                    }
-                }
-                row(key = "restore") {
-                    ActionRow("Restore from File", SFIcons.ArrowCounterclockwise, ios.orange) {
-                        pickBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                    }
-                }
-            }
             neetListSection("help", header = "Help") {
                 row(key = "replay") { ActionRow("Replay Guide", SFIcons.PlayCircle, ios.indigo) { guide?.replay() } }
                 row(key = "tips") {
@@ -301,43 +235,6 @@ fun SettingsScreen(nav: MochiNavigator) {
             item(key = "about") { QuietCredits(Modifier.barBlur()) }
         }
     }
-    MochiConfirmationDialog(
-        visible = confirmCloudRestore,
-        onDismissRequest = { confirmCloudRestore = false },
-        title = "Restore from the cloud?",
-        message = "Your tasks, syllabus and settings on this phone are replaced with your last cloud backup. Finnish restarts.",
-        actions = persistentListOf(
-            MochiDialogAction("Restore", MochiDialogActionRole.Destructive) {
-                confirmCloudRestore = false
-                backupScope.launch {
-                    cloudBusy = true
-                    val ok = runCatching { com.finnish.app.data.backup.CloudBackup.restore(appContext) }.getOrDefault(false)
-                    cloudBusy = false
-                    if (ok) com.finnish.app.data.backup.BackupFile.restart(appContext)
-                    else toast?.show(title = "No cloud backup found", subtitle = "Nothing was changed", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-                }
-            },
-            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
-    )
-    MochiConfirmationDialog(
-        visible = restoreUri != null,
-        onDismissRequest = { restoreUri = null },
-        title = "Restore this backup?",
-        message = "Your tasks, syllabus and settings on this phone are replaced with the backup. Finnish restarts.",
-        actions = persistentListOf(
-            MochiDialogAction("Restore", MochiDialogActionRole.Destructive) {
-                val uri = restoreUri
-                restoreUri = null
-                if (uri != null) backupScope.launch {
-                    val ok = runCatching { com.finnish.app.data.backup.BackupFile.restore(appContext, uri) }.getOrDefault(false)
-                    if (ok) com.finnish.app.data.backup.BackupFile.restart(appContext)
-                    else toast?.show(title = "Not a Finnish backup", subtitle = "Nothing was changed", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-                }
-            },
-            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
-    )
     MochiConfirmationDialog(
         visible = confirmReset,
         onDismissRequest = { confirmReset = false },
@@ -379,6 +276,7 @@ val LocalSettingsToast = staticCompositionLocalOf<ui.feice.mochi.basic.MochiToas
 @Composable
 fun SettingsSubPage(page: SettingsPage) {
     if (page == SettingsPage.AppIcon) { AppIconPage(); return }
+    if (page == SettingsPage.Account) { AccountPage(); return }
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val ios = LocalIosPalette.current
@@ -715,7 +613,7 @@ fun SettingsSubPage(page: SettingsPage) {
                             }
                         }
                     }
-                    SettingsPage.AppIcon -> Unit
+                    SettingsPage.AppIcon, SettingsPage.Account -> Unit
                 }
             }
         }
@@ -1523,5 +1421,259 @@ private fun CelebrationTryRow() {
             celebration?.play(com.finnish.app.ui.components.Moment(com.finnish.app.data.Subject.PHYSICS, 0, 0, replay = true))
         }) else null,
         modifier = Modifier.barBlur(),
+    )
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * v0.38.0 Google account (cloud backup). Settings opens on an account card like iOS's Apple Account: a big avatar,
+ * your name and when Finnish last backed up. Signed out, the card is the Sign in with Google button itself (real
+ * Google "G"). Its page: who you are, Back Up Now, Auto Backup, Restore from Cloud, Sign Out.
+ * --------------------------------------------------------------------------------------------------------------- */
+
+private fun backupLine(acct: com.finnish.app.data.backup.CloudBackup.Ui): String = when {
+    acct.busy == com.finnish.app.data.backup.CloudBackup.Busy.BackingUp -> "Backing up\u2026"
+    acct.busy == com.finnish.app.data.backup.CloudBackup.Busy.Restoring -> "Restoring\u2026"
+    acct.last > 0 -> "Backed up " + android.text.format.DateUtils.getRelativeTimeSpanString(
+        acct.last, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+    ).toString().replaceFirstChar { it.lowercase() }
+    else -> "Not backed up yet"
+}
+
+/** Round avatar: the name's first letter on the accent, with a small Google "G" badge. Signed out: the "G" alone. */
+@Composable
+private fun AccountAvatar(acct: com.finnish.app.data.backup.CloudBackup.Ui, size: androidx.compose.ui.unit.Dp) {
+    val cs = MochiTheme.colorScheme
+    Box(Modifier.size(size)) {
+        if (acct.email == null) {
+            Box(
+                Modifier.matchParentSize().clip(CircleShape).background(Color.White)
+                    .border(0.5.dp, Color(0x1F000000), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.finnish.app.R.drawable.ic_google_g),
+                    contentDescription = null,
+                    modifier = Modifier.size(size * 0.48f),
+                )
+            }
+        } else {
+            val letter = (acct.name ?: acct.email).trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+            Box(Modifier.matchParentSize().clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                Text(letter, color = Color.White, style = MochiTheme.textStyles.body.copy(fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.42f).sp), maxLines = 1)
+            }
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(size * 0.36f).clip(CircleShape).background(Color.White)
+                    .border(1.5.dp, MochiListDefaults.colors().container, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.finnish.app.R.drawable.ic_google_g),
+                    contentDescription = null,
+                    modifier = Modifier.size(size * 0.2f),
+                )
+            }
+        }
+    }
+}
+
+/** Shared sign-in: the Google account sheet, then a toast either way. */
+private suspend fun signInWithGoogle(
+    context: android.content.Context,
+    toast: ui.feice.mochi.basic.MochiToastState?,
+    onDone: () -> Unit = {},
+) {
+    val r = runCatching { com.finnish.app.data.backup.CloudBackup.signIn(context) }
+    if (r.isSuccess && com.finnish.app.data.backup.CloudBackup.ui.email != null) {
+        toast?.show(title = "Signed in", subtitle = "Your first backup is on its way", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
+        runCatching { com.finnish.app.data.backup.CloudBackup.backUp(context.applicationContext) }
+        onDone()
+    } else {
+        val e = r.exceptionOrNull()
+        val cancelled = e is androidx.credentials.exceptions.GetCredentialCancellationException
+        if (!cancelled) toast?.show(title = "Couldn't sign in", subtitle = e?.message?.take(70) ?: "Try again", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+    }
+}
+
+/** The card at the top of Settings. */
+@Composable
+private fun AccountRow(nav: MochiNavigator) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { com.finnish.app.data.backup.CloudBackup.refresh(context.applicationContext) }
+    val acct = com.finnish.app.data.backup.CloudBackup.ui
+    val cs = MochiTheme.colorScheme
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val toast = LocalSettingsToast.current
+    val signingIn = acct.busy == com.finnish.app.data.backup.CloudBackup.Busy.SigningIn
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .barBlur()
+            .clickable(enabled = !signingIn) {
+                if (acct.email == null) scope.launch { signInWithGoogle(context, toast) }
+                else nav.push(Routes.settings(SettingsPage.Account))
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AccountAvatar(acct, 58.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                when { signingIn -> "Signing in\u2026"; acct.email == null -> "Sign in with Google"; else -> acct.name ?: acct.email },
+                style = MochiTheme.textStyles.navTitle.copy(fontSize = 20.sp),
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (acct.email == null) "Back up your tasks and syllabus, restore on any phone" else backupLine(acct),
+                style = MochiTheme.textStyles.footnote,
+                color = cs.onSurfaceVariant,
+                maxLines = 2,
+            )
+        }
+        if (acct.email != null) {
+            Spacer(Modifier.width(8.dp))
+            SFIcon(SFIcons.ChevronRight, tint = cs.onSurfaceVariant.copy(alpha = 0.6f), size = 14.dp)
+        }
+    }
+}
+
+/** Settings > Google Account. */
+@Composable
+private fun AccountPage() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.applicationContext
+    val acct = com.finnish.app.data.backup.CloudBackup.ui
+    val cs = MochiTheme.colorScheme
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val toast = LocalSettingsToast.current
+    var auto by remember { mutableStateOf(com.finnish.app.data.backup.CloudBackup.autoEnabled(app)) }
+    var cloudAt by remember { mutableStateOf<Long?>(null) }
+    var confirmRestore by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    val idle = acct.busy == com.finnish.app.data.backup.CloudBackup.Busy.None
+    LaunchedEffect(acct.email, acct.last) {
+        com.finnish.app.data.backup.CloudBackup.refresh(app)
+        cloudAt = runCatching { com.finnish.app.data.backup.CloudBackup.cloudBackupAt() }.getOrNull()
+    }
+    NeetPage {
+        ProvideBarBlur {
+            MochiLazyCompactTitleScaffold(
+                title = SettingsPage.Account.title,
+                navigationIcon = { MochiBackButton() },
+                background = LocalPageVeil.current,
+            ) {
+                item(key = "hero", contentType = "hero") {
+                    Column(
+                        Modifier.fillMaxWidth().barBlur().padding(top = 8.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        AccountAvatar(acct, 88.dp)
+                        Spacer(Modifier.height(12.dp))
+                        Text(acct.name ?: acct.email ?: "Not signed in", style = MochiTheme.textStyles.navTitle, color = cs.onSurface, maxLines = 1)
+                        if (acct.email != null && acct.name != null) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(acct.email, style = MochiTheme.textStyles.footnote, color = cs.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
+                if (acct.email == null) {
+                    neetListSection("signin", footer = "Finnish keeps a private copy of your tasks, syllabus and settings in your Google account.") {
+                        row(key = "signin") {
+                            Box(Modifier.barBlur()) {
+                                MochiListButton("Sign in with Google", onClick = { if (idle) scope.launch { signInWithGoogle(context, toast) } })
+                            }
+                        }
+                    }
+                } else {
+                    neetListSection(
+                        "backup",
+                        header = "Backup",
+                        footer = if (auto) "Finnish backs up on its own every 12 hours when you open it." else "Backups happen only when you tap Back Up Now.",
+                    ) {
+                        row(key = "last") {
+                            MochiListRow(
+                                title = "Last Backup",
+                                value = when (acct.busy) {
+                                    com.finnish.app.data.backup.CloudBackup.Busy.BackingUp -> "Backing up\u2026"
+                                    else -> if (acct.last > 0) android.text.format.DateUtils.getRelativeTimeSpanString(acct.last, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString() else "Never"
+                                },
+                                modifier = Modifier.barBlur(),
+                            )
+                        }
+                        row(key = "now") {
+                            Box(Modifier.barBlur()) {
+                                MochiListButton(
+                                    if (acct.busy == com.finnish.app.data.backup.CloudBackup.Busy.BackingUp) "Backing Up\u2026" else "Back Up Now",
+                                    onClick = {
+                                        if (idle) scope.launch {
+                                            val ok = runCatching { com.finnish.app.data.backup.CloudBackup.backUp(app) }
+                                            if (ok.isSuccess) toast?.show(title = "Backed up", subtitle = "Everything is safe in your Google account", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
+                                            else toast?.show(title = "Backup failed", subtitle = ok.exceptionOrNull()?.message?.take(70) ?: "Check your internet", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        row(key = "auto") {
+                            MochiListRow(
+                                title = "Auto Backup",
+                                trailing = { MochiSwitch(checked = auto, onCheckedChange = { v -> auto = v; com.finnish.app.data.backup.CloudBackup.setAuto(app, v) }) },
+                                modifier = Modifier.barBlur(),
+                            )
+                        }
+                    }
+                    neetListSection(
+                        "restore",
+                        header = "Restore",
+                        footer = cloudAt?.let { "Cloud copy from " + android.text.format.DateUtils.formatDateTime(app, it, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_ABBREV_MONTH) + "." }
+                            ?: "No cloud copy yet.",
+                    ) {
+                        row(key = "restore") {
+                            Box(Modifier.barBlur()) {
+                                MochiListButton("Restore from Cloud", onClick = { if (idle && cloudAt != null) confirmRestore = true })
+                            }
+                        }
+                    }
+                    neetListSection("signout") {
+                        row(key = "signout") {
+                            Box(Modifier.barBlur()) { MochiListButton("Sign Out", onClick = { if (idle) confirmSignOut = true }, destructive = true) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    MochiConfirmationDialog(
+        visible = confirmRestore,
+        onDismissRequest = { confirmRestore = false },
+        title = "Restore from the cloud?",
+        message = "Tasks, syllabus and settings on this phone are replaced with your cloud copy. Finnish restarts.",
+        actions = persistentListOf(
+            MochiDialogAction("Restore", MochiDialogActionRole.Destructive) {
+                confirmRestore = false
+                scope.launch {
+                    val ok = runCatching { com.finnish.app.data.backup.CloudBackup.restore(app) }.getOrDefault(false)
+                    if (ok) com.finnish.app.data.backup.BackupFile.restart(app)
+                    else toast?.show(title = "Couldn't restore", subtitle = "Nothing was changed", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                }
+            },
+            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
+        ),
+    )
+    MochiConfirmationDialog(
+        visible = confirmSignOut,
+        onDismissRequest = { confirmSignOut = false },
+        title = "Sign out?",
+        message = "Backups stop on this phone. Your cloud copy stays, and your tasks here stay too.",
+        actions = persistentListOf(
+            MochiDialogAction("Sign Out", MochiDialogActionRole.Destructive) {
+                confirmSignOut = false
+                scope.launch { com.finnish.app.data.backup.CloudBackup.signOut(app) }
+            },
+            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
+        ),
     )
 }

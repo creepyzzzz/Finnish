@@ -13,6 +13,8 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * v0.37.0 Cloud backup: the same zip as [BackupFile], stored in the user's own Firestore space
@@ -23,15 +25,39 @@ object CloudBackup {
     private const val PART = 700_000
     private const val PREFS = "cloud_backup"
     private const val KEY_LAST = "last"
+    private const val KEY_AUTO = "auto"
 
-    val user get() = FirebaseAuth.getInstance().currentUser
+    val user get() = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
     val email: String? get() = user?.email
+
+    /** v0.38.0: what the account UI shows; updated by every call below. */
+    data class Ui(val email: String?, val name: String?, val last: Long, val busy: Busy = Busy.None)
+    enum class Busy { None, SigningIn, BackingUp, Restoring }
+
+    var ui by androidx.compose.runtime.mutableStateOf(Ui(null, null, 0L))
+        private set
+
+    fun refresh(context: Context) {
+        val u = user
+        ui = ui.copy(email = u?.email, name = u?.displayName?.takeIf { it.isNotBlank() }, last = lastBackupMillis(context))
+    }
+
+    fun autoEnabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO, true)
+    fun setAuto(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO, on).apply()
+
+    private suspend fun <T> busy(context: Context, b: Busy, block: suspend () -> T): T {
+        ui = ui.copy(busy = b)
+        try { return block() } finally { refresh(context); ui = ui.copy(busy = Busy.None) }
+    }
 
     fun lastBackupMillis(context: Context): Long =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST, 0L)
 
     /** Shows the Google account sheet (needs an Activity context). */
-    suspend fun signIn(activityContext: Context) {
+    suspend fun signIn(activityContext: Context) = busy(activityContext.applicationContext, Busy.SigningIn) { signInInner(activityContext) }
+
+    private suspend fun signInInner(activityContext: Context) {
         val option = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
             .setServerClientId(activityContext.getString(R.string.default_web_client_id))
@@ -45,11 +71,18 @@ object CloudBackup {
         FirebaseAuth.getInstance().signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
     }
 
-    fun signOut() = FirebaseAuth.getInstance().signOut()
+    suspend fun signOut(context: Context) {
+        FirebaseAuth.getInstance().signOut()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_LAST).apply()
+        runCatching { CredentialManager.create(context).clearCredentialState(androidx.credentials.ClearCredentialStateRequest()) }
+        refresh(context)
+    }
 
     private fun dir(uid: String) = FirebaseFirestore.getInstance().collection("users").document(uid).collection("backup")
 
-    suspend fun backUp(context: Context) {
+    suspend fun backUp(context: Context) = busy(context, Busy.BackingUp) { backUpInner(context) }
+
+    private suspend fun backUpInner(context: Context) {
         val uid = user?.uid ?: error("Not signed in")
         val bytes = BackupFile.exportBytes(context)
         val parts = (bytes.size + PART - 1) / PART
@@ -69,7 +102,9 @@ object CloudBackup {
         return meta.getTimestamp("at")?.toDate()?.time
     }
 
-    suspend fun restore(context: Context): Boolean {
+    suspend fun restore(context: Context): Boolean = busy(context, Busy.Restoring) { restoreInner(context) }
+
+    private suspend fun restoreInner(context: Context): Boolean {
         val uid = user?.uid ?: return false
         val d = dir(uid)
         val meta = d.document("meta").get().await()
@@ -84,7 +119,7 @@ object CloudBackup {
 
     /** Called when the app opens: a quiet backup at most every 12 hours while signed in. */
     suspend fun autoBackUp(context: Context) {
-        if (user == null) return
+        if (user == null || !autoEnabled(context)) return
         if (System.currentTimeMillis() - lastBackupMillis(context) < 12 * 3_600_000L) return
         runCatching { backUp(context) }
     }
