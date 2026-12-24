@@ -128,6 +128,15 @@ fun LiquidProgressBar(
     }
     val tint by animateColorAsState(color, if (reduce) snap() else tween(420), label = "liquidTint")
     var frame by remember { mutableLongStateOf(0L) }
+    // v0.30.0 "The pond keeps time": re-read the light every minute (Effects > Syllabus > Pond Keeps Time).
+    val timeOn = LocalSettings.current.pondTime
+    LaunchedEffect(timeOn) {
+        while (true) {
+            sim.light = if (timeOn) PondClock.light() else PondLight.Day
+            frame++
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
     val seen = remember { arrayOfNulls<Any>(1) }
     val loaded = remember { booleanArrayOf(false) }
 
@@ -303,6 +312,9 @@ private class LiquidSim {
 
     // v0.29.0 "Every chapter hatches a koi": how many koi live in this pond (the subject's finished chapters, at least
     // one, at most FishCount). Raising it on the same subject hatches the new koi; a new subject just sets it.
+    /** v0.30.0 "The pond keeps time" (PondClock): the light now; Day = no tint. */
+    var light: PondLight = PondLight.Day
+
     private var koiLimit = LegacyKoi
     private var limitKey: Any? = Unit
     private val hatchAge = FloatArray(FishCount) { -1f } // seconds since it hatched, < 0 = not hatching
@@ -650,12 +662,13 @@ private class LiquidSim {
             fishA[i] = wrapAngle(a + fishW[i] * dt)
             // Varied speed: a slow surge plus the odd quick dart; slower in tight turns; faster while celebrating.
             val surge = 1f + 0.35f * sin(time * 0.7f + fishPhase[i] * 1.3f) + max(0f, sin(time * 0.31f + fishPhase[i] * 2.1f) - 0.6f) * 1.6f
-            val sDes = fishSpeed[i] * d * surge * (1f + happy * 1.6f + poke * 2.4f + hungry * 1.1f + scared * 2.6f) * (1f - 0.3f * min(1f, abs(fishW[i]) / 1.7f))
+            val rest = 1f - 0.6f * light.sleepy
+            val sDes = rest * fishSpeed[i] * d * surge * (1f + happy * 1.6f + poke * 2.4f + hungry * 1.1f + scared * 2.6f) * (1f - 0.3f * min(1f, abs(fishW[i]) / 1.7f))
             fishS[i] += (sDes - fishS[i]) * min(1f, dt * 2.5f)
             fishX[i] = (x + cos(fishA[i]) * fishS[i] * dt).coerceIn(xmin - len * 0.6f, max(xmin - len * 0.6f, xmax + len * 0.5f))
             fishY[i] = (y + sin(fishA[i]) * fishS[i] * dt).coerceIn(h * 0.06f, h * 0.94f)
             // Tail beats faster when it swims faster (and while turning).
-            fishBeat[i] += dt * (7f + fishS[i] / d * 0.35f + abs(fishW[i]) * 2.5f)
+            fishBeat[i] += dt * (7f + fishS[i] / d * 0.35f + abs(fishW[i]) * 2.5f) * (1f - 0.45f * light.sleepy)
             if (fishBeat[i] > 6283f) fishBeat[i] -= 6283.1853f
             // A little bubble from the fish's mouth now and then (re-uses a bubble slot).
             if (fishShown[i] > 0.9f && rnd.nextFloat() < dt * 0.18f) {
@@ -773,6 +786,7 @@ private class LiquidSim {
                 }
                 if (fishOn) drawFish(this, level, tint, dark, w, h, d)
                 if (fishOn) drawPond(this, h, d, dark)
+                if (fishOn) drawLight(this, fillW, h, d, dark)
             }
             // Meniscus: a soft light line along the surface.
             if (base < w) drawPath(edge, Color.White.copy(alpha = if (dark) 0.28f else 0.45f), style = Stroke(1.1f * d, cap = StrokeCap.Round))
@@ -874,6 +888,36 @@ private class LiquidSim {
                     drawCircle(Color(0xFFFCE4EC), pl * 0.25f, Offset(lx + cos(ang) * pl * 0.3f, ly + sin(ang) * pl * 0.3f), alpha = shown)
                 }
                 drawCircle(Color(0xFFF5C044), pl * 0.18f, Offset(lx, ly), alpha = shown)
+            }
+        }
+    }
+
+    /** v0.30.0: the time of day over the water (inside the liquid's clip). */
+    private fun drawLight(scope: DrawScope, fillW: Float, h: Float, d: Float, dark: Boolean) = with(scope) {
+        val l = light
+        if (l.dawn > 0.01f) drawRect(Color(0xFFFF9AAE), size = Size(fillW, h), alpha = 0.22f * l.dawn)
+        if (l.golden > 0.01f) drawRect(Color(0xFFFFB04A), size = Size(fillW, h), alpha = 0.24f * l.golden)
+        if (l.night > 0.01f) {
+            drawRect(Color(0xFF0A1633), size = Size(fillW, h), alpha = l.night * (if (dark) 0.30f else 0.38f))
+            // The moon on the water: a soft glow and a column of shimmering strokes, wobbling with the waves.
+            if (fillW > h * 2.2f) {
+                val cx = min(fillW * 0.72f, fillW - h * 0.9f)
+                val cy = h * 0.5f
+                drawCircle(Color(0xFFFFF4D6), h * 0.55f, Offset(cx, cy), alpha = 0.07f * l.night)
+                for (j in -3..3) {
+                    val a = abs(j)
+                    val y = cy + j * h * 0.1f
+                    val len = h * (0.5f - a * 0.1f) * (0.8f + 0.2f * sin(time * 1.3f + j))
+                    val ox = sin(time * 0.9f + j * 1.7f) * h * 0.05f
+                    drawLine(
+                        Color(0xFFFFF4D6),
+                        Offset(cx + ox - len / 2f, y),
+                        Offset(cx + ox + len / 2f, y),
+                        strokeWidth = (1.1f - a * 0.15f) * d,
+                        cap = StrokeCap.Round,
+                        alpha = l.night * 0.5f * (1f - a / 4f),
+                    )
+                }
             }
         }
     }

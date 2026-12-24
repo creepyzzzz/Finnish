@@ -1425,3 +1425,24 @@ on a device.
   step hatches them (random spot in the water, ripple + 3 bubbles, easeOutBack growth over 1.5 s with faster tail
   beat). `KoiSeen` (process map key -> last count) makes a hatch missed while the pond was disposed play when it comes
   back. Subject switch never hatches. Needs Fish in Bar and no Reduce Motion to animate.
+
+## v0.30.0 changes (24 Dec 2026) - creative batch 3 of 4
+
+versionCode 34, DB v6. Settings `pondTime`, `examMoon`, `sinkFloat` (default on, in the Effects summary) and `examDay`
+(Int epoch day, default 20942 = Tue 4 May 2027, kept by Reset like lastSeenDay). `TaskUi.planned` (created on an
+earlier day than its due day). Not run on a device.
+
+- **Pond keeps time** (`ui/components/PondClock.kt`): sunrise equation at lat 30 N with solar noon from the UTC offset
+  (lon = offset x 15). `PondLight(dawn, golden, night, sleepy)`; LiquidProgressBar re-reads it every minute
+  (`sim.light`) and `drawLight` tints the liquid inside its clip (pink 0.22, gold 0.24, night navy 0.30-0.38 + moon glow
+  and 7 shimmering strokes at ~72 % of the fill). `sleepy` (00:00-04:30, 20 min ramps) slows koi speed x0.4 and tail
+  beat. Needs Fish in Bar.
+- **Exam moon** (`ui/components/ExamMoon.kt`): in Today's bar actions before ···. lit = 1 - (daysLeft mod 29.530588) /
+  29.530588 (full on the exam day and each lunation before it); waxing light right, terminator ellipse via Path ops;
+  glow ~ lit^2; maria clipped to the lit part. Tap = toast (days left; date + full moons left = ceil(days / 29.53)).
+  Hidden after the exam. Effects > Exam: switch + Exam Day (MochiDateField popover, today .. +3 years).
+- **Sink & Float** (`ui/today/SinkFloat.kt`): `Modifier.sinkFloat(state, id, planned, order, today)` on Today rows.
+  Sink: Carry Over calls `sink(ids)` before copying; rows dip 12 dp / alpha -45 % (fast down, slow up, 1.2 s, 70 ms
+  stagger) with 5 accent bubble rings rising. Float: `arm(context, today)` once per day (prefs "sinkfloat"
+  lastFloatDay), start = +600 ms, 80 ms stagger over today's open planned rows: rise 18 dp with easeOutBack, 3 drops
+  falling. Off with Reduce Motion.

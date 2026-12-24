@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-24
+
+### Added
+- The pond keeps time: the Syllabus pond's light follows the day, pink around sunrise, gold before sunset, deep blue with the moon on the water at night. After midnight the koi rest. Effects > Syllabus > Pond Keeps Time.
+- The exam moon: a small moon in Today's bar moves through its phases and is full on your exam day (4 May 2027 by default; change it in Effects > Exam). Tap it for the days and full moons left.
+- Sink & Float: Carry Over sends unfinished tasks under the water to tomorrow with a few bubbles, and tasks planned on an earlier day float up into Today on their day, dripping. Effects > New Day > Sink & Float.
+
 ## [0.29.0] - 2026-12-24
 
 ### Added

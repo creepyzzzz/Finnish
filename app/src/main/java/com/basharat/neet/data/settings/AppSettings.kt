@@ -126,6 +126,12 @@ data class AppSettings(
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
     val koiHatch: Boolean = true,
+    /** v0.30.0: the Syllabus pond's light follows the time of day; after midnight the koi rest. */
+    val pondTime: Boolean = true,
+    /** v0.30.0: a moon in Today's bar, full on [examDay]. */
+    val examMoon: Boolean = true,
+    /** v0.30.0: unfinished tasks sink when carried over; tasks planned earlier float up on their day. */
+    val sinkFloat: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
@@ -181,10 +187,12 @@ data class AppSettings(
     val celebrated: Int = -1,
     /** v0.22.0: epoch day Today was last shown on (0 = never: first install, or first run of v0.22). State, kept by Reset. */
     val lastSeenDay: Int = 0,
+    /** v0.30.0: the exam day (local epoch day) the moon is full on. Default 4 May 2027. State, kept by Reset. */
+    val examDay: Int = 20942,
 ) {
     /** Reset all settings resets the look only: the launcher icon, guide / tips progress and celebrations stay. */
     fun keepState(): AppSettings = AppSettings(
-        appIcon = appIcon, guideDone = guideDone, guideDay = guideDay, tipsDone = tipsDone, tipDay = tipDay, celebrated = celebrated, lastSeenDay = lastSeenDay,
+        appIcon = appIcon, guideDone = guideDone, guideDay = guideDay, tipsDone = tipsDone, tipDay = tipDay, celebrated = celebrated, lastSeenDay = lastSeenDay, examDay = examDay,
     )
 
     /** Effective font scale: the system scale softened (1.3 -> 1.15) unless the user follows it fully, times the app's own text size. */
@@ -286,6 +294,9 @@ internal fun Preferences.toSettings(): AppSettings {
         tickRipple = bool("tickRipple", d.tickRipple),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
+        pondTime = bool("pondTime", d.pondTime),
+        examMoon = bool("examMoon", d.examMoon),
+        sinkFloat = bool("sinkFloat", d.sinkFloat),
         widgetBadge = bool("widgetBadge", d.widgetBadge),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
@@ -325,6 +336,7 @@ internal fun Preferences.toSettings(): AppSettings {
             migrated = this[booleanPreferencesKey(CelebratedMarkerKey)] == true,
         ),
         lastSeenDay = int("lastSeenDay", d.lastSeenDay),
+        examDay = int("examDay", d.examDay),
     )
 }
 
@@ -357,6 +369,9 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("tickRipple")] = tickRipple
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
+    p[booleanPreferencesKey("pondTime")] = pondTime
+    p[booleanPreferencesKey("examMoon")] = examMoon
+    p[booleanPreferencesKey("sinkFloat")] = sinkFloat
     p[booleanPreferencesKey("widgetBadge")] = widgetBadge
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
@@ -392,6 +407,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[intPreferencesKey("celebrated")] = celebrated
     p[booleanPreferencesKey(CelebratedMarkerKey)] = true
     p[intPreferencesKey("lastSeenDay")] = lastSeenDay
+    p[intPreferencesKey("examDay")] = examDay
 }
 
 /**

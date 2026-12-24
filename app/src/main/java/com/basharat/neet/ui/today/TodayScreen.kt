@@ -168,6 +168,9 @@ fun TodayScreen(
     // v0.28.0: the tick's ring of water (Effects > Ticks > Ripple; Reduce Motion = none).
     val ripple = com.basharat.neet.ui.components.rememberTickRipple()
     ripple.enabled = settings.tickRipple && !ui.feice.mochi.anim.mochiReduceMotion()
+    // v0.30.0 "Sink and float" (SinkFloat.kt): Effects > New Day > Sink & Float; Reduce Motion = none.
+    val sinkFloat = rememberSinkFloat()
+    sinkFloat.enabled = settings.sinkFloat && !ui.feice.mochi.anim.mochiReduceMotion()
 
     var addTarget by rememberSaveable { mutableLongStateOf(NoTarget) }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -395,6 +398,8 @@ fun TodayScreen(
 
     val guide = com.basharat.neet.ui.guide.LocalGuide.current
     val firstTaskId = open.firstOrNull()?.id
+    val plannedOrder = remember(open) { open.filter { it.planned && !it.done }.withIndex().associate { (i, t) -> t.id to i } }
+    if (open.isNotEmpty()) sinkFloat.arm(appContext, state.todayEpochDay)
 
     // v0.21.0: ··· = Copy Tasks (pick some or all, any day) and the one-tap "Carry Over" (unfinished -> tomorrow, a copy).
     val copySheet = LocalCopySheet.current
@@ -415,6 +420,7 @@ fun TodayScreen(
                     if (ids.isEmpty()) {
                         currentToast.show(title = "Nothing unfinished", subtitle = "Every task today is done", feedback = MochiFeedbackKind.None)
                     } else {
+                        sinkFloat.sink(ids)
                         vm.copyTo(ids, vm.today().plusDays(1))
                     }
                 },
@@ -429,7 +435,7 @@ fun TodayScreen(
     ) { Column(
         Modifier.barBlur().then(
             if (task.id == firstTaskId) Modifier.guideTarget(guide, com.basharat.neet.ui.guide.Targets.FirstTask) else Modifier,
-        ),
+        ).sinkFloat(sinkFloat, task.id, planned = task.planned && !task.done, order = plannedOrder[task.id] ?: 0, today = state.todayEpochDay),
     ) {
         val editor: (@Composable () -> Unit)? = if (addTarget == task.id) ({ subtaskEditor(task) }) else null
         if (task.isList || editor != null) {
@@ -480,6 +486,13 @@ fun TodayScreen(
                 subtitle = state.dateLabel.ifEmpty { null },
                 background = LocalPageVeil.current,
                 actions = {
+                    // v0.30.0 "The exam moon" (ExamMoon.kt).
+                    if (settings.examMoon) {
+                        com.basharat.neet.ui.components.ExamMoon(
+                            exam = settings.examDay.toLong(),
+                            onTap = { t, sub -> toast.show(title = t, subtitle = sub, durationMillis = 3200) },
+                        )
+                    }
                     com.basharat.neet.ui.components.NeetBarMenu(expanded = menu, onExpandedChange = { menu = it }, items = menuItems, description = "Today options")
                 },
             ) {

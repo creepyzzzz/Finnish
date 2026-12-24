@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.pondTime, s.examMoon, s.sinkFloat, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -543,6 +543,21 @@ fun SettingsSubPage(page: SettingsPage) {
                                 ) { v -> c.set { it.copy(dayTurn = v) } }
                             }
                             row(key = "try") { DayTurnTryRow() }
+                            row(key = "sink") {
+                                SwitchRow(
+                                    "Sink & Float",
+                                    SFIcons.DropFill,
+                                    ios.blue,
+                                    s.sinkFloat,
+                                    info = "Carry Over sends unfinished tasks under the water to tomorrow. Tasks you planned earlier float up into Today on their day.",
+                                ) { v -> c.set { it.copy(sinkFloat = v) } }
+                            }
+                        }
+                        neetListSection("exam", header = "Exam", footer = "The moon in Today's bar is full on your exam day. Tap it to see the days and full moons left.") {
+                            row(key = "moon") {
+                                SwitchRow("Exam Moon", SFIcons.Moon, ios.yellow, s.examMoon) { v -> c.set { it.copy(examMoon = v) } }
+                            }
+                            row(key = "day") { ExamDayRow(s.examDay) { d -> c.set { it.copy(examDay = d) } } }
                         }
                         neetListSection("confetti", header = "Confetti") {
                             row(key = "on") { SwitchRow("Confetti", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
@@ -563,6 +578,16 @@ fun SettingsSubPage(page: SettingsPage) {
                                     enabled = s.progressFish,
                                     info = "The pond starts with one koi. Every chapter you finish hatches another, up to ten. Off: the usual six.",
                                 ) { v -> c.set { it.copy(koiHatch = v) } }
+                            }
+                            row(key = "pondtime") {
+                                SwitchRow(
+                                    "Pond Keeps Time",
+                                    SFIcons.Moon,
+                                    ios.indigo,
+                                    s.pondTime,
+                                    enabled = s.progressFish,
+                                    info = "The pond's light follows the day: pink at sunrise, gold before sunset, deep blue with the moon at night. After midnight the koi rest.",
+                                ) { v -> c.set { it.copy(pondTime = v) } }
                             }
                             row(key = "ink") {
                                 SwitchRow(
@@ -642,6 +667,27 @@ private fun ReminderRow(on: Boolean) {
         c.set { it.copy(reminders = v) }
         com.basharat.neet.AppGraph.get(appContext).widgetSync.request()
     }
+}
+
+/** v0.30.0: Effects > Exam > Exam Day: Mochi's compact date field (a calendar popover). */
+@Composable
+private fun ExamDayRow(day: Int, onChange: (Int) -> Unit) {
+    val (lead, style) = leadingFor(SFIcons.Calendar, LocalIosPalette.current.red)
+    val today = java.time.LocalDate.now()
+    MochiListRow(
+        title = "Exam Day",
+        leading = lead,
+        leadingStyle = style,
+        trailing = {
+            ui.feice.mochi.picker.MochiDateField(
+                date = ui.feice.mochi.picker.MochiDate.ofEpochDay(day.toLong()),
+                onDateChange = { d -> onChange(d.epochDay.toInt()) },
+                min = ui.feice.mochi.picker.MochiDate.ofEpochDay(today.toEpochDay()),
+                max = ui.feice.mochi.picker.MochiDate.ofEpochDay(today.plusYears(3).toEpochDay()),
+            )
+        },
+        modifier = Modifier.barBlur(),
+    )
 }
 
 /** A read-only value row (Updates > Version). */
