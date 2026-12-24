@@ -28,8 +28,8 @@ android {
         applicationId = "com.finnish.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.36.0"
+        versionCode = 43
+        versionName = "0.37.0"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"
@@ -114,6 +114,14 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    // v0.37.0: cloud backup (Firebase Auth with Google + Firestore). Config in res/values/google_services.xml.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     // v0.14.0: plain JVM unit tests (scheduling helpers, widget model, reorder keys). No device needed.
     testImplementation("junit:junit:4.13.2")

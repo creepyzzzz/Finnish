@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-24
+
+### Added
+- Cloud backup: Settings > Backup > Sign In with Google, Back Up Now, Restore from Cloud, Sign Out. Backs up on its own at most every 12 hours when Finnish opens. Stored in your own Firestore space (project finnish-todo).
+
 ## [0.36.0] - 2026-12-24
 
 ### Changed

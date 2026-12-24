@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.37.0: Firebase config from google-services.json (project finnish-todo), written by hand so no Google Services plugin is needed. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:1077842910228:android:07cf3fdf6908b8b79fdb01</string>
+    <string name="google_api_key" translatable="false">AIzaSyDqjOgk4Om9TDTLUQAwCS6OU0eYq-cd5jk</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyDqjOgk4Om9TDTLUQAwCS6OU0eYq-cd5jk</string>
+    <string name="gcm_defaultSenderId" translatable="false">1077842910228</string>
+    <string name="project_id" translatable="false">finnish-todo</string>
+    <string name="google_storage_bucket" translatable="false">finnish-todo.firebasestorage.app</string>
+    <string name="default_web_client_id" translatable="false">1077842910228-lf2niuep33ba2a62274b2o5gj85gm9k7.apps.googleusercontent.com</string>
+</resources>

@@ -143,6 +143,10 @@ fun SettingsScreen(nav: MochiNavigator) {
     // v0.35.0: Backup to a file / Restore from a file.
     val backupScope = androidx.compose.runtime.rememberCoroutineScope()
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cloudEmail by remember { mutableStateOf(runCatching { com.finnish.app.data.backup.CloudBackup.email }.getOrNull()) }
+    var cloudBusy by remember { mutableStateOf(false) }
+    var cloudLast by remember { mutableStateOf(com.finnish.app.data.backup.CloudBackup.lastBackupMillis(appContext)) }
+    var confirmCloudRestore by remember { mutableStateOf(false) }
     val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
@@ -227,7 +231,48 @@ fun SettingsScreen(nav: MochiNavigator) {
                     ) { v -> c.set { it.copy(autoUpdate = v) } }
                 }
             }
-            neetListSection("backup", header = "Backup") {
+            neetListSection("backup", header = "Backup", footer = if (cloudEmail != null) "Backs up on its own every 12 hours when you open Finnish." else null) {
+                if (cloudEmail == null) {
+                    row(key = "signin") {
+                        ActionRow(if (cloudBusy) "Signing In…" else "Sign In with Google", SFIcons.ArrowDownCircleFill, ios.green) {
+                            if (!cloudBusy) backupScope.launch {
+                                cloudBusy = true
+                                val r = runCatching { com.finnish.app.data.backup.CloudBackup.signIn(context) }
+                                cloudEmail = com.finnish.app.data.backup.CloudBackup.email
+                                if (r.isSuccess && cloudEmail != null) {
+                                    toast?.show(title = "Signed in", subtitle = "Tap Back Up Now, or restore your cloud copy", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
+                                } else {
+                                    toast?.show(title = "Sign-in didn't finish", subtitle = r.exceptionOrNull()?.message?.take(60) ?: "Try again", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                                }
+                                cloudBusy = false
+                            }
+                        }
+                    }
+                } else {
+                    row(key = "account") { InfoRow("Account", SFIcons.InfoFill, ios.gray, cloudEmail ?: "") }
+                    row(key = "now") {
+                        val last = if (cloudLast > 0) android.text.format.DateUtils.getRelativeTimeSpanString(cloudLast).toString() else "Never"
+                        ActionRow(if (cloudBusy) "Backing Up…" else "Back Up Now · $last", SFIcons.ArrowDownCircleFill, ios.green) {
+                            if (!cloudBusy) backupScope.launch {
+                                cloudBusy = true
+                                val ok = runCatching { com.finnish.app.data.backup.CloudBackup.backUp(appContext) }
+                                cloudLast = com.finnish.app.data.backup.CloudBackup.lastBackupMillis(appContext)
+                                cloudBusy = false
+                                if (ok.isSuccess) toast?.show(title = "Backed up to the cloud", subtitle = "Safe in your Google account", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
+                                else toast?.show(title = "Cloud backup failed", subtitle = ok.exceptionOrNull()?.message?.take(60) ?: "Check your internet", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                            }
+                        }
+                    }
+                    row(key = "cloudrestore") {
+                        ActionRow("Restore from Cloud", SFIcons.ArrowCounterclockwise, ios.blue) { if (!cloudBusy) confirmCloudRestore = true }
+                    }
+                    row(key = "signout") {
+                        ActionRow("Sign Out", SFIcons.ArrowUturnLeft, ios.gray) {
+                            com.finnish.app.data.backup.CloudBackup.signOut()
+                            cloudEmail = null
+                        }
+                    }
+                }
                 row(key = "save") {
                     ActionRow("Back Up to File", SFIcons.DocOnDoc, ios.blue) {
                         saveBackup.launch("Finnish-backup-${java.time.LocalDate.now()}.zip")
@@ -256,6 +301,25 @@ fun SettingsScreen(nav: MochiNavigator) {
             item(key = "about") { QuietCredits(Modifier.barBlur()) }
         }
     }
+    MochiConfirmationDialog(
+        visible = confirmCloudRestore,
+        onDismissRequest = { confirmCloudRestore = false },
+        title = "Restore from the cloud?",
+        message = "Your tasks, syllabus and settings on this phone are replaced with your last cloud backup. Finnish restarts.",
+        actions = persistentListOf(
+            MochiDialogAction("Restore", MochiDialogActionRole.Destructive) {
+                confirmCloudRestore = false
+                backupScope.launch {
+                    cloudBusy = true
+                    val ok = runCatching { com.finnish.app.data.backup.CloudBackup.restore(appContext) }.getOrDefault(false)
+                    cloudBusy = false
+                    if (ok) com.finnish.app.data.backup.BackupFile.restart(appContext)
+                    else toast?.show(title = "No cloud backup found", subtitle = "Nothing was changed", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                }
+            },
+            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
+        ),
+    )
     MochiConfirmationDialog(
         visible = restoreUri != null,
         onDismissRequest = { restoreUri = null },

@@ -24,12 +24,19 @@ object BackupFile {
     private fun prefsFile(c: Context) = File(c.filesDir, "datastore/$PREFS")
 
     suspend fun export(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val bytes = exportBytes(context)
+        context.applicationContext.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+    }
+
+    /** The backup zip in memory (also what the cloud backup uploads). */
+    suspend fun exportBytes(context: Context): ByteArray = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val graph = AppGraph.get(app)
         runCatching { graph.settings.update { graph.settingsController.current } }
         graph.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
         val db = app.getDatabasePath(DB)
-        app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+        val out = java.io.ByteArrayOutputStream()
+        run {
             ZipOutputStream(out).use { zip ->
                 zip.putNextEntry(ZipEntry(MARK))
                 zip.write("Finnish backup\nversion=1\ncreated=${System.currentTimeMillis()}\n".toByteArray())
@@ -45,15 +52,21 @@ object BackupFile {
                 }
             }
         }
+        out.toByteArray()
     }
 
     /** Reads the backup into temp files first; nothing is replaced unless it holds a real Finnish database. */
     suspend fun restore(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val bytes = context.applicationContext.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+        restoreBytes(context, bytes)
+    }
+
+    suspend fun restoreBytes(context: Context, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val tmp = File(app.cacheDir, "restore").apply { deleteRecursively(); mkdirs() }
         var marked = false
-        app.contentResolver.openInputStream(uri)!!.use { input ->
-            ZipInputStream(input).use { zip ->
+        run {
+            ZipInputStream(bytes.inputStream()).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
                     when (e.name) {

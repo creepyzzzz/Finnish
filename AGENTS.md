@@ -1515,3 +1515,11 @@ bridge for the applicationId rename com.basharat.neet -> com.finnish.app (next).
 versionCode 42. applicationId, namespace and Kotlin package are now com.finnish.app (sources under app/src/*/java/com/finnish/app).
 Old com.basharat.neet installs cannot update into it (Updater refuses a different package); users install once and
 restore their v0.35 backup. Firebase (planned) is registered for com.finnish.app only.
+
+## v0.37.0 changes (24 Dec 2026)
+
+versionCode 43. data/backup/CloudBackup.kt: Credential Manager Google ID -> Firebase Auth; Firestore users/{uid}/backup/meta +
+part{i} (700 KB Blob parts of the BackupFile zip). Auto backup from MainActivity.onStart, 12 h throttle (SharedPreferences
+cloud_backup/last). Firebase config hand-written in res/values/google_services.xml (no google-services plugin); source json
+kept outside the repo at /workspace/keys/google-services.json. Firestore rules: owner-only on users/{uid}/**.
+New deps (firebase-bom 33.7.0, credentials 1.3.0, googleid 1.1.1) needed one online gradle run; offline works after.

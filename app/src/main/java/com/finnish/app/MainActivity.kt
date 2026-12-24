@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Opening the app always brings the home-screen widget up to date (cheap; no-op without widgets).
         AppGraph.get(applicationContext).widgetSync.request()
+        // v0.37.0: quiet cloud backup, at most every 12 hours, only when signed in.
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { com.finnish.app.data.backup.CloudBackup.autoBackUp(applicationContext) } }
     }
 
     override fun onNewIntent(intent: Intent) {
