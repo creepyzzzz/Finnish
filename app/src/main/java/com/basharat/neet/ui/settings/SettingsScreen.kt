@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.pondTime, s.examMoon, s.sinkFloat, s.pinchSky, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -543,15 +543,6 @@ fun SettingsSubPage(page: SettingsPage) {
                                 ) { v -> c.set { it.copy(dayTurn = v) } }
                             }
                             row(key = "try") { DayTurnTryRow() }
-                            row(key = "sink") {
-                                SwitchRow(
-                                    "Sink & Float",
-                                    SFIcons.DropFill,
-                                    ios.blue,
-                                    s.sinkFloat,
-                                    info = "Carry Over sends unfinished tasks under the water to tomorrow. Tasks you planned earlier float up into Today on their day.",
-                                ) { v -> c.set { it.copy(sinkFloat = v) } }
-                            }
                         }
                         neetListSection("exam", header = "Exam", footer = "The moon in Today's bar is full on your exam day. Tap it to see the days and full moons left.") {
                             row(key = "moon") {
@@ -578,25 +569,6 @@ fun SettingsSubPage(page: SettingsPage) {
                                     enabled = s.progressFish,
                                     info = "The pond starts with one koi. Every chapter you finish hatches another, up to ten. Off: the usual six.",
                                 ) { v -> c.set { it.copy(koiHatch = v) } }
-                            }
-                            row(key = "pondtime") {
-                                SwitchRow(
-                                    "Pond Keeps Time",
-                                    SFIcons.Moon,
-                                    ios.indigo,
-                                    s.pondTime,
-                                    enabled = s.progressFish,
-                                    info = "The pond's light follows the day: pink at sunrise, gold before sunset, deep blue with the moon at night. After midnight the koi rest.",
-                                ) { v -> c.set { it.copy(pondTime = v) } }
-                            }
-                            row(key = "sky") {
-                                SwitchRow(
-                                    "Pinch to the Sky",
-                                    SFIcons.Sparkles,
-                                    ios.purple,
-                                    s.pinchSky,
-                                    info = "Pinch in on the Syllabus (or ··· > Night Sky) and every chapter becomes a star. Finished chapters shine brightest. Tap a subject to open it, pinch out to come back.",
-                                ) { v -> c.set { it.copy(pinchSky = v) } }
                             }
                             row(key = "ink") {
                                 SwitchRow(

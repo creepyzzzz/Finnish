@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-24
+
+### Removed
+- Sink & Float, Pond Keeps Time and Pinch to the Sky (and their Effects switches).
+
+### Fixed
+- A Koi per Chapter: a newly hatched koi no longer fades away when the subject's bar is short. The koi now shrink to fit the water instead of hiding.
+
 ## [0.31.0] - 2026-12-24
 
 ### Added

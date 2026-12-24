@@ -47,8 +47,6 @@ data class TaskUi(
     /** v0.14.0: the day it is planned on (epoch day) and its time (minutes after midnight), if any. */
     val day: Long = 0L,
     val minute: Int? = null,
-    /** v0.30.0: planned on an earlier day than [day] (a carried-over copy, or added ahead): it floats up on its day. */
-    val planned: Boolean = false,
 ) {
     val isList: Boolean get() = subtasks.isNotEmpty()
     val subtasksDone: Int get() = subtasks.count { it.done }
@@ -186,8 +184,7 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
             val subs = subsByParent[t.id].orEmpty().map { SubtaskUi(it.id, it.title, it.completedAt != null) }.toImmutableList()
             val lingers = isDone && t.id in linger
             val expanded = if (isDone && !lingers) t.id in exp.expandedDone else t.id !in exp.collapsedOpen
-            val createdDay = java.time.Instant.ofEpochMilli(t.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
-            val ui = TaskUi(t.id, t.title, isDone, subs, expanded, t.dueEpochDay, t.dueMinute, planned = createdDay < t.dueEpochDay)
+            val ui = TaskUi(t.id, t.title, isDone, subs, expanded, t.dueEpochDay, t.dueMinute)
             // v0.14.0: Today holds today's tasks only (the query); nothing lands in "earlier" any more.
             when {
                 lingers -> open += ui

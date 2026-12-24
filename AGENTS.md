@@ -1463,3 +1463,11 @@ versionCode 35, DB v6. Setting `pinchSky` (default on, in the Effects summary). 
 
 All four creative batches (v0.28.0 to v0.31.0) shipped 24 Dec 2026. Plan / status: project workspace
 work/creative-batches.md.
+
+## v0.32.0 changes (24 Dec 2026)
+
+versionCode 36. Removed (Tariq's call): Sink & Float, Pond Keeps Time, Pinch to the Sky (SinkFloat.kt, PondClock.kt,
+SkyView.kt, settings pondTime / sinkFloat / pinchSky, TaskUi.planned). Exam Moon stays.
+Fix: koi vanishing after a hatch. `fits` needed room(i) fish lengths of liquid, so on a short bar koi past the first
+faded right after hatching. In koi mode (`koiMode`, a koi count is passed) a koi only needs 0.9 lengths and
+`fitScale` shrinks every koi (down to 0.4x) so room(koiLimit - 1) fits the liquid.

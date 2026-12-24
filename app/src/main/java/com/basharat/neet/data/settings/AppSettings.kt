@@ -126,14 +126,8 @@ data class AppSettings(
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
     val koiHatch: Boolean = true,
-    /** v0.30.0: the Syllabus pond's light follows the time of day; after midnight the koi rest. */
-    val pondTime: Boolean = true,
     /** v0.30.0: a moon in Today's bar, full on [examDay]. */
     val examMoon: Boolean = true,
-    /** v0.30.0: unfinished tasks sink when carried over; tasks planned earlier float up on their day. */
-    val sinkFloat: Boolean = true,
-    /** v0.31.0: pinch in on the Syllabus to see every chapter as a star in six constellations. */
-    val pinchSky: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
@@ -296,10 +290,7 @@ internal fun Preferences.toSettings(): AppSettings {
         tickRipple = bool("tickRipple", d.tickRipple),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
-        pondTime = bool("pondTime", d.pondTime),
         examMoon = bool("examMoon", d.examMoon),
-        sinkFloat = bool("sinkFloat", d.sinkFloat),
-        pinchSky = bool("pinchSky", d.pinchSky),
         widgetBadge = bool("widgetBadge", d.widgetBadge),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
@@ -372,10 +363,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("tickRipple")] = tickRipple
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
-    p[booleanPreferencesKey("pondTime")] = pondTime
     p[booleanPreferencesKey("examMoon")] = examMoon
-    p[booleanPreferencesKey("sinkFloat")] = sinkFloat
-    p[booleanPreferencesKey("pinchSky")] = pinchSky
     p[booleanPreferencesKey("widgetBadge")] = widgetBadge
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength
