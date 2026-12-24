@@ -38,7 +38,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity="com.basharat.neet.launcher"
+            android:taskAffinity="com.finnish.app.launcher"
             android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- App icon (v0.8.0): one launcher alias per Tickfish icon, exactly one enabled (Classic by default).
@@ -314,7 +314,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity="com.basharat.neet.quickadd"
+            android:taskAffinity="com.finnish.app.quickadd"
             android:launchMode="singleTask"
             android:theme="@style/Theme.NeetTracker.QuickAdd"
             android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />

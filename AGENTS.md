@@ -1509,3 +1509,9 @@ v0.34.1 (versionCode 40): Days widget picker preview = layout/widget_days_previe
 versionCode 41. data/backup/BackupFile.kt: zip = finnish-backup.txt marker + neet.db (WAL checkpointed) + settings.preferences_pb.
 Restore validates marker + SQLite header, closes Room, replaces files, restarts process. Package-independent: this is the
 bridge for the applicationId rename com.basharat.neet -> com.finnish.app (next).
+
+## v0.36.0 changes (24 Dec 2026)
+
+versionCode 42. applicationId, namespace and Kotlin package are now com.finnish.app (sources under app/src/*/java/com/finnish/app).
+Old com.basharat.neet installs cannot update into it (Updater refuses a different package); users install once and
+restore their v0.35 backup. Firebase (planned) is registered for com.finnish.app only.

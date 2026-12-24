@@ -20,16 +20,16 @@ val releaseSigning: Properties? = (providers.gradleProperty("finnish.signing").o
     ?.takeIf { p -> listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !p.getProperty(it).isNullOrBlank() } }
 
 android {
-    namespace = "com.basharat.neet"
+    namespace = "com.finnish.app"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.basharat.neet"
+        applicationId = "com.finnish.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 41
-        versionName = "0.35.0"
+        versionCode = 42
+        versionName = "0.36.0"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"

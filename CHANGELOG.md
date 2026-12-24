@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-24
+
+### Changed
+- New app ID com.finnish.app (was com.basharat.neet); code package renamed to match. Installs as a new app: restore your backup from Settings > Backup.
+
 ## [0.35.0] - 2026-12-24
 
 ### Added
