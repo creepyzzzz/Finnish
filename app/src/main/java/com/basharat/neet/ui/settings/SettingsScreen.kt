@@ -539,7 +539,7 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "moon") {
                                 SwitchRow("Exam Moon", SFIcons.Moon, ios.yellow, s.examMoon) { v -> c.set { it.copy(examMoon = v) } }
                             }
-                            row(key = "day") { ExamDayRow(s.examDay) { d -> c.set { it.copy(examDay = d) } } }
+                            row(key = "day") { val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext; ExamDayRow(s.examDay) { d -> c.set { it.copy(examDay = d) }; com.basharat.neet.AppGraph.get(ctx).widgetSync.request() } }
                         }
                         neetListSection("confetti", header = "Confetti") {
                             row(key = "on") { SwitchRow("Confetti", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }

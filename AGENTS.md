@@ -1494,3 +1494,10 @@ versionCode 37. Setting `tickSplash` (default on, Effects > Ticks, enabled only 
 
 versionCode 38. Tariq disliked both: removed TickRipple.kt (the v0.28 ring shader and its v0.33 wave-equation rewrite;
 setting tickRipple) and Splash.kt (setting tickSplash, RoundCheck hook). Do not bring back page-wide tick distortion.
+
+## v0.34.0 changes (24 Dec 2026)
+
+versionCode 39. Second home widget `widget/DaysWidget.kt` (DaysWidgetReceiver, plain AppWidgetProvider, xml/days_widget_info).
+Bitmap grid: start DaysWidget.Start = 2026-06-22, end = settings.examDay; rows chosen to maximise square size, filled
+column by column. Light + dark bitmaps in layout/ and layout-night/ widget_days.xml (System theme picks via resources).
+Redrawn from WidgetRenderer.renderAll (midnight, app writes, app open) and on Exam Day change. Tariq's terms: Done / To go.

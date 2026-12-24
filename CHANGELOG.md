@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-24
+
+### Added
+- Days widget: one square per day from 22 Jun 2026 (day after Re-NEET 2026) to Exam Day, GitHub-graph style, no text. Done days filled, To go days empty, today glows, Exam Day ringed. Follows Theme and Accent; redraws at midnight and when Exam Day changes.
+
 ## [0.33.1] - 2026-12-24
 
 ### Removed

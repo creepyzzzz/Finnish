@@ -266,6 +266,19 @@
                 android:resource="@xml/today_widget_info" />
         </receiver>
 
+        <!-- v0.34.0: Days widget (Re-NEET to Exam Day grid). -->
+        <receiver
+            android:name=".widget.DaysWidgetReceiver"
+            android:exported="true"
+            android:label="@string/days_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/days_widget_info" />
+        </receiver>
+
         <!-- v0.26.1: Android 11 and older: builds the widget list's rows. -->
         <service
             android:name=".widget.WidgetListService"
