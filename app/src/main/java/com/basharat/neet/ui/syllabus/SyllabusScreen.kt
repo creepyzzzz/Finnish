@@ -162,14 +162,29 @@ fun SyllabusScreen(
     val columnsSheet = rememberMochiSheetState()
     // v0.21.0: chapters can be added (and renamed / deleted on Edit Chapters or the chapter page).
     val chapterSheet = rememberMochiSheetState()
-    val menuItems = remember(subject) {
+    val settings = LocalSettings.current
+    // v0.31.0 "Pinch to the sky" (SkyView.kt).
+    val sky = rememberSkyState()
+    val skyScope = androidx.compose.runtime.rememberCoroutineScope()
+    val skyOn = settings.pinchSky
+    val skyHaptic = MochiTheme.haptic
+    sky.onOpened = { skyHaptic.tick(0.4f, 0.5f) }
+    val menuItems = remember(subject, skyOn) {
         persistentListOf(
-            MochiItem("Add Chapter", icon = { tint -> SFIcon(SFIcons.Plus, tint = tint, size = 20.dp) }, onClick = { chapterSheet.show() }),
-            MochiItem("Edit Chapters", icon = { tint -> SFIcon(SFIcons.ArrowUpArrowDown, tint = tint, size = 20.dp) }, onClick = { nav.push(Routes.order(subject)) }),
-            MochiItem("Edit Columns", icon = { tint -> SFIcon(SFIcons.Columns, tint = tint, size = 20.dp) }, onClick = { columnsSheet.show() }),
+            *listOfNotNull(
+                MochiItem("Add Chapter", icon = { tint -> SFIcon(SFIcons.Plus, tint = tint, size = 20.dp) }, onClick = { chapterSheet.show() }),
+                MochiItem("Edit Chapters", icon = { tint -> SFIcon(SFIcons.ArrowUpArrowDown, tint = tint, size = 20.dp) }, onClick = { nav.push(Routes.order(subject)) }),
+                MochiItem("Edit Columns", icon = { tint -> SFIcon(SFIcons.Columns, tint = tint, size = 20.dp) }, onClick = { columnsSheet.show() }),
+                if (skyOn) {
+                    MochiItem("Night Sky", icon = { tint -> SFIcon(SFIcons.Moon, tint = tint, size = 20.dp) }, onClick = {
+                        skyScope.launch { sky.settle(true); sky.onOpened() }
+                    })
+                } else {
+                    null
+                },
+            ).toTypedArray(),
         )
     }
-    val settings = LocalSettings.current
     // Width of the tick strip, measured once on the in-list header (changes only with the screen width / font).
     var stripPx by remember { mutableIntStateOf(0) }
     val minCellPx = with(LocalDensity.current) { MinCell.toPx() }
@@ -213,6 +228,7 @@ fun SyllabusScreen(
     // The pinned labels' show animation and measured height feed the top-bar blur, so the blur reaches under them
     // only while they are shown (v0.7.0; v0.6.0 always extended it by a fixed 40 dp).
     val reduce = mochiReduceMotion()
+    sky.reduce = reduce
     val pinShown = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(pinned, reduce) {
         if (reduce) pinShown.snapTo(if (pinned) 1f else 0f) else pinShown.animateTo(if (pinned) 1f else 0f, spring(dampingRatio = 1f, stiffness = 700f))
@@ -244,8 +260,19 @@ fun SyllabusScreen(
                 leapM.listTop = it.positionInWindow().y
                 leapM.listBottom = leapM.listTop + it.size.height
             }
-            .mochiScrollIndicator(listState, insets = androidx.compose.foundation.layout.PaddingValues(top = pinTop + 4.dp, bottom = bottomBar + 4.dp)),
+            .mochiScrollIndicator(listState, insets = androidx.compose.foundation.layout.PaddingValues(top = pinTop + 4.dp, bottom = bottomBar + 4.dp))
+            .skyPinch(sky, skyScope, skyOn),
     ) {
+        // The grid sinks back as the sky comes in.
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val p = sky.p
+            if (p > 0f) {
+                val k = 1f - 0.1f * p
+                scaleX = k
+                scaleY = k
+                alpha = 1f - 0.85f * p
+            }
+        }) {
         ProvideBarBlur(extra = blurExtra) {
         MochiLazyLargeTitleScaffold(
             title = "Syllabus",
@@ -312,6 +339,7 @@ fun SyllabusScreen(
             }
         }
         }
+        }
 
         // v0.24.0 "The fish leaps the row": the leap's overlay (over the list, under the pinned labels and the tab bar).
         val leap = FishLeapMoment.shared
@@ -348,8 +376,16 @@ fun SyllabusScreen(
                 onExplain = explain,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = pinTop),
+                    .padding(top = pinTop)
+                    .graphicsLayer { alpha = 1f - sky.p },
             )
+        }
+
+        if (skyOn) {
+            val skySubjects = remember(state) {
+                state.subjects.map { s -> SkySubject(s.subject, FloatArray(s.chapters.size) { i -> s.chapters[i].percent / 100f }, s.chaptersDone) }
+            }
+            SkyOverlay(sky = sky, subjects = skySubjects, top = pinTop, bottom = bottomBar, onPick = onSelect)
         }
     }
 

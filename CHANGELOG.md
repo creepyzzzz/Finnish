@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-24
+
+### Added
+- Pinch to the sky: pinch in on the Syllabus (or ··· > Night Sky) and the grid sinks back as the page turns to night. Every chapter lifts into the sky as a star, each subject a constellation joined in study order; finished chapters shine brightest with a halo of the subject colour. Tap a subject to open it; pinch out or go back to come down. Effects > Syllabus > Pinch to the Sky.
+
 ## [0.30.0] - 2026-12-24
 
 ### Added

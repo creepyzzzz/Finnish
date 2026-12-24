@@ -1446,3 +1446,20 @@ earlier day than its due day). Not run on a device.
   stagger) with 5 accent bubble rings rising. Float: `arm(context, today)` once per day (prefs "sinkfloat"
   lastFloatDay), start = +600 ms, 80 ms stagger over today's open planned rows: rise 18 dp with easeOutBack, 3 drops
   falling. Off with Reduce Motion.
+
+## v0.31.0 changes (24 Dec 2026) - creative batch 4 of 4
+
+versionCode 35, DB v6. Setting `pinchSky` (default on, in the Effects summary). Not run on a device.
+
+- **Pinch to the sky** (`ui/syllabus/SkyView.kt`): `SkyState.anim` p 0..1. `Modifier.skyPinch` on Syllabus's outer
+  Box reads two-pointer gestures at the Initial pass (one finger passes through): active past 7 % scale change,
+  p = startP + (1 - scale) / 0.5, consumed while active; release opens past 0.35 (from closed) / stays open past 0.65,
+  spring 0.86 / 140 (Reduce Motion snaps); haptic tick on open. ··· > Night Sky opens it. The grid layer scales to
+  0.9 and fades 85 %, the pinned labels fade. `SkyOverlay`: night gradient + 110 dust stars; 2 x 3 cells, each a
+  seeded wandering chain (per subject + chapter count) normalised into the cell; stars lift in study order
+  (p 0.08..0.93), lines draw in from p 0.55, labels from 0.6; star brightness / size by chapter percent, done = subject
+  halo; twinkle on a frame clock that runs only while p > 0. Tap (p > 0.9) a cell = onSelect(subject) + close.
+  BackHandler closes. TalkBack: one description with each subject's chapters done.
+
+All four creative batches (v0.28.0 to v0.31.0) shipped 24 Dec 2026. Plan / status: project workspace
+work/creative-batches.md.
