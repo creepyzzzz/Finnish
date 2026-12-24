@@ -1503,3 +1503,9 @@ column by column. Light + dark bitmaps in layout/ and layout-night/ widget_days.
 Redrawn from WidgetRenderer.renderAll (midnight, app writes, app open) and on Exam Day change. Tariq's terms: Done / To go.
 
 v0.34.1 (versionCode 40): Days widget picker preview = layout/widget_days_preview.xml + drawable(-night)-nodpi/days_widget_preview.png (PIL-rendered sample: 317 days, 185 done).
+
+## v0.35.0 changes (24 Dec 2026)
+
+versionCode 41. data/backup/BackupFile.kt: zip = finnish-backup.txt marker + neet.db (WAL checkpointed) + settings.preferences_pb.
+Restore validates marker + SQLite header, closes Room, replaces files, restarts process. Package-independent: this is the
+bridge for the applicationId rename com.basharat.neet -> com.finnish.app (next).

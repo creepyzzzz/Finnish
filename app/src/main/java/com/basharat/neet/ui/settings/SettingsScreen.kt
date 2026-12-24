@@ -1,5 +1,6 @@
 package com.basharat.neet.ui.settings
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -139,6 +140,21 @@ fun SettingsScreen(nav: MochiNavigator) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val appContext = context.applicationContext
     val updater = remember { com.basharat.neet.AppGraph.get(appContext).updater }
+    // v0.35.0: Backup to a file / Restore from a file.
+    val backupScope = androidx.compose.runtime.rememberCoroutineScope()
+    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) backupScope.launch {
+            val ok = runCatching { com.basharat.neet.data.backup.BackupFile.export(appContext, uri) }.isSuccess
+            if (ok) toast?.show(title = "Backed up", subtitle = "Everything is in the file you saved", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Success)
+            else toast?.show(title = "Backup failed", subtitle = "Try saving it somewhere else", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+        }
+    }
+    val pickBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) restoreUri = uri }
     com.basharat.neet.ui.guide.GuideBlocker("resetDialog", confirmReset)
     TabReselect { listState.animateScrollToItem(0) }
     ProvideBarBlur {
@@ -211,6 +227,18 @@ fun SettingsScreen(nav: MochiNavigator) {
                     ) { v -> c.set { it.copy(autoUpdate = v) } }
                 }
             }
+            neetListSection("backup", header = "Backup") {
+                row(key = "save") {
+                    ActionRow("Back Up to File", SFIcons.DocOnDoc, ios.blue) {
+                        saveBackup.launch("Finnish-backup-${java.time.LocalDate.now()}.zip")
+                    }
+                }
+                row(key = "restore") {
+                    ActionRow("Restore from File", SFIcons.ArrowCounterclockwise, ios.orange) {
+                        pickBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                    }
+                }
+            }
             neetListSection("help", header = "Help") {
                 row(key = "replay") { ActionRow("Replay Guide", SFIcons.PlayCircle, ios.indigo) { guide?.replay() } }
                 row(key = "tips") {
@@ -228,6 +256,24 @@ fun SettingsScreen(nav: MochiNavigator) {
             item(key = "about") { QuietCredits(Modifier.barBlur()) }
         }
     }
+    MochiConfirmationDialog(
+        visible = restoreUri != null,
+        onDismissRequest = { restoreUri = null },
+        title = "Restore this backup?",
+        message = "Your tasks, syllabus and settings on this phone are replaced with the backup. Finnish restarts.",
+        actions = persistentListOf(
+            MochiDialogAction("Restore", MochiDialogActionRole.Destructive) {
+                val uri = restoreUri
+                restoreUri = null
+                if (uri != null) backupScope.launch {
+                    val ok = runCatching { com.basharat.neet.data.backup.BackupFile.restore(appContext, uri) }.getOrDefault(false)
+                    if (ok) com.basharat.neet.data.backup.BackupFile.restart(appContext)
+                    else toast?.show(title = "Not a Finnish backup", subtitle = "Nothing was changed", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                }
+            },
+            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
+        ),
+    )
     MochiConfirmationDialog(
         visible = confirmReset,
         onDismissRequest = { confirmReset = false },
