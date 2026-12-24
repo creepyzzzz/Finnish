@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -98,6 +99,7 @@ private class BarBlurNode :
     private val masked = arrayOfNulls<GraphicsLayer>(Levels + 1)
     private var acc: GraphicsLayer? = null
     private val radii = FloatArray(Levels)
+    private val levelScale = FloatArray(Levels) { 1f }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         val y = coordinates.positionInWindow().y
@@ -149,12 +151,22 @@ private class BarBlurNode :
 
         for (k in 0 until Levels) {
             val radius = r * (k + 1) / Levels
+            // v0.28.0: blur a smaller copy and draw it back scaled up (the trick BitChord / Haze use). A wide blur
+            // hides the upscale completely, and the GPU blurs 1/9 (or 1/4) of the pixels, so scrolling under the bar
+            // costs far less. Narrow radii stay at full size, where an upscale could show.
+            val sc = blurScale(radius)
+            levelScale[k] = sc
             val layer = blurred[k] ?: ctx.createGraphicsLayer().also { blurred[k] = it }
-            if (abs(radii[k] - radius) > 0.01f || layer.renderEffect == null) {
-                layer.renderEffect = BlurEffect(radius, radius, TileMode.Decal)
-                radii[k] = radius
+            val scaledRadius = radius * sc
+            if (abs(radii[k] - scaledRadius) > 0.01f || layer.renderEffect == null) {
+                layer.renderEffect = BlurEffect(scaledRadius, scaledRadius, TileMode.Decal)
+                radii[k] = scaledRadius
             }
-            layer.record(IntSize(iw, ih)) { drawLayer(src) }
+            val sw = ceil(iw * sc).toInt().coerceAtLeast(1)
+            val sh = ceil(ih * sc).toInt().coerceAtLeast(1)
+            layer.record(IntSize(sw, sh)) {
+                if (sc == 1f) drawLayer(src) else scale(sc, sc, pivot = Offset.Zero) { drawLayer(src) }
+            }
         }
         // Weight of level k (0 = sharp) at blur fraction f: hat centred on k/Levels; f = 0 at bandBottom, 1 at rampTop.
         val sum = acc ?: ctx.createGraphicsLayer().also {
@@ -169,7 +181,12 @@ private class BarBlurNode :
             }
             val brush = hatBrush(k, rampTop, bandBottom)
             m.record(IntSize(iw, ih)) {
-                drawLayer(if (k == 0) src else blurred[k - 1]!!)
+                if (k == 0) {
+                    drawLayer(src)
+                } else {
+                    val sc = levelScale[k - 1]
+                    if (sc == 1f) drawLayer(blurred[k - 1]!!) else scale(1f / sc, 1f / sc, pivot = Offset.Zero) { drawLayer(blurred[k - 1]!!) }
+                }
                 drawRect(brush, blendMode = BlendMode.DstIn)
             }
         }
@@ -177,6 +194,16 @@ private class BarBlurNode :
             for (k in 0..Levels) drawLayer(masked[k]!!)
         }
         clipRect(bottom = min(h, bandBottom)) { drawLayer(sum) }
+    }
+
+        /**
+     * Size the blur of [radius] (px) is computed at: a third for wide blurs, a half for medium, full for narrow ones.
+     * The blurred copy's own radius is scaled with it, so the result looks the same once drawn back up.
+     */
+    private fun blurScale(radius: Float): Float = when {
+        radius >= 12f -> 1f / 3f
+        radius >= 6f -> 0.5f
+        else -> 1f
     }
 
     /** Vertical mask for level [k]: 1 where the blur fraction equals k/Levels, 0 one step away, clamped beyond. */
@@ -209,6 +236,7 @@ private class BarBlurNode :
         blurred.fill(null)
         masked.fill(null)
         radii.fill(0f)
+        levelScale.fill(1f)
         top = Float.NaN
         wasInBand = false
     }

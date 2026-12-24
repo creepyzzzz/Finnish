@@ -1373,3 +1373,18 @@ Built on v0.27.0 (versionCode 30, versionName 0.27.1, DB still v6). Same signing
   gone from the Syllabus subject picker pills. That was the only dot-beside-a-subject-name in the app (Move to
   Subject rows never had one). Subject colours stay everywhere else: selected pill fill, liquid progress bar,
   ticks and celebrations are unchanged. Nothing else changed.
+
+## v0.27.2 changes (24 Dec 2026)
+
+Built on v0.27.1 (versionCode 31, DB v6, no schema change). Same signing key (cert f26e157d...), installs over and keeps data.
+Built in a fresh Hark workspace: toolchain at /workspace/tc (JDK 21 aarch64, SDK 36, aarch64 aapt2 from
+lzhiyong/android-sdk-tools 36.0.0, truststore for the TLS proxy; run Gradle and sdkmanager with the HTTP(S)_PROXY env
+unset, the proxy answers 407 to Java). Not run on a device.
+
+- **BarBlur downsampling** (`ui/components/BarBlur.kt`): each blurred level is recorded at `blurScale(radius)` (1/3 for
+  radius >= 12 px, 1/2 for >= 6 px, else full) with its BlurEffect radius scaled by the same factor, and drawn back with
+  `scale(1/sc)` into its masked layer. The sharp level stays full size. Idea from BitChord's `optimizedHazeEffect`
+  (Haze `inputScale = 0.33`); no new dependency.
+- Research (24 Dec): BitChord (GPL-3.0, ideas only) vs Finnish. Mochi's glass tab bar already has the iOS 26 lens pill
+  (press = lift + spring travel + velocity stretch, drag with edge rubber band, settle to flat) when Style is not Solid;
+  Mochi shapes are already G2 (Kyant capsule). Haze was not added: BarBlur is already a true progressive blur.

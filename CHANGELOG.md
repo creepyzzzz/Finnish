@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.2] - 2026-12-24
+
+### Changed
+- Smoother scrolling under the top bars: the bar blur is worked out on a smaller copy and drawn back up (a third of the size for wide blurs, half for medium), so the phone blurs up to 9x fewer pixels. Looks the same.
+
 ## [0.27.1] - 2026-12-21
 
 ### Changed
