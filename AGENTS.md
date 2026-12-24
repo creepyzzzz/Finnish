@@ -1471,3 +1471,21 @@ SkyView.kt, settings pondTime / sinkFloat / pinchSky, TaskUi.planned). Exam Moon
 Fix: koi vanishing after a hatch. `fits` needed room(i) fish lengths of liquid, so on a short bar koi past the first
 faded right after hatching. In koi mode (`koiMode`, a koi count is passed) a koi only needs 0.9 lengths and
 `fitScale` shrinks every koi (down to 0.4x) so room(koiLimit - 1) fits the liquid.
+
+## v0.33.0 changes (24 Dec 2026)
+
+versionCode 37. Setting `tickSplash` (default on, Effects > Ticks, enabled only with tickBadge). Not run on a device.
+
+- **Real water** (`ui/components/TickRipple.kt`, same API): `WaterSim` = 2D wave equation (Hugo Elias:
+  next = (4 neighbours / 2 - prev) x 0.9935) on 5 dp cells at a fixed 240 steps/s (max 6 per frame), zero edges
+  (reflect). `launch(pos, strength = 1, radiusDp = 11)` = smooth cosine dent. Each frame CPU packs slope x / y
+  (sqrt-encoded, signed) + height into an ARGB bitmap (1 px per cell); AGSL samples it with a linear BitmapShader
+  (`field.eval(p / cell + 0.5)`): refraction offset slope x 16 dp, specular (light top-left, pow 36), shade, height
+  tint. Runs only while peak |h| >= 0.006, then clears; RenderEffect null at rest. API 33+.
+- **Splash** (`ui/components/Splash.kt`): `SplashState` provided as `LocalSplash` by Today only; `SplashOverlay` drawn
+  over the page (outside the water layer). RoundCheck's Award (not Quick, not the day-done handoff) schedules
+  `splash.impact(center, radius, color)` at ImpactAt / speed (490 ms). Impact: pool lens under the badge (surface dips
+  and rebounds), two sheet films (0.3 s), 30 droplets (every 5th a high crown drop) with quadratic drag + gravity
+  1900 dp/s^2 at 240 Hz substeps, stretched by speed; drops falling back into the pool make small rings; 3 pool rings;
+  1.1 s. The impact also drops strength 1.25 into the page water; Today then skips its immediate ripple.launch on
+  tickTask / tickSub (finishDay keeps it).

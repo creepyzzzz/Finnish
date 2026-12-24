@@ -126,6 +126,8 @@ data class AppSettings(
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
     val koiHatch: Boolean = true,
+    /** v0.34.0: a landing badge splashes into a dish of water (needs Badge animation). */
+    val tickSplash: Boolean = true,
     /** v0.30.0: a moon in Today's bar, full on [examDay]. */
     val examMoon: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
@@ -290,6 +292,7 @@ internal fun Preferences.toSettings(): AppSettings {
         tickRipple = bool("tickRipple", d.tickRipple),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
+        tickSplash = bool("tickSplash", d.tickSplash),
         examMoon = bool("examMoon", d.examMoon),
         widgetBadge = bool("widgetBadge", d.widgetBadge),
         haptics = bool("haptics", d.haptics),
@@ -363,6 +366,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("tickRipple")] = tickRipple
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
+    p[booleanPreferencesKey("tickSplash")] = tickSplash
     p[booleanPreferencesKey("examMoon")] = examMoon
     p[booleanPreferencesKey("widgetBadge")] = widgetBadge
     p[booleanPreferencesKey("haptics")] = haptics

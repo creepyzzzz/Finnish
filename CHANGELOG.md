@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-24
+
+### Changed
+- Ripple is now real water: a tick drops into the whole Today page and real waves run across every row, bounce off the screen edges, cross each other and die away, with light glinting off the moving surface (Android 13+).
+
+### Added
+- Splash: when a tick lands after its spin, it lands like a coin dropped into a shallow dish of water. Water sheets out to the left and right from under it, droplets fly up and fall back on real arcs, rings spread over the dish, and the impact starts the page wave. Effects > Ticks > Splash (needs Badge animation).
+
 ## [0.32.0] - 2026-12-24
 
 ### Removed

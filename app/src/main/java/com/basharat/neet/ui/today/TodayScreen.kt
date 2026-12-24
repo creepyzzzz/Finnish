@@ -168,6 +168,10 @@ fun TodayScreen(
     // v0.28.0: the tick's ring of water (Effects > Ticks > Ripple; Reduce Motion = none).
     val ripple = com.basharat.neet.ui.components.rememberTickRipple()
     ripple.enabled = settings.tickRipple && !ui.feice.mochi.anim.mochiReduceMotion()
+    // v0.34.0 "The coin splash" (Splash.kt): the badge lands in water; its impact also drops into the page water.
+    val splash = com.basharat.neet.ui.components.rememberSplash()
+    splash.enabled = settings.tickSplash && settings.tickBadge && !ui.feice.mochi.anim.mochiReduceMotion()
+    splash.water = ripple
 
     var addTarget by rememberSaveable { mutableLongStateOf(NoTarget) }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -287,7 +291,7 @@ fun TodayScreen(
             vm.setDone(task, true, linger = linger, lingerMs = ms)
             return
         }
-        ripple.launch(at)
+        if (!splash.enabled) ripple.launch(at) // with the splash, the wave starts when the badge lands
         confetti?.burst(at, Burst.Normal, tickSound = true, note = melodyNote(finishesDay = false))
         vm.setDone(task, true, linger = linger)
     }
@@ -299,7 +303,7 @@ fun TodayScreen(
             vm.setSubtaskDone(task, sub, true, lingerMs = ms)
             return
         }
-        ripple.launch(at)
+        if (!splash.enabled) ripple.launch(at)
         confetti?.burst(at, if (completesList) Burst.Normal else Burst.Small, tickSound = true, note = melodyNote(finishesDay = false))
         vm.setSubtaskDone(task, sub, true)
     }
@@ -473,6 +477,7 @@ fun TodayScreen(
         // v0.14.0 keyboard fix: see KeepKeyboardOnAutoScroll (programmatic lifts no longer hide the keyboard).
         KeepKeyboardOnAutoScroll {
         Box(Modifier.fillMaxSize().imePadding().tickRipple(ripple)) {
+            androidx.compose.runtime.CompositionLocalProvider(com.basharat.neet.ui.components.LocalSplash provides splash) {
             ProvideBarBlur {
             MochiLazyLargeTitleScaffold(
                 title = "Today",
@@ -523,8 +528,10 @@ fun TodayScreen(
                 if (editing) item(key = "kb-space", contentType = "space") { Spacer(Modifier.height(64.dp)) }
             }
             }
+            }
         }
         }
+        com.basharat.neet.ui.components.SplashOverlay(splash)
 
         if (editing) {
             MochiKeyboardToolbar(

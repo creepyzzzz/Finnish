@@ -1,7 +1,10 @@
 package com.basharat.neet.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
@@ -20,68 +23,193 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * "A ripple through the list" (v0.28.0, creative moment #8). A tick on Today drops a ring of water at the check: the
- * ring runs outward over the page, the rows bend as its crest passes (refraction: the page is sampled a few dp off
- * along the ring's normal) with a faint highlight on the crest, and it fades out within [DurationS].
+ * "Real water" (v0.33.0, replaces the v0.28.0 ring shader). The whole Today page behaves like the surface of a shallow
+ * pool: a tick drops into it and real waves run out over every row, reflect off the screen edges, cross and interfere,
+ * and die away.
  *
- * One AGSL pass as the page layer's RenderEffect (Android 13+), up to three rings at once (three uniforms, no arrays:
- * AGSL can't index uniform arrays dynamically). Zero cost at rest: no RenderEffect at all while no ring is running,
- * and the frame clock runs only while one is. Older Android, Effects > Ticks > Ripple off, or Reduce Motion: nothing.
+ * Physics: a 2D wave equation on a height field (the classic finite-difference water of Hugo Elias / every GPU pond
+ * demo; the same model as the ping-pong-framebuffer water sims): next = (sum of 4 neighbours / 2 - previous) x damping,
+ * on a grid of [CellDp] cells, at a fixed [StepsPerSecond] (so waves move at the same speed on 60 / 90 / 120 Hz), with
+ * fixed (zero) edges, so waves bounce off the screen's sides like a tank's walls. The CPU does the simulation (AGSL
+ * can't keep state between frames); each frame the surface slope (and height) is packed into a small bitmap, one
+ * pixel per cell, and one AGSL pass (Android 13+) bends the page through it: refraction (the page is sampled along the
+ * slope), a specular glint where the surface tilts towards the light, and crests a touch brighter, troughs a touch
+ * darker. Linear filtering of the bitmap gives a smooth surface between cells.
+ *
+ * Cost: zero at rest. The simulation, the frame clock and the RenderEffect run only while the water moves, and stop
+ * (everything cleared) once the largest wave is below [CalmHeight]. ~13k cells x 4 steps a frame at most.
+ * Older Android, Effects > Ticks > Ripple off, or Reduce Motion: nothing.
  */
 @Stable
 class TickRippleState {
     /** Effects > Ticks > Ripple and not Reduce Motion (set by the screen). */
     var enabled = true
-    internal val x = FloatArray(Max)
-    internal val y = FloatArray(Max)
-    internal val start = LongArray(Max)
-    internal var next = 0
     internal var origin = Offset.Zero
-    /** Bumped by [launch]; the clock restarts on it. */
+    internal val sim = WaterSim()
+    /** Bumped when a drop lands; the clock restarts on it. */
     internal var generation by mutableIntStateOf(0)
-    /** Frame time (ns) while a ring runs; read in the layer block only (no recomposition). */
+    /** Frame time (ns) while the water moves; read in the layer block only (no recomposition). */
     internal var frame by mutableLongStateOf(0L)
+    internal var density = 3f
 
-    /** Drop a ring at [rootPosition] (root coordinates, as the tick reports it). */
-    fun launch(rootPosition: Offset) {
+    /**
+     * Drop into the water at [rootPosition] (root coordinates). [strength] 1 = a tick; the splash's coin passes more.
+     * [radiusDp] = the size of what hits the water.
+     */
+    fun launch(rootPosition: Offset, strength: Float = 1f, radiusDp: Float = 11f) {
         if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (rootPosition == Offset.Unspecified || !rootPosition.isValid()) return
-        val i = next
-        next = (next + 1) % Max
-        x[i] = rootPosition.x
-        y[i] = rootPosition.y
-        start[i] = System.nanoTime()
+        sim.drop(rootPosition.x - origin.x, rootPosition.y - origin.y, strength, radiusDp * density)
         generation++
     }
 
-    internal fun anyRunning(now: Long): Boolean {
-        for (i in 0 until Max) if (start[i] != 0L && (now - start[i]) / 1e9f < DurationS) return true
-        return false
+    internal companion object {
+        const val CellDp = 5f
+        const val StepsPerSecond = 240f
+        const val CalmHeight = 0.006f
+    }
+}
+
+/** The height field. Units: height 1 = a normal tick's push. */
+internal class WaterSim {
+    var cols = 0; private set
+    var rows = 0; private set
+    var cell = 1f; private set
+    private var cur = FloatArray(0)
+    private var prev = FloatArray(0)
+    var pixels = IntArray(0); private set
+    var bitmap: Bitmap? = null; private set
+    private var pending = ArrayList<FloatArray>()
+    private var acc = 0f
+    var active = false; private set
+
+    fun resize(w: Float, h: Float, density: Float) {
+        val c = TickRippleState.CellDp * density
+        val nc = ceil(w / c).toInt() + 2
+        val nr = ceil(h / c).toInt() + 2
+        if (nc == cols && nr == rows && c == cell) return
+        cols = nc; rows = nr; cell = c
+        cur = FloatArray(nc * nr)
+        prev = FloatArray(nc * nr)
+        pixels = IntArray(nc * nr)
+        bitmap?.recycle()
+        bitmap = Bitmap.createBitmap(nc, nr, Bitmap.Config.ARGB_8888)
+        active = false
     }
 
-    internal companion object {
-        const val Max = 3
-        const val DurationS = 0.95f
+    /** Queue a drop (applied on the next step, once the grid knows its size). */
+    fun drop(x: Float, y: Float, strength: Float, radiusPx: Float) {
+        pending += floatArrayOf(x, y, strength, radiusPx)
+    }
+
+    private fun applyDrops() {
+        if (pending.isEmpty() || cols == 0) return
+        for (d in pending) {
+            val cx = d[0] / cell
+            val cy = d[1] / cell
+            val r = max(1.5f, d[3] / cell)
+            val x0 = max(1, (cx - r).toInt()); val x1 = min(cols - 2, ceil(cx + r).toInt())
+            val y0 = max(1, (cy - r).toInt()); val y1 = min(rows - 2, ceil(cy + r).toInt())
+            for (y in y0..y1) for (x in x0..x1) {
+                val dx = x - cx; val dy = y - cy
+                val dist = sqrt(dx * dx + dy * dy) / r
+                if (dist >= 1f) continue
+                // A smooth dent (what's dropped pushes the water down), deepest under the centre.
+                val k = 0.5f + 0.5f * cos(dist * Math.PI.toFloat())
+                cur[y * cols + x] -= d[2] * k
+            }
+        }
+        pending.clear()
+        active = true
+    }
+
+    /** Advance by [dt] seconds. Returns false once calm (and clears the field). */
+    fun advance(dt: Float): Boolean {
+        applyDrops()
+        if (!active) return false
+        acc += min(dt, 0.05f) * TickRippleState.StepsPerSecond
+        var steps = acc.toInt()
+        acc -= steps
+        if (steps > 6) steps = 6
+        repeat(steps) { step() }
+        var peak = 0f
+        for (v in cur) { val a = abs(v); if (a > peak) peak = a }
+        if (peak < TickRippleState.CalmHeight) {
+            cur.fill(0f); prev.fill(0f); acc = 0f; active = false
+            return false
+        }
+        encode()
+        return true
+    }
+
+    private fun step() {
+        val c = cols
+        val damp = 0.9935f
+        for (y in 1 until rows - 1) {
+            var i = y * c + 1
+            for (x in 1 until c - 1) {
+                val n = (cur[i - 1] + cur[i + 1] + cur[i - c] + cur[i + c]) * 0.5f - prev[i]
+                prev[i] = n * damp
+                i++
+            }
+        }
+        val t = cur; cur = prev; prev = t
+    }
+
+    /** R, G = surface slope x / y (signed, square-root encoded for precision in the small waves); B = height. */
+    private fun encode() {
+        val c = cols
+        val gmax = 0.5f
+        for (y in 0 until rows) {
+            for (x in 0 until c) {
+                val i = y * c + x
+                val l = if (x > 0) cur[i - 1] else 0f
+                val r = if (x < c - 1) cur[i + 1] else 0f
+                val u = if (y > 0) cur[i - c] else 0f
+                val dn = if (y < rows - 1) cur[i + c] else 0f
+                val gx = ((r - l) * 0.5f / gmax).coerceIn(-1f, 1f)
+                val gy = ((dn - u) * 0.5f / gmax).coerceIn(-1f, 1f)
+                val ex = enc(gx)
+                val ey = enc(gy)
+                val hz = ((cur[i] * 0.5f).coerceIn(-1f, 1f) * 0.5f + 0.5f) * 255f
+                pixels[i] = (0xFF shl 24) or (ex shl 16) or (ey shl 8) or hz.toInt()
+            }
+        }
+        bitmap?.setPixels(pixels, 0, c, 0, 0, c, rows)
+    }
+
+    private fun enc(g: Float): Int {
+        val s = if (g < 0f) -sqrt(-g) else sqrt(g)
+        return ((s * 0.5f + 0.5f) * 255f + 0.5f).toInt().coerceIn(0, 255)
     }
 }
 
 @Composable
 fun rememberTickRipple(): TickRippleState = remember { TickRippleState() }
 
-/** The page the rings run over. Put it on the page's root (below the bars' own overlays is fine). */
+/** The page the water runs over. Put it on the page's root. */
 @Composable
 fun Modifier.tickRipple(state: TickRippleState): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this
     val density = LocalDensity.current
-    val shader = remember { RippleShader.create() } ?: return this
+    state.density = density.density
+    val shader = remember { WaterShader.create() } ?: return this
     LaunchedEffect(state.generation) {
         if (state.generation == 0) return@LaunchedEffect
+        var last = 0L
         while (true) {
-            val now = withFrameNanos { System.nanoTime() }
-            if (!state.anyRunning(now)) {
-                for (i in 0 until TickRippleState.Max) state.start[i] = 0L
+            val now = withFrameNanos { it }
+            val dt = if (last == 0L) 1f / 60f else (now - last) / 1e9f
+            last = now
+            if (!state.sim.advance(dt)) {
                 state.frame = 0L
                 break
             }
@@ -89,74 +217,54 @@ fun Modifier.tickRipple(state: TickRippleState): Modifier {
         }
     }
     return this
-        .onGloballyPositioned { state.origin = it.positionInRoot() }
+        .onGloballyPositioned {
+            state.origin = it.positionInRoot()
+            state.sim.resize(it.size.width.toFloat(), it.size.height.toFloat(), density.density)
+        }
         .graphicsLayer {
             val now = state.frame
-            renderEffect = if (now == 0L) null else RippleShader.effect(shader, state, now, size.width, size.height, density.density)
+            renderEffect = if (now == 0L) null else WaterShader.effect(shader, state.sim, size.width, size.height, density.density)
         }
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private object RippleShader {
+private object WaterShader {
     fun create(): RuntimeShader? = runCatching { RuntimeShader(Source) }.getOrNull()
 
-    fun effect(shader: RuntimeShader, s: TickRippleState, now: Long, w: Float, h: Float, dp: Float): androidx.compose.ui.graphics.RenderEffect? {
-        if (w < 1f || h < 1f) return null
-        shader.setFloatUniform("size", w, h)
-        shader.setFloatUniform("speed", 820f * dp) // px per second
-        shader.setFloatUniform("band", 20f * dp) // crest half-width
-        for (i in 0 until TickRippleState.Max) {
-            val t = if (s.start[i] == 0L) -1f else (now - s.start[i]) / 1e9f
-            val live = t >= 0f && t < TickRippleState.DurationS
-            val fade = if (live) (1f - t / TickRippleState.DurationS).let { it * it } else 0f
-            shader.setFloatUniform(
-                "r$i",
-                s.x[i] - s.origin.x,
-                s.y[i] - s.origin.y,
-                if (live) t else 0f,
-                6.5f * dp * fade, // displacement in px
-            )
+    fun effect(shader: RuntimeShader, sim: WaterSim, w: Float, h: Float, dp: Float): androidx.compose.ui.graphics.RenderEffect? {
+        val bmp = sim.bitmap ?: return null
+        if (w < 1f || h < 1f || bmp.isRecycled) return null
+        val field = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            filterMode = BitmapShader.FILTER_MODE_LINEAR
         }
+        shader.setInputShader("field", field)
+        shader.setFloatUniform("cell", sim.cell)
+        shader.setFloatUniform("bend", 16f * dp)
         return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
     }
 
-    // Each ring: d = distance from its centre, radius = t * speed. Inside the crest band the page is sampled along the
-    // ring's normal by a sine of the band coordinate (a lens: in front of the crest pulled out, behind pushed in),
-    // weighted by a Gaussian so the edges are soft; the amplitude shrinks with radius as the ring spreads. The crest
-    // gets a little light where the surface tilts toward the viewer.
+    // field.eval takes the bitmap's own pixel space: cell i's centre is at i + 0.5 and sits at page x = i * cell.
     private const val Source = """
 uniform shader content;
-uniform float2 size;
-uniform float speed;
-uniform float band;
-uniform float4 r0;
-uniform float4 r1;
-uniform float4 r2;
-
-void ring(float2 p, float4 r, inout float2 disp, inout float light) {
-    if (r.w <= 0.0) return;
-    float2 v = p - r.xy;
-    float d = length(v);
-    float radius = r.z * speed;
-    float x = (d - radius) / band;
-    if (abs(x) > 3.0) return;
-    float g = exp(-x * x);
-    float wave = sin(x * 2.2) * g;
-    float spread = 1.0 / (1.0 + radius / (size.y * 0.6));
-    float a = r.w * spread;
-    float2 n = d > 0.001 ? v / d : float2(0.0, 0.0);
-    disp += n * wave * a;
-    light += max(-wave, 0.0) * a * 0.006;
-}
+uniform shader field;
+uniform float cell;
+uniform float bend;
 
 half4 main(float2 p) {
-    float2 disp = float2(0.0);
-    float light = 0.0;
-    ring(p, r0, disp, light);
-    ring(p, r1, disp, light);
-    ring(p, r2, disp, light);
-    half4 c = content.eval(p - disp);
-    c.rgb += half3(light) * c.a;
+    half4 f = field.eval(p / cell + 0.5);
+    float2 s = float2(f.r, f.g) * 2.0 - 1.0;
+    float2 g = s * abs(s);
+    float hgt = f.b * 2.0 - 1.0;
+    if (abs(g.x) + abs(g.y) < 0.002 && abs(hgt) < 0.01) return content.eval(p);
+    half4 c = content.eval(p + g * bend);
+    // Light from the top left: a glint where the surface faces it, a soft shade where it faces away.
+    float3 n = normalize(float3(-g * 2.4, 1.0));
+    float3 l = normalize(float3(-0.45, -0.6, 0.66));
+    float3 r = reflect(-l, n);
+    float spec = pow(max(r.z, 0.0), 36.0);
+    float shade = dot(n, l) - 0.66;
+    float glow = spec * 0.32 + shade * 0.22 + hgt * 0.05;
+    c.rgb = clamp(c.rgb + half3(glow) * c.a, 0.0, 1.0);
     return c;
 }
 """
