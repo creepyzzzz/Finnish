@@ -66,7 +66,11 @@ class ConfettiState {
     internal var generation by mutableIntStateOf(0)
 
     /** Celebrate at [rootPosition]. Plays the crisp confirm haptic as well. */
-    fun burst(rootPosition: Offset, kind: Burst = Burst.Normal, tickSound: Boolean = false, withParticles: Boolean = true) {
+    /**
+     * [note] (v0.28.0): a Day Melody note (0..7, [DayMelody]) to play instead of the tick's cue; -1 = the cue. Falls back
+     * to the cue when the melody is off or the note can't play.
+     */
+    fun burst(rootPosition: Offset, kind: Burst = Burst.Normal, tickSound: Boolean = false, withParticles: Boolean = true, note: Int = -1) {
         val v = view
         val h = haptic
         val cue = when (kind) {
@@ -76,7 +80,12 @@ class ConfettiState {
         }
         // v0.17.0: a tick's sound plays when its badge draws the tick (TickSound); celebrations play at once.
         val s = sound
-        if (tickSound) TickSound.defer { s?.play(cue) } else s?.play(cue)
+        val play: () -> Unit = if (note >= 0 && DayMelody.active) {
+            { if (!DayMelody.play(note)) s?.play(cue) }
+        } else {
+            { s?.play(cue) }
+        }
+        if (tickSound) TickSound.defer(play) else play()
         when {
             !hapticsOn -> Unit
             // v0.13.0: straight to the Vibrator, clearly felt (heavy click for the day's last tick).

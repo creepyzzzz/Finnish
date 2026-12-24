@@ -186,6 +186,9 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
     )
     com.basharat.neet.ui.today.LensClick.ignorePhone = settings.soundsIgnorePhone
     com.basharat.neet.ui.today.LensClick.enabled = settings.sounds
+    com.basharat.neet.ui.components.DayMelody.enabled = settings.sounds
+    com.basharat.neet.ui.components.DayMelody.ignorePhone = settings.soundsIgnorePhone
+    com.basharat.neet.ui.components.DayMelody.melodyOn = settings.dayMelody
     val motion = androidx.compose.runtime.remember(settings.speed) { motionFor(settings.speed.factor) }
     CompositionLocalProvider(
         LocalMochiLiquidThumbs provides true,

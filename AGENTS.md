@@ -1388,3 +1388,20 @@ unset, the proxy answers 407 to Java). Not run on a device.
 - Research (24 Dec): BitChord (GPL-3.0, ideas only) vs Finnish. Mochi's glass tab bar already has the iOS 26 lens pill
   (press = lift + spring travel + velocity stretch, drag with edge rubber band, settle to flat) when Style is not Solid;
   Mochi shapes are already G2 (Kyant capsule). Haze was not added: BarBlur is already a true progressive blur.
+
+## v0.28.0 changes (24 Dec 2026) - creative batch 1 of 4 (plan: project workspace work/creative-batches.md)
+
+versionCode 32, DB v6 (no schema change), settings `dayMelody`, `tickRipple` (both default on, in the Effects summary).
+Not run on a device.
+
+- **Day Melody** (`ui/components/DayMelody.kt`): notes `res/raw/melody_0..7.ogg` (G4 A4 C5 D5 E5 G5 A5 C6, pitched
+  water-drop tones from `scripts/gen_melody_notes.py`, numpy + ffmpeg libvorbis). `noteFor(k, finishesDay)`: k = ticks
+  already done today (`TodayScreen.ticksDone`: a list counts its done subtasks, a task 1); weekday phrase of 8 notes
+  from 0..6, repeating; the day's last tick = note 7 (C6). `ConfettiState.burst(note = n)` plays the note through the
+  TickSound defer instead of the cue (falls back to the cue if the note can't play). Own SoundPools (sonification +
+  media fallback) with LensClick's gate rules; fields set in AppTheme from `sounds`, `soundsIgnorePhone`, `dayMelody`.
+  Only Today's ticks (task, subtask, finishing tick); the day sheet, widget and guide keep the old cues.
+- **Ripple** (`ui/components/TickRipple.kt`): `Modifier.tickRipple(state)` on Today's page Box; `launch(rootPos)` from
+  `tickTask` / `tickSub` / `finishDay`. One AGSL RenderEffect (API 33+), up to 3 rings (uniforms r0..r2 =
+  x, y, t, amp px), speed 820 dp/s, band 20 dp, amp 6.5 dp x (1 - t/0.95)^2, shrinking with radius; crest highlight.
+  No RenderEffect and no frame clock at rest. Shader compile failure -> silently no effect. Off with Reduce Motion.

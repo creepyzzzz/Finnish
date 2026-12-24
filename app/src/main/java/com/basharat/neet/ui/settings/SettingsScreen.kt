@@ -242,7 +242,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.tickRipple, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -480,6 +480,25 @@ fun SettingsSubPage(page: SettingsPage) {
                                     s.tickBadge,
                                     info = "Ticks lift, turn and shine. The last task of the day sets the tick free as Tickfish. Off: a quick fill.",
                                 ) { v -> c.set { it.copy(tickBadge = v) } }
+                            }
+                            row(key = "melody") {
+                                SwitchRow(
+                                    "Day Melody",
+                                    SFIcons.Speaker,
+                                    ios.purple,
+                                    s.dayMelody,
+                                    enabled = s.sounds,
+                                    info = "Each tick on Today plays the next note of the day\u2019s tune, a different one each weekday. The last task of the day finishes it. Needs In-App Sounds.",
+                                ) { v -> c.set { it.copy(dayMelody = v) } }
+                            }
+                            row(key = "ripple") {
+                                SwitchRow(
+                                    "Ripple",
+                                    SFIcons.Drop,
+                                    ios.blue,
+                                    s.tickRipple,
+                                    info = "A tick on Today sends a ring of water through the list. Needs Android 13 or later.",
+                                ) { v -> c.set { it.copy(tickRipple = v) } }
                             }
                             row(key = "travel") {
                                 SwitchRow(

@@ -75,6 +75,7 @@ import com.basharat.neet.ui.components.rememberRowReorderState
 import com.basharat.neet.ui.components.rowReorder
 import com.basharat.neet.ui.components.LocalConfetti
 import com.basharat.neet.ui.components.ProvideBarBlur
+import com.basharat.neet.ui.components.tickRipple
 import com.basharat.neet.ui.components.RoundCheck
 import com.basharat.neet.ui.components.TaskLine
 import com.basharat.neet.ui.components.barBlur
@@ -162,6 +163,11 @@ fun TodayScreen(
     val dayDone = com.basharat.neet.ui.components.LocalDayDone.current
     val sheet = LocalAddSheet.current
     val settings = LocalSettings.current
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    remember(appContext) { com.basharat.neet.ui.components.DayMelody.preload(appContext); 0 }
+    // v0.28.0: the tick's ring of water (Effects > Ticks > Ripple; Reduce Motion = none).
+    val ripple = com.basharat.neet.ui.components.rememberTickRipple()
+    ripple.enabled = settings.tickRipple && !ui.feice.mochi.anim.mochiReduceMotion()
 
     var addTarget by rememberSaveable { mutableLongStateOf(NoTarget) }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -240,6 +246,15 @@ fun TodayScreen(
     }
 
     /** Confetti size for completing top-level task [id]: the last one of the day is the big one. */
+    /** v0.28.0 Day Melody: ticks already done today (a list counts its subtasks, a plain task counts 1). */
+    fun ticksDone(): Int {
+        val s = vm.state.value
+        return (s.open + s.done).sumOf { t -> if (t.isList) t.subtasksDone else if (t.done) 1 else 0 }
+    }
+
+    fun melodyNote(finishesDay: Boolean): Int =
+        com.basharat.neet.ui.components.DayMelody.noteFor(ticksDone(), finishesDay)
+
     fun burstFor(id: Long): Burst {
         val s = vm.state.value
         val all = s.open + s.done
@@ -253,12 +268,14 @@ fun TodayScreen(
      */
     fun finishDay(sourceId: Long, at: Offset): Long {
         val m = dayDone
+        val note = melodyNote(finishesDay = true)
+        ripple.launch(at)
         return if (m != null && m.full) {
-            confetti?.burst(at, Burst.Normal, tickSound = true, withParticles = false)
+            confetti?.burst(at, Burst.Normal, tickSound = true, withParticles = false, note = note)
             m.start(sourceId, at)
             (com.basharat.neet.ui.components.DayDoneBeats.LingerMs / settings.speed.factor).toLong()
         } else {
-            confetti?.burst(at, Burst.Strong, tickSound = true)
+            confetti?.burst(at, Burst.Strong, tickSound = true, note = note)
             m?.startCalm()
             900L
         }
@@ -270,7 +287,8 @@ fun TodayScreen(
             vm.setDone(task, true, linger = linger, lingerMs = ms)
             return
         }
-        confetti?.burst(at, Burst.Normal, tickSound = true)
+        ripple.launch(at)
+        confetti?.burst(at, Burst.Normal, tickSound = true, note = melodyNote(finishesDay = false))
         vm.setDone(task, true, linger = linger)
     }
 
@@ -281,7 +299,8 @@ fun TodayScreen(
             vm.setSubtaskDone(task, sub, true, lingerMs = ms)
             return
         }
-        confetti?.burst(at, if (completesList) Burst.Normal else Burst.Small, tickSound = true)
+        ripple.launch(at)
+        confetti?.burst(at, if (completesList) Burst.Normal else Burst.Small, tickSound = true, note = melodyNote(finishesDay = false))
         vm.setSubtaskDone(task, sub, true)
     }
 
@@ -453,7 +472,7 @@ fun TodayScreen(
         TabReselect { listState.animateScrollToItem(0) }
         // v0.14.0 keyboard fix: see KeepKeyboardOnAutoScroll (programmatic lifts no longer hide the keyboard).
         KeepKeyboardOnAutoScroll {
-        Box(Modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.fillMaxSize().imePadding().tickRipple(ripple)) {
             ProvideBarBlur {
             MochiLazyLargeTitleScaffold(
                 title = "Today",

@@ -118,6 +118,10 @@ data class AppSettings(
     val fishLeap: Boolean = true,
     /** v0.25.0: the home-screen widget's circles morph into the badge in the launcher the moment they are tapped (Android 12+). */
     val widgetBadge: Boolean = true,
+    /** v0.28.0: each tick on Today plays the next note of the day's melody; the day's last tick resolves it. */
+    val dayMelody: Boolean = true,
+    /** v0.28.0: a tick on Today sends a water ripple through the list (Android 13+). */
+    val tickRipple: Boolean = true,
     /** Legacy (v0.4.0..v0.13.0) haptics switch. Kept stored but no longer read: [vibration] replaced it in v0.14.0. */
     val haptics: Boolean = true,
     val hapticStrength: Int = 100,
@@ -274,6 +278,8 @@ internal fun Preferences.toSettings(): AppSettings {
         dayTurn = bool("dayTurn", d.dayTurn),
         badgesTravel = bool("badgesTravel", d.badgesTravel),
         fishLeap = bool("fishLeap", d.fishLeap),
+        dayMelody = bool("dayMelody", d.dayMelody),
+        tickRipple = bool("tickRipple", d.tickRipple),
         widgetBadge = bool("widgetBadge", d.widgetBadge),
         haptics = bool("haptics", d.haptics),
         hapticStrength = int("hapticStrength", d.hapticStrength).coerceIn(20, 150),
@@ -341,6 +347,8 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("dayTurn")] = dayTurn
     p[booleanPreferencesKey("badgesTravel")] = badgesTravel
     p[booleanPreferencesKey("fishLeap")] = fishLeap
+    p[booleanPreferencesKey("dayMelody")] = dayMelody
+    p[booleanPreferencesKey("tickRipple")] = tickRipple
     p[booleanPreferencesKey("widgetBadge")] = widgetBadge
     p[booleanPreferencesKey("haptics")] = haptics
     p[intPreferencesKey("hapticStrength")] = hapticStrength

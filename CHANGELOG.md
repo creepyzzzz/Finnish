@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-24
+
+### Added
+- Day Melody: every tick on Today plays the next note of the day's tune (soft water-drop notes, a different tune each weekday). The tick that finishes the day resolves it. Effects > Ticks > Day Melody.
+- Ripple: a tick on Today sends a ring of water through the list; the rows bend as it passes. Android 13 and later. Effects > Ticks > Ripple.
+
 ## [0.27.2] - 2026-12-24
 
 ### Changed
