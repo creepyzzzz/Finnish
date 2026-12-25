@@ -181,8 +181,9 @@ data class AppSettings(
     val celebrated: Int = -1,
     /** v0.22.0: epoch day Today was last shown on (0 = never: first install, or first run of v0.22). State, kept by Reset. */
     val lastSeenDay: Int = 0,
-    /** v0.30.0: the exam day (local epoch day) the moon is full on. Default 4 May 2027. State, kept by Reset. */
-    val examDay: Int = 20942,
+    /** v0.30.0: the exam day (local epoch day) the moon is full on. State, kept by Reset.
+     *  v0.38.1: default is Sunday 2 May 2027 (NTA: NEET (UG) 2027 on the first Sunday of May); was Tuesday 4 May. */
+    val examDay: Int = 20940,
 ) {
     /** Reset all settings resets the look only: the launcher icon, guide / tips progress and celebrations stay. */
     fun keepState(): AppSettings = AppSettings(
@@ -327,7 +328,11 @@ internal fun Preferences.toSettings(): AppSettings {
             migrated = this[booleanPreferencesKey(CelebratedMarkerKey)] == true,
         ),
         lastSeenDay = int("lastSeenDay", d.lastSeenDay),
-        examDay = int("examDay", d.examDay),
+        examDay = int("examDay", d.examDay).let {
+            // v0.38.1 one-time fix: the old default (4 May 2027 = 20942) moves to 2 May (20940). Once any save writes
+            // the marker, a 4 May the user picks on purpose stays.
+            if (it == 20942 && this[booleanPreferencesKey(ExamDayFixKey)] != true) 20940 else it
+        },
     )
 }
 
@@ -396,6 +401,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey(CelebratedMarkerKey)] = true
     p[intPreferencesKey("lastSeenDay")] = lastSeenDay
     p[intPreferencesKey("examDay")] = examDay
+    p[booleanPreferencesKey(ExamDayFixKey)] = true
 }
 
 /**
@@ -433,3 +439,6 @@ class SettingsController(private val repo: SettingsRepository, initial: AppSetti
         scope.launch { repo.reset() }
     }
 }
+
+/** v0.38.1: set on the first save after the 4 May to 2 May 2027 exam-day fix. */
+private const val ExamDayFixKey = "examDayFix2027"

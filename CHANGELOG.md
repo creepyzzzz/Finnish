@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-25
+
+### Fixed
+- Exam day default is now Sunday 2 May 2027 (NTA: NEET (UG) 2027 on the first Sunday of May); was Tuesday 4 May. A saved exam day still on 4 May 2027 moves to 2 May once; other picked dates stay.
+
 ## [0.38.0] - 2026-12-24
 
 ### Changed

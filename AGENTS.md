@@ -1531,3 +1531,9 @@ versionCode 44. File backup UI removed (BackupFile now only builds/restores the 
 AccountPage (hero, Backup section, Restore, Sign Out with confirm). CloudBackup.ui is Compose state (Ui/Busy); Auto Backup
 flag in SharedPreferences cloud_backup/auto (default on). Google G = res/drawable/ic_google_g.xml. Tariq: no generic icons
 for brand things; use the real logo.
+
+## v0.38.1 changes (25 Dec 2026)
+
+versionCode 45. examDay default 20940 (Sun 2 May 2027). Read-time fix: stored 20942 with no `examDayFix2027` marker reads
+as 20940; every save writes the marker, so a deliberate 4 May afterwards stays. Moon, Days widget and Settings > Exam Day
+all read AppSettings.examDay.
