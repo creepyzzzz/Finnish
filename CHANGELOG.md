@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-25
+
+### Changed
+- Settings home is iOS-style: the Google account card, then nine rows that each open a page: Appearance, Today, Syllabus, Motion & Effects, Sound & Haptics, Widgets, Backup, Updates, Help & About. Every setting kept.
+- Sound & Haptics holds Sounds, Play on Silent and Vibration (strength, Always On) on one page.
+- Widgets can add both the Today and the Days widget. Reset to Defaults moved to Help & About.
+
 ## [0.39.0] - 2026-12-25
 
 ### Changed

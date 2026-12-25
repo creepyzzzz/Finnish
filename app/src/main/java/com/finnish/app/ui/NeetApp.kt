@@ -346,7 +346,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                             route.startsWith(Routes.ORDER) ->
                                 EditOrderScreen(subject = Subject.entries.firstOrNull { it.name == route.removePrefix(Routes.ORDER) } ?: Subject.PHYSICS, toast = toast)
                             route.startsWith(Routes.SETTINGS) ->
-                                SettingsSubPage(SettingsPage.valueOf(route.removePrefix(Routes.SETTINGS)))
+                                SettingsSubPage(SettingsPage.valueOf(route.removePrefix(Routes.SETTINGS)), nav)
                         }
                     }
                     // v0.21.0: the day sheet sits UNDER the + sheet, so Edit / New Task from a day opens above it.

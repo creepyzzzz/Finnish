@@ -118,7 +118,10 @@ val LocalSettingsController = staticCompositionLocalOf<SettingsController?> { nu
  */
 enum class SettingsPage(val title: String) {
     Style("Style"), TextSize("Text & Size"), Shapes("Shapes & Icons"), Bars("Bars & Menus"), AppIcon("App Icon"),
-    Today("Today Layout"), Motion("Motion"), Effects("Effects"), Vibration("Vibration"), Account("Google Account"),
+    Today("Today Layout"), Motion("Motion"), Effects("Effects"), Account("Google Account"),
+    // v0.40.0 category pages (the Settings home rows).
+    Appearance("Appearance"), TodayHome("Today"), Syllabus("Syllabus"), MotionEffects("Motion & Effects"),
+    SoundHaptics("Sound & Haptics"), Widgets("Widgets"), Backup("Backup"), Updates("Updates"), HelpAbout("Help & About"),
 }
 
 /*
@@ -135,116 +138,37 @@ fun SettingsScreen(nav: MochiNavigator) {
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val listState = rememberLazyListState()
-    var confirmReset by remember { mutableStateOf(false) }
     val ios = LocalIosPalette.current
-    val guide = com.finnish.app.ui.guide.LocalGuide.current
-    val toast = LocalSettingsToast.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val appContext = context.applicationContext
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val updater = remember { com.finnish.app.AppGraph.get(appContext).updater }
-    com.finnish.app.ui.guide.GuideBlocker("resetDialog", confirmReset)
     TabReselect { listState.animateScrollToItem(0) }
     ProvideBarBlur {
         MochiLazyLargeTitleScaffold(title = "Settings", listState = listState, background = LocalPageVeil.current) {
-            item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
-            // v0.38.0: the Google account, first, the way iOS Settings opens on your Apple Account.
+            // v0.40.0: iOS-style home. The Google account first, then one row per category, each its own page.
             neetListSection("account") {
                 row(key = "account") { AccountRow(nav) }
             }
-            neetListSection("appearance", header = "Appearance") {
-                row(key = "theme") {
-                    PickerRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
-                        c.set { it.copy(theme = ThemeMode.entries[i]) }
-                    }
-                }
-                row(key = "accent") { AccentRow(s.accent) { i -> c.set { it.copy(accent = i) } } }
-                row(key = "style") { PageRow(SettingsPage.Style, SFIcons.DropFill, ios.cyan, styleValue(s.style), nav) }
-                row(key = "text") { PageRow(SettingsPage.TextSize, SFIcons.Textformat, ios.blue, "${s.textScale}%", nav) }
-                row(key = "shapes") { PageRow(SettingsPage.Shapes, SFIcons.SquareOnCircle, ios.teal, null, nav) }
-                row(key = "bars") { PageRow(SettingsPage.Bars, SFIcons.RectangleDock, ios.gray, null, nav) }
-                row(key = "appIcon") { AppIconRow(s.appIcon, nav) }
+            neetListSection("look") {
+                row(key = "appearance") { PageRow(SettingsPage.Appearance, SFIcons.Appearance, ios.blue, s.theme.label, nav) }
+                row(key = "today") { PageRow(SettingsPage.TodayHome, SFIcons.CalendarToday, ios.red, progressLabel(s.progressUi), nav) }
+                row(key = "syllabus") { PageRow(SettingsPage.Syllabus, SFIcons.BookFill, ios.orange, null, nav) }
             }
-            neetListSection("today", header = "Today") {
-                row(key = "view") {
-                    PickerRow("Progress", SFIcons.CalendarToday, ios.orange, ProgressUi.entries.map { progressLabel(it) }, s.progressUi.ordinal) { i ->
-                        c.set { it.copy(progressUi = ProgressUi.entries[i]) }
-                    }
-                }
-                row(key = "remind") { ReminderRow(s.reminders) }
-                row(key = "more") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.green, null, nav, titleOverride = "Layout") }
+            neetListSection("feel") {
+                row(key = "motion") { PageRow(SettingsPage.MotionEffects, SFIcons.Sparkles, ios.purple, if (s.reduceMotion) "Reduced" else effectsSummary(s), nav) }
+                row(key = "sound") { PageRow(SettingsPage.SoundHaptics, SFIcons.Speaker, ios.pink, soundValue(s), nav) }
+                row(key = "widgets") { PageRow(SettingsPage.Widgets, SFIcons.Widget, ios.teal, null, nav) }
             }
-            neetListSection("syllabus", header = "Syllabus") {
-                row(key = "cell") {
-                    PickerRow("Tick Size", SFIcons.CheckmarkSeal, ios.green, GridCell.entries.map { it.label }, s.gridCell.ordinal) { i ->
-                        c.set { it.copy(gridCell = GridCell.entries[i]) }
-                    }
+            neetListSection("system") {
+                row(key = "backup") {
+                    val acct = com.finnish.app.data.backup.CloudBackup.ui
+                    PageRow(SettingsPage.Backup, SFIcons.CloudFill, ios.blue, if (acct.email == null) "Off" else "On", nav)
                 }
-                row(key = "percent") { SwitchRow("Percentages", SFIcons.Dial, ios.indigo, s.syllabusPercent) { v -> c.set { it.copy(syllabusPercent = v) } } }
-                row(key = "headers") { SwitchRow("Class Headers", SFIcons.BookFill, ios.orange, s.classHeaders) { v -> c.set { it.copy(classHeaders = v) } } }
-            }
-            neetListSection("motion", header = "Motion & Effects") {
-                row(key = "motion") { PageRow(SettingsPage.Motion, SFIcons.Speedometer, ios.pink, if (s.reduceMotion) "Reduced" else s.speed.label, nav) }
-                row(key = "effects") { PageRow(SettingsPage.Effects, SFIcons.Sparkles, ios.purple, effectsSummary(s), nav) }
-            }
-            neetListSection("sound", header = "Sound & Vibration", footer = "Play on Silent ignores the silent switch.") {
-                row(key = "on") { SwitchRow("Sounds", SFIcons.Speaker, ios.pink, s.sounds) { v -> c.set { it.copy(sounds = v) } } }
-                row(key = "silent") {
-                    SwitchRow("Play on Silent", SFIcons.Moon, ios.indigo, s.soundsIgnorePhone && s.sounds, enabled = s.sounds) { v -> c.set { it.copy(soundsIgnorePhone = v) } }
-                }
-                row(key = "vibration") { PageRow(SettingsPage.Vibration, SFIcons.Waveform, ios.red, if (s.vibration) "On" else "Off", nav) }
-            }
-            neetListSection("widget", header = "Widget") {
-                row(key = "add") {
-                    ActionRow("Add Widget", SFIcons.Widget, ios.teal) {
-                        val mgr = android.appwidget.AppWidgetManager.getInstance(context)
-                        if (mgr.isRequestPinAppWidgetSupported) {
-                            mgr.requestPinAppWidget(android.content.ComponentName(context, com.finnish.app.widget.TodayWidgetReceiver::class.java), null, null)
-                        } else {
-                            toast?.show(title = "Add it from the home screen", subtitle = "Touch and hold an empty spot, tap Widgets, then find Finnish", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-                        }
-                    }
-                }
-            }
-            neetListSection("updates", header = "Updates") {
-                row(key = "version") { InfoRow("Version", SFIcons.InfoFill, ios.gray, updater.currentVersion) }
-                row(key = "check") { CheckUpdatesRow(updater) }
-                row(key = "auto") {
-                    SwitchRow(
-                        "Auto-Check",
-                        SFIcons.ArrowDownCircleFill,
-                        ios.blue,
-                        s.autoUpdate,
-                        info = "Looks for a new version when you open Finnish. Updates install only if they carry Finnish\u2019s own signature, so your tasks stay.",
-                    ) { v -> c.set { it.copy(autoUpdate = v) } }
-                }
-            }
-            neetListSection("help", header = "Help") {
-                row(key = "replay") { ActionRow("Replay Guide", SFIcons.PlayCircle, ios.indigo) { guide?.replay() } }
-                row(key = "tips") {
-                    ActionRow("Reset Tips", SFIcons.Lightbulb, ios.yellow) {
-                        c.set { it.copy(tipsDone = 0, tipDay = 0, guideDay = 0) }
-                        toast?.show(title = "Tips reset", subtitle = "You'll see them again, one a day", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
-                    }
-                }
-            }
-            neetListSection("reset", footer = "Tasks, syllabus and app icon stay.") {
-                row(key = "reset") {
-                    Box(Modifier.barBlur()) { MochiListButton("Reset to Defaults", onClick = { confirmReset = true }, destructive = true) }
-                }
+                row(key = "updates") { PageRow(SettingsPage.Updates, SFIcons.ArrowDownCircleFill, ios.gray, updater.currentVersion, nav) }
+                row(key = "help") { PageRow(SettingsPage.HelpAbout, SFIcons.QuestionCircle, ios.indigo, null, nav) }
             }
             item(key = "about") { QuietCredits(Modifier.barBlur()) }
         }
     }
-    MochiConfirmationDialog(
-        visible = confirmReset,
-        onDismissRequest = { confirmReset = false },
-        title = "Reset to defaults?",
-        message = "Every setting goes back to how Finnish shipped. Your tasks, syllabus and app icon stay.",
-        actions = persistentListOf(
-            MochiDialogAction("Reset", MochiDialogActionRole.Destructive) { c.reset() },
-            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
-    )
 }
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
@@ -252,6 +176,14 @@ private fun effectsSummary(s: AppSettings): String {
     val all = listOf(s.tickBadge, s.dayMelody, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
+}
+
+/** Sound & Haptics value on the Settings home. */
+private fun soundValue(s: AppSettings): String = when {
+    s.sounds && s.vibration -> "On"
+    s.sounds -> "Sounds Only"
+    s.vibration -> "Haptics Only"
+    else -> "Off"
 }
 
 /** Short value for the Style row ("Liquid Glass" -> "Glass", "Thick glass" -> "Thick"), so the row never truncates. */
@@ -274,9 +206,15 @@ val LocalSettingsToast = staticCompositionLocalOf<ui.feice.mochi.basic.MochiToas
 
 /** One settings sub-page. */
 @Composable
-fun SettingsSubPage(page: SettingsPage) {
+fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
     if (page == SettingsPage.AppIcon) { AppIconPage(); return }
-    if (page == SettingsPage.Account) { AccountPage(); return }
+    if (page == SettingsPage.Account || page == SettingsPage.Backup) { AccountPage(page.title); return }
+    var confirmReset by remember { mutableStateOf(false) }
+    val guide = com.finnish.app.ui.guide.LocalGuide.current
+    val toast = LocalSettingsToast.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val updater = remember { com.finnish.app.AppGraph.get(context.applicationContext).updater }
+    com.finnish.app.ui.guide.GuideBlocker("resetDialog", confirmReset)
     val c = LocalSettingsController.current ?: return
     val s = LocalSettings.current
     val ios = LocalIosPalette.current
@@ -592,8 +530,58 @@ fun SettingsSubPage(page: SettingsPage) {
                             row(key = "try") { CelebrationTryRow() }
                         }
                     }
-                    SettingsPage.Vibration -> {
-                        neetListSection("vibration") {
+                    SettingsPage.Appearance -> {
+                        item(key = "preview", contentType = "preview") { PreviewCard(Modifier.barBlur()) }
+            neetListSection("appearance") {
+                            row(key = "theme") {
+                                PickerRow("Theme", SFIcons.Appearance, ios.indigo, ThemeMode.entries.map { it.label }, s.theme.ordinal) { i ->
+                                    c.set { it.copy(theme = ThemeMode.entries[i]) }
+                                }
+                            }
+                            row(key = "accent") { AccentRow(s.accent) { i -> c.set { it.copy(accent = i) } } }
+                            row(key = "style") { PageRow(SettingsPage.Style, SFIcons.DropFill, ios.cyan, styleValue(s.style), nav) }
+                            row(key = "text") { PageRow(SettingsPage.TextSize, SFIcons.Textformat, ios.blue, "${s.textScale}%", nav) }
+                            row(key = "shapes") { PageRow(SettingsPage.Shapes, SFIcons.SquareOnCircle, ios.teal, null, nav) }
+                            row(key = "bars") { PageRow(SettingsPage.Bars, SFIcons.RectangleDock, ios.gray, null, nav) }
+                            row(key = "appIcon") { AppIconRow(s.appIcon, nav) }
+                        }
+                                }
+                    SettingsPage.TodayHome -> {
+            neetListSection("today", header = "Today") {
+                            row(key = "view") {
+                                PickerRow("Progress", SFIcons.CalendarToday, ios.orange, ProgressUi.entries.map { progressLabel(it) }, s.progressUi.ordinal) { i ->
+                                    c.set { it.copy(progressUi = ProgressUi.entries[i]) }
+                                }
+                            }
+                            row(key = "remind") { ReminderRow(s.reminders) }
+                            row(key = "more") { PageRow(SettingsPage.Today, SFIcons.ChecklistFill, ios.green, null, nav, titleOverride = "Layout") }
+                        }
+                                }
+                    SettingsPage.Syllabus -> {
+            neetListSection("syllabus", header = "Syllabus") {
+                            row(key = "cell") {
+                                PickerRow("Tick Size", SFIcons.CheckmarkSeal, ios.green, GridCell.entries.map { it.label }, s.gridCell.ordinal) { i ->
+                                    c.set { it.copy(gridCell = GridCell.entries[i]) }
+                                }
+                            }
+                            row(key = "percent") { SwitchRow("Percentages", SFIcons.Dial, ios.indigo, s.syllabusPercent) { v -> c.set { it.copy(syllabusPercent = v) } } }
+                            row(key = "headers") { SwitchRow("Class Headers", SFIcons.BookFill, ios.orange, s.classHeaders) { v -> c.set { it.copy(classHeaders = v) } } }
+                        }
+                                }
+                    SettingsPage.MotionEffects -> {
+            neetListSection("motion", header = null) {
+                            row(key = "motion") { PageRow(SettingsPage.Motion, SFIcons.Speedometer, ios.pink, if (s.reduceMotion) "Reduced" else s.speed.label, nav) }
+                            row(key = "effects") { PageRow(SettingsPage.Effects, SFIcons.Sparkles, ios.purple, effectsSummary(s), nav) }
+                        }
+                                }
+                    SettingsPage.SoundHaptics -> {
+            neetListSection("sound", header = "Sound", footer = "Play on Silent ignores the silent switch.") {
+                            row(key = "on") { SwitchRow("Sounds", SFIcons.Speaker, ios.pink, s.sounds) { v -> c.set { it.copy(sounds = v) } } }
+                            row(key = "silent") {
+                                SwitchRow("Play on Silent", SFIcons.Moon, ios.indigo, s.soundsIgnorePhone && s.sounds, enabled = s.sounds) { v -> c.set { it.copy(soundsIgnorePhone = v) } }
+                            }
+                        }
+                                    neetListSection("vibration", header = "Haptics") {
                             row(key = "on") { SwitchRow("Vibration", SFIcons.Waveform, ios.red, s.vibration) { v -> c.set { it.copy(vibration = v) } } }
                             if (s.vibration) {
                                 row(key = "strength") {
@@ -613,11 +601,79 @@ fun SettingsSubPage(page: SettingsPage) {
                             }
                         }
                     }
-                    SettingsPage.AppIcon, SettingsPage.Account -> Unit
+                    SettingsPage.Widgets -> {
+            neetListSection("widget", header = "Widgets", footer = "Or touch and hold an empty spot on your home screen, tap Widgets, then find Finnish.") {
+                            row(key = "add") {
+                                ActionRow("Add Today Widget", SFIcons.ChecklistFill, ios.green) {
+                                    val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+                                    if (mgr.isRequestPinAppWidgetSupported) {
+                                        mgr.requestPinAppWidget(android.content.ComponentName(context, com.finnish.app.widget.TodayWidgetReceiver::class.java), null, null)
+                                    } else {
+                                        toast?.show(title = "Add it from the home screen", subtitle = "Touch and hold an empty spot, tap Widgets, then find Finnish", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                                    }
+                                }
+                            }
+                                        row(key = "addDays") {
+                                ActionRow("Add Days Widget", SFIcons.Grid, ios.orange) {
+                                    val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+                                    if (mgr.isRequestPinAppWidgetSupported) {
+                                        mgr.requestPinAppWidget(android.content.ComponentName(context, com.finnish.app.widget.DaysWidgetReceiver::class.java), null, null)
+                                    } else {
+                                        toast?.show(title = "Add it from the home screen", subtitle = "Touch and hold an empty spot, tap Widgets, then find Finnish", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingsPage.Updates -> {
+            neetListSection("updates", header = "Updates") {
+                            row(key = "version") { InfoRow("Version", SFIcons.InfoFill, ios.gray, updater.currentVersion) }
+                            row(key = "check") { CheckUpdatesRow(updater) }
+                            row(key = "auto") {
+                                SwitchRow(
+                                    "Auto-Check",
+                                    SFIcons.ArrowDownCircleFill,
+                                    ios.blue,
+                                    s.autoUpdate,
+                                    info = "Looks for a new version when you open Finnish. Updates install only if they carry Finnish\u2019s own signature, so your tasks stay.",
+                                ) { v -> c.set { it.copy(autoUpdate = v) } }
+                            }
+                        }
+                                }
+                    SettingsPage.HelpAbout -> {
+            neetListSection("help", header = "Help") {
+                            row(key = "replay") { ActionRow("Replay Guide", SFIcons.PlayCircle, ios.indigo) { guide?.replay() } }
+                            row(key = "tips") {
+                                ActionRow("Reset Tips", SFIcons.Lightbulb, ios.yellow) {
+                                    c.set { it.copy(tipsDone = 0, tipDay = 0, guideDay = 0) }
+                                    toast?.show(title = "Tips reset", subtitle = "You'll see them again, one a day", feedback = ui.feice.mochi.haptic.MochiFeedbackKind.Subtle)
+                                }
+                            }
+                        }
+                        neetListSection("reset", footer = "Tasks, syllabus and app icon stay.") {
+                            row(key = "reset") {
+                                Box(Modifier.barBlur()) { MochiListButton("Reset to Defaults", onClick = { confirmReset = true }, destructive = true) }
+                            }
+                        }
+                                    neetListSection("about", header = "About") {
+                            row(key = "version") { InfoRow("Version", SFIcons.InfoFill, ios.gray, updater.currentVersion) }
+                        }
+                    }
+                    SettingsPage.AppIcon, SettingsPage.Account, SettingsPage.Backup -> Unit
                 }
             }
         }
     }
+    MochiConfirmationDialog(
+        visible = confirmReset,
+        onDismissRequest = { confirmReset = false },
+        title = "Reset to defaults?",
+        message = "Every setting goes back to how Finnish shipped. Your tasks, syllabus and app icon stay.",
+        actions = persistentListOf(
+            MochiDialogAction("Reset", MochiDialogActionRole.Destructive) { c.reset() },
+            MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
+        ),
+    )
 }
 
 /** Short values for Bars & Menus pickers (the stored enums and their labels are unchanged). */
@@ -1542,7 +1598,7 @@ private fun AccountRow(nav: MochiNavigator) {
 
 /** Settings > Google Account. */
 @Composable
-private fun AccountPage() {
+private fun AccountPage(title: String = SettingsPage.Account.title) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val app = context.applicationContext
     val acct = com.finnish.app.data.backup.CloudBackup.ui
@@ -1561,7 +1617,7 @@ private fun AccountPage() {
     NeetPage {
         ProvideBarBlur {
             MochiLazyCompactTitleScaffold(
-                title = SettingsPage.Account.title,
+                title = title,
                 navigationIcon = { MochiBackButton() },
                 background = LocalPageVeil.current,
             ) {

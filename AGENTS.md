@@ -1544,3 +1544,10 @@ versionCode 46. SyllabusScreen.SubjectPicker: when MochiTheme.materials.controlG
 (MochiGlassSurface, selected = material.copy(tint = subject colour)); one rememberMochiBackdrop with an empty
 mochiBackdropSource Box behind the row (glass must not sit inside its own source). LiquidProgressBar(glass = true):
 glass capsule trough under the canvas, sim.trough=false skips the drawn trough. Untested on device.
+
+## v0.40.0 changes (25 Dec 2026)
+
+versionCode 47. Settings home = AccountRow + 9 category PageRows (SettingsPage.Appearance, TodayHome, Syllabus,
+MotionEffects, SoundHaptics, Widgets, Backup, Updates, HelpAbout). Old home sections moved verbatim into those pages;
+Vibration page merged into SoundHaptics (enum removed). Backup opens AccountPage(title). SettingsSubPage now takes nav.
+Preview card moved to Appearance. Reset dialog lives in SettingsSubPage (Help & About). New SFIcons.CloudFill.
