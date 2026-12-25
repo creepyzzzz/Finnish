@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-25
+
+### Changed
+- Syllabus subject pills are Mochi liquid glass (same lens as the tab bar); the selected pill is glass tinted its subject colour. Press glows and squeezes.
+- The Syllabus progress bar's trough is a liquid-glass capsule; the water and koi swim on top. Liquid Glass style only; Solid keeps the flat look.
+
 ## [0.38.1] - 2026-12-25
 
 ### Fixed

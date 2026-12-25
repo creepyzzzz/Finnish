@@ -5,6 +5,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
@@ -133,6 +134,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.effect.glass.mochiBackdropSource
 
 private const val GridHeaderKey = "grid-header"
 
@@ -376,11 +378,16 @@ private fun SubjectPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modi
             .coerceIn(0, scroll.maxValue.coerceAtLeast(0))
         if (reduce) scroll.scrollTo(target) else scroll.animateScrollTo(target, spring(dampingRatio = 1f, stiffness = 500f))
     }
+    // v0.39.0: Liquid Glass style = the pills are Mochi glass (the same lens as the ••• button and tab bar), sampling
+    // the page colour recorded by an empty source behind the row. Solid style keeps Mochi's flat chips.
+    val glassOn = MochiTheme.materials.controlGlass != null
+    val pickerBackdrop = if (glassOn) ui.feice.mochi.effect.glass.rememberMochiBackdrop() else null
     Box(
         modifier
             .onSizeChanged { viewportPx = it.width }
             .mochiScrollFadeMask(scroll, FadeExtent, vertical = false),
     ) {
+        if (pickerBackdrop != null) Box(Modifier.matchParentSize().mochiBackdropSource(pickerBackdrop))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -401,7 +408,19 @@ private fun SubjectPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modi
                     contentAlignment = Alignment.Center,
                 ) {
                     val subjectCol = subjectColor(subject)
-                    MochiChip(
+                    if (glassOn) {
+                        GlassSubjectPill(
+                            label = subject.title,
+                            selected = index == selected,
+                            tint = subjectCol,
+                            backdrop = pickerBackdrop,
+                            onClick = { onSelect(index) },
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                this.selected = index == selected
+                            },
+                        )
+                    } else MochiChip(
                         label = subject.title,
                         selected = index == selected,
                         onClick = { onSelect(index) },
@@ -533,6 +552,7 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiStat
             label = "${subject.title} progress",
             fish = fish,
             koi = ui?.chaptersDone,
+            glass = true,
             modifier = Modifier.guideTarget(guide, com.finnish.app.ui.guide.Targets.Tank),
             onTap = { full ->
                 com.finnish.app.ui.guide.GuideBus.fire(com.finnish.app.ui.guide.Signal.TankTapped)
@@ -910,6 +930,53 @@ internal fun StageCircle(
             quiet = quiet,
             ping = ping,
             modifier = if (sharedKey != null) Modifier.mochiNavSharedElement(sharedKey, contentScale = ContentScale.Fit) else Modifier,
+        )
+    }
+}
+
+/**
+ * v0.39.0 a subject pill in Mochi liquid glass: clear glass, or glass tinted the subject's colour when selected
+ * (iOS's tinted glass button). Press: Mochi's glass glow under the finger and a small spring squeeze.
+ */
+@Composable
+private fun GlassSubjectPill(
+    label: String,
+    selected: Boolean,
+    tint: Color,
+    backdrop: ui.feice.mochi.effect.glass.MochiBackdrop?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val base = MochiTheme.materials.controlGlass
+    val material = remember(base, selected, tint) { if (selected) (base ?: ui.feice.mochi.theme.MochiGlass()).copy(tint = tint) else base }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val reduce = mochiReduceMotion()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed && !reduce) 0.94f else 1f,
+        spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "pillPress",
+    )
+    val cs = MochiTheme.colorScheme
+    val feedback = MochiTheme.feedback
+    ui.feice.mochi.effect.glass.MochiGlassSurface(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = interaction, indication = null) {
+                feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Selection, scale = 0.6f)
+                onClick()
+            },
+        material = material,
+        backdrop = backdrop,
+        interactionSource = interaction,
+    ) {
+        Text(
+            label,
+            style = MochiTheme.textStyles.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            color = if (selected) Color.Black else cs.onSurface,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
 }

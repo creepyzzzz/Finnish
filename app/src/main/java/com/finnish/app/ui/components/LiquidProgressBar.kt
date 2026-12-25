@@ -2,6 +2,7 @@
 
 package com.finnish.app.ui.components
 
+import ui.feice.mochi.effect.glass.mochiBackdropSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
@@ -111,7 +112,10 @@ fun LiquidProgressBar(
      * chapters; 1..10). Null = the old school of six. A rise on the same [key] hatches the new koi.
      */
     koi: Int? = null,
+    /** v0.39.0: the trough is a Mochi liquid-glass capsule (Liquid Glass style only); the water swims on top of it. */
+    glass: Boolean = false,
 ) {
+    val glassMat = if (glass) MochiTheme.materials.controlGlass else null
     val reduce = mochiReduceMotion()
     val speed = LocalSettings.current.speed.factor
     val dark = MochiTheme.colorScheme.isDark
@@ -229,10 +233,16 @@ fun LiquidProgressBar(
                 true
             }
         }
+    sim.trough = glassMat == null
+    androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().height(height)) {
+    if (glassMat != null) {
+        val backdrop = ui.feice.mochi.effect.glass.rememberMochiBackdrop()
+        androidx.compose.foundation.layout.Box(Modifier.matchParentSize().mochiBackdropSource(backdrop))
+        ui.feice.mochi.effect.glass.MochiGlassSurface(Modifier.matchParentSize(), material = glassMat, backdrop = backdrop) {}
+    }
     Spacer(
-        modifier
-            .fillMaxWidth()
-            .height(height)
+        Modifier
+            .matchParentSize()
             .then(tapModifier)
             .onGloballyPositioned { c ->
                 val b = c.boundsInWindow()
@@ -256,7 +266,9 @@ fun LiquidProgressBar(
                 }
             },
     )
+    }
 }
+
 
 /** v0.29.0: the koi count each pond (by key) last showed in this run, so a hatch missed while disposed still plays. */
 private object KoiSeen {
@@ -373,6 +385,7 @@ private class LiquidSim {
     private val fill = Path()
     private val edge = Path()
     private val track = Path()
+    var trough = true
     private val body = Path()
     private var trackKey = 0L
 
@@ -742,9 +755,11 @@ private class LiquidSim {
             track.addRoundRect(RoundRect(Rect(0f, 0f, w, h), CornerRadius(h / 2f)))
             trackKey = key
         }
-        // Trough: quiet, like Mochi's 10 % track, with a hairline.
-        drawPath(track, onSurface.copy(alpha = if (dark) 0.13f else 0.07f))
-        drawPath(track, onSurface.copy(alpha = if (dark) 0.10f else 0.06f), style = Stroke(0.5f * d))
+        // Trough: quiet, like Mochi's 10 % track, with a hairline (v0.39.0: none when a glass capsule is the trough).
+        if (trough) {
+            drawPath(track, onSurface.copy(alpha = if (dark) 0.13f else 0.07f))
+            drawPath(track, onSurface.copy(alpha = if (dark) 0.10f else 0.06f), style = Stroke(0.5f * d))
+        }
         if (level <= 0.0005f) return@with
 
         val amp = waveAmp(d, level, w, h)
