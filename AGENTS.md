@@ -1551,3 +1551,13 @@ versionCode 47. Settings home = AccountRow + 9 category PageRows (SettingsPage.A
 MotionEffects, SoundHaptics, Widgets, Backup, Updates, HelpAbout). Old home sections moved verbatim into those pages;
 Vibration page merged into SoundHaptics (enum removed). Backup opens AccountPage(title). SettingsSubPage now takes nav.
 Preview card moved to Appearance. Reset dialog lives in SettingsSubPage (Help & About). New SFIcons.CloudFill.
+
+## v0.41.0 changes (26 Dec 2026)
+
+versionCode 48. Mochi pin c3a44e2 (0.7.1). Upstream 8ee784bf removed haptic/sound; vendored b22d6a5 versions into
+app/src/main/java/ui/feice/mochi/{haptic,sound} + assets/mochi-sound (see ui/feice/mochi/VENDORED.md; local edits
+marked `Finnish:`). MochiThemeFeedback.kt gives MochiTheme.feedback/.haptic/.sound; AppTheme provides LocalMochiHapticSpec.
+SystemHapticMute silences 0.7.1's plain view haptics (they ignore Settings); old cues re-added in
+ui/components/MochiOldFeedback.kt + ToastFeedback.kt, some via a hidden stand-in view that catches 0.7.1's haptic call.
+Mochi internals to re-check on any Mochi bump: toast state.current, sheet dragging/targetDetent/requested, reorder
+hover/settleKey, tab bar fraction. Gaps: dialog slide ticks, Exam Day popup calendar ticks. Untested on device.

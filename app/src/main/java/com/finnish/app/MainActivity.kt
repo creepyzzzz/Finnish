@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
         DayChangeReceiver.scheduleMidnight(applicationContext)
         if (savedInstanceState == null) handleIntent(intent)
         setContent { NeetApp(quickAddRequests = quickAddRequests.intValue, openTodayRequests = openTodayRequests.intValue) }
+        // v0.41.0: mute Mochi 0.7.1's built-in system haptics (the app plays Mochi's old feedback itself).
+        com.finnish.app.ui.components.SystemHapticMute.install(window)
         // Recents shows the task root's icon (this activity = Classic); show the chosen launcher icon instead.
         val icon = com.finnish.app.data.AppIcons.byKey(AppGraph.get(applicationContext).settingsController.current.appIcon)
         if (icon != com.finnish.app.data.AppIcons.default) com.finnish.app.data.AppIconSwitcher.applyTaskDescription(this, icon)

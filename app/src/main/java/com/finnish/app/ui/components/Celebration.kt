@@ -1,5 +1,6 @@
 package com.finnish.app.ui.components
 
+import ui.feice.mochi.theme.haptic
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing

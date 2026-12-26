@@ -28,8 +28,8 @@ android {
         applicationId = "com.finnish.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 47
-        versionName = "0.40.0"
+        versionCode = 48
+        versionName = "0.41.0"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"
@@ -85,8 +85,9 @@ ksp {
     arg("room.generateKotlin", "true")
 }
 
-// Mochi main @ 12 Dec 2026 via JitPack. Swap to io.github.feice11:*:0.4.0 once published.
-val mochi = "b22d6a5"
+// Mochi 0.7.1 (c3a44e2, 24 Dec 2026) via JitPack (KMP artifacts; Gradle metadata picks the -android variant).
+// v0.41.0: Mochi removed its sound + haptic packages in 0.4.0; Finnish vendors the b22d6a5 ones (ui/feice/mochi).
+val mochi = "c3a44e2"
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))

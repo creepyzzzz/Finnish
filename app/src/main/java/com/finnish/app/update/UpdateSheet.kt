@@ -81,6 +81,7 @@ fun UpdateHost() {
     }
 
     // onDismiss: dragged away, scrim or back = Later.
+    com.finnish.app.ui.components.SheetSnapFeedback(sheet)
     MochiSheet(state = sheet, onDismiss = { updater.dismiss() }) {
         MochiSheetScaffold(
             header = {

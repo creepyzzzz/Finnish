@@ -1,5 +1,6 @@
 package com.finnish.app.ui.guide
 
+import ui.feice.mochi.theme.haptic
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween

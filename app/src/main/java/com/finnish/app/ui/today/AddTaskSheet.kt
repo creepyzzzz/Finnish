@@ -1,5 +1,6 @@
 package com.finnish.app.ui.today
 
+import ui.feice.mochi.theme.feedback
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -371,10 +372,10 @@ internal fun AddTaskContent(
         // v0.16.0: the date / time picker, inline at the bottom of the sheet where the keyboard was.
         PickerDock(picker = picker, space = space) { p ->
             when (p) {
-                SheetPicker.Date -> ui.feice.mochi.picker.MochiCalendar(
+                SheetPicker.Date -> com.finnish.app.ui.components.CalendarWithFeedback(
                     selection = ui.feice.mochi.picker.MochiDateSelection.Single(MochiDate.ofEpochDay(day.toEpochDay())),
                     onSelectionChange = { sel ->
-                        val d = (sel as? ui.feice.mochi.picker.MochiDateSelection.Single)?.date ?: return@MochiCalendar
+                        val d = (sel as? ui.feice.mochi.picker.MochiDateSelection.Single)?.date ?: return@CalendarWithFeedback
                         day = LocalDate.ofEpochDay(d.epochDay)
                         // Let the selection circle land, then hand back to the keyboard.
                         scope.launch {
@@ -434,13 +435,13 @@ private fun ScheduleRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             quick.forEach { (q, d) ->
-                MochiChip(label = q.label, selected = d == day, onClick = { onDay(d) })
+                MochiChip(label = q.label, selected = d == day, onClick = com.finnish.app.ui.components.chipClick { onDay(d) })
             }
             // v0.16.0: any other date = the month calendar, inline where the keyboard was (no popover under the IME).
             MochiChip(
                 label = if (custom) day.format(ChipDate) else "Date",
                 selected = custom,
-                onClick = { onOpenPicker(SheetPicker.Date) },
+                onClick = com.finnish.app.ui.components.chipClick { onOpenPicker(SheetPicker.Date) },
                 leadingIcon = { SFIcon(SFIcons.Calendar, size = 16.dp) },
                 modifier = Modifier.semantics { contentDescription = if (custom) "Date ${day.format(ChipDate)}, change" else "Pick a date" },
             )
@@ -450,7 +451,7 @@ private fun ScheduleRow(
             MochiChip(
                 label = label,
                 selected = minute != null,
-                onClick = { onOpenPicker(SheetPicker.Time) },
+                onClick = com.finnish.app.ui.components.chipClick { onOpenPicker(SheetPicker.Time) },
                 leadingIcon = { SFIcon(if (minute != null) SFIcons.BellFill else SFIcons.Clock, size = 16.dp) },
                 modifier = Modifier.semantics { contentDescription = if (minute != null) "Time $label, change" else "Add a time" },
             )
@@ -471,7 +472,7 @@ private fun TimeWheels(draft: Int, set: Boolean, onDraft: (Int) -> Unit, onCance
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-        ui.feice.mochi.picker.MochiTimePicker(
+        com.finnish.app.ui.components.TimePickerWithFeedback(
             time = MochiTime(draft / 60, draft % 60),
             onTimeChange = { t -> onDraft(t.hour * 60 + t.minute) },
             modifier = Modifier.fillMaxWidth(),

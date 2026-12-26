@@ -1,5 +1,6 @@
 package com.finnish.app.ui.components
 
+import ui.feice.mochi.theme.haptic
 import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import android.view.View

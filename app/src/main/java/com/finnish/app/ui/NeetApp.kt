@@ -1,5 +1,6 @@
 package com.finnish.app.ui
 
+import ui.feice.mochi.theme.haptic
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -119,9 +120,13 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
     // v0.14.0: with Vibration off nothing in the window may vibrate: Compose's own haptics (text selection, long
     // press) get a no-op, and the window's views stop system haptic feedback.
     val view = androidx.compose.ui.platform.LocalView.current
-    SideEffect { view.rootView.isHapticFeedbackEnabled = settings.vibration }
+    // v0.41.0: every view's haptic flag is now off for good (SystemHapticMute, MainActivity), which mutes Mochi 0.7.1's
+    // own built-in system haptics; Compose's haptics get the flag lifted per call (UnmutedHapticFeedback).
+    SideEffect { view.rootView.isHapticFeedbackEnabled = false }
     val hostHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val haptic = remember(settings.vibration, hostHaptic) { if (settings.vibration) hostHaptic else NoHaptics }
+    val haptic = remember(settings.vibration, hostHaptic, view) {
+        if (settings.vibration) com.finnish.app.ui.components.UnmutedHapticFeedback(view, hostHaptic) else NoHaptics
+    }
     CompositionLocalProvider(
         LocalDensity provides density,
         LocalMochiSoundSpec provides soundSpec,
@@ -364,6 +369,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     // v0.18.0: the update sheet (GitHub Releases) and the once-per-launch check.
                     com.finnish.app.update.UpdateHost()
                     MochiToastHost(toast)
+                    com.finnish.app.ui.components.ToastArrivalFeedback(toast)
                     // v0.9.0: the guide and tips (above sheets and toasts), then the 100 % moment, then confetti.
                     com.finnish.app.ui.guide.GuideHost(guide, tabs, nav, addSheet, toast, confetti)
                     com.finnish.app.ui.components.CelebrationOverlay(celebration, confetti)

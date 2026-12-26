@@ -47,12 +47,16 @@ fun NeetBarIconDropdown(
 ) {
     val glass = barGlass(colors)
     val flex = remember { BarFlex() }
-    CompositionLocalProvider(LocalBarControlGlass provides glass, LocalBarFlex provides flex) {
+    // v0.41.0: Mochi's old menu sounds + haptics (MochiOldFeedback.kt).
+    CompositionLocalProvider(LocalBarControlGlass provides glass, LocalBarFlex provides flex) { MenuFeedbackScope { menu ->
         MochiIconDropdown(
             expanded = expanded,
             onExpandedChange = onExpandedChange,
             items = items,
-            onItemClick = onItemClick,
+            onItemClick = { i ->
+                menu.chosen(items.getOrNull(i))
+                onItemClick(i)
+            },
             modifier = modifier.barShape(null, colors, glass),
             enabled = enabled,
             colors = MochiDropdownDefaults.iconDropdownColors(buttonColor = colors.container, buttonContentColor = colors.content),
@@ -61,7 +65,7 @@ fun NeetBarIconDropdown(
         ) {
             Box(contentAlignment = Alignment.Center) { icon() }
         }
-    }
+    } }
 }
 
 /**

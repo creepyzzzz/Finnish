@@ -3,6 +3,9 @@
 package com.finnish.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -158,10 +161,20 @@ fun NeetTabScaffold(
                 CompositionLocalProvider(LocalTabReselect provides (registry to page)) { content(page) }
             }
         }
-        CompositionLocalProvider(LocalTabBarLink provides link) {
+        // v0.41.0: Mochi's old tab bar feedback (MochiOldFeedback.kt): Selection on a tap that changes the tab,
+        // tick() each time the held pill passes a tab (0.7.1 ticks at both moments; a tick followed at once by
+        // onSelect is the tap), Light on a tap of the collapsed bar.
+        val tabFeedback = ui.feice.mochi.haptic.rememberMochiFeedback()
+        val tabClaim = remember { com.finnish.app.ui.components.HapticClaim() }
+        CompositionLocalProvider(LocalTabBarLink provides link) { com.finnish.app.ui.components.MochiHapticTap(onHaptic = { c ->
+            if (com.finnish.app.ui.components.isTick(c)) tabClaim.arm { tabFeedback.tick() }
+        }) {
             MochiTabBar(
                 selectedIndex = state.selectedIndex,
-                onSelect = select,
+                onSelect = { index ->
+                    if (tabClaim.claim()) tabFeedback.perform(ui.feice.mochi.sound.MochiSoundCue.Selection)
+                    select(index)
+                },
                 items = items,
                 colors = colors,
                 behavior = behavior,
@@ -172,6 +185,7 @@ fun NeetTabScaffold(
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { barPx = it.height }
                     .then(tabTargets(anchor, items.size))
+                    .then(collapsedTapFeedback(scrollBehavior, tabFeedback))
                     .mochiHideWhenCovered()
                     .padding(horizontal = 20.dp, vertical = BarVerticalPadding),
                 // Always the same instance, even with the setting off: MochiTabBar captures it once in a
@@ -184,11 +198,34 @@ fun NeetTabScaffold(
                     scope.launch { registry.actions[index]?.invoke() }
                 },
             )
-        }
+        } }
     }
 }
 
 private val BarVerticalPadding = 10.dp
+
+/**
+ * v0.41.0: b22d6a5's MochiTabBar played Light when the collapsed (shrunk) bar was tapped to open it again. Mochi 0.7.1
+ * plays nothing there; this watches the bar's touches (never consumes) and plays it when a tap starts on the bar while
+ * it is more than half collapsed (MochiTabBarScrollBehavior.fraction, a Mochi internal like the ones above).
+ */
+private fun collapsedTapFeedback(
+    behavior: ui.feice.mochi.basic.MochiTabBarScrollBehavior,
+    feedback: ui.feice.mochi.haptic.MochiFeedback,
+): Modifier = Modifier.pointerInput(behavior, feedback) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        if (behavior.fraction.value <= 0.5f) return@awaitEachGesture
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if (!ch.pressed) {
+                feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Light)
+                break
+            }
+        }
+    }
+}
 
 /**
  * Guide targets for the tab bar (v0.9.0): "tab0".."tabN" = an equal share of the pill (the bar minus the round +),

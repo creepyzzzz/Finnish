@@ -26,7 +26,6 @@ import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.ios.iosColorScheme
 import ui.feice.mochi.ios.iosControlPalette
 import ui.feice.mochi.theme.LocalMochiControlPalette
-import ui.feice.mochi.theme.LocalMochiLiquidThumbs
 import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiMaterials
 import ui.feice.mochi.theme.MochiScrollEdge
@@ -190,8 +189,10 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
     com.finnish.app.ui.components.DayMelody.ignorePhone = settings.soundsIgnorePhone
     com.finnish.app.ui.components.DayMelody.melodyOn = settings.dayMelody
     val motion = androidx.compose.runtime.remember(settings.speed) { motionFor(settings.speed.factor) }
+    // v0.41.0: Mochi 0.7.1 dropped LocalMochiLiquidThumbs (its controls draw their own thumbs) and the theme's
+    // haptic spec: the old haptic system lives in the app (ui.feice.mochi.haptic), so the spec is provided here.
     CompositionLocalProvider(
-        LocalMochiLiquidThumbs provides true,
+        ui.feice.mochi.haptic.LocalMochiHapticSpec provides haptics,
         LocalMochiControlPalette provides iosControlPalette(isDark),
         LocalIosPalette provides palette,
         LocalAppColors provides app,
@@ -202,7 +203,6 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
             textStyles = sfTextStyles(settings.weight.shift),
             motionScheme = motion,
             materials = materials,
-            hapticSpec = haptics,
             content = content,
         )
     }

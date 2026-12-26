@@ -1,5 +1,6 @@
 package com.finnish.app.ui.syllabus
 
+import ui.feice.mochi.theme.feedback
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring

@@ -1,5 +1,6 @@
 package com.finnish.app.ui.syllabus
 
+import com.finnish.app.ui.components.show
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -86,6 +87,8 @@ fun ColumnsSheet(
     }
     val canAdd = columns.size < SyllabusRepository.MAX_COLUMNS
 
+    com.finnish.app.ui.components.SheetSnapFeedback(state)
+    com.finnish.app.ui.components.ReorderFeedback(reorder)
     MochiSheet(state = state) {
         MochiSheetScaffold(
             header = {
@@ -176,18 +179,19 @@ fun ColumnsSheet(
         onDismissRequest = { dialog = NoDialog },
         title = if (adding) "New column" else "Rename column",
         message = if (adding) "Added to ${subject.title}, at the end." else null,
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
             MochiDialogAction(
                 if (adding) "Add" else "Save",
                 MochiDialogActionRole.Primary,
                 enabled = draft.isNotBlank(),
             ) { commit() },
-        ),
+        )),
     ) {
+        val clearFb = com.finnish.app.ui.components.rememberClearButtonFeedback()
         MochiTextField(
             value = draft,
-            onValueChange = { draft = it.take(SyllabusRepository.MAX_COLUMN_NAME) },
+            onValueChange = clearFb.wrap(draft) { draft = it.take(SyllabusRepository.MAX_COLUMN_NAME) },
             placeholder = "e.g. Revision 3",
             maxLength = SyllabusRepository.MAX_COLUMN_NAME,
             selectAllOnFocus = !adding,
@@ -196,7 +200,7 @@ fun ColumnsSheet(
                 commit()
                 dialog = NoDialog
             }),
-            modifier = Modifier.focusRequester(focus),
+            modifier = Modifier.focusRequester(focus).then(clearFb.modifier),
         )
     }
     LaunchedEffect(dialog) {
@@ -213,7 +217,7 @@ fun ColumnsSheet(
         onDismissRequest = { deleting = NoDialog },
         title = "Delete “${victim?.name.orEmpty()}”?",
         message = "Its ticks on every ${subject.title} chapter will be removed too. This can’t be undone.",
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
             MochiDialogAction("Delete", MochiDialogActionRole.Destructive) {
                 val name = victim?.name
@@ -225,6 +229,6 @@ fun ColumnsSheet(
                     feedback = MochiFeedbackKind.None,
                 )
             },
-        ),
+        )),
     )
 }

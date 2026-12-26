@@ -1,5 +1,7 @@
 package com.finnish.app.ui.syllabus
 
+import ui.feice.mochi.theme.haptic
+import ui.feice.mochi.theme.feedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -192,10 +194,10 @@ fun EditOrderScreen(subject: Subject, toast: ui.feice.mochi.basic.MochiToastStat
         onDismissRequest = { confirmReset = false },
         title = "Reset ${subject.title} order?",
         message = "Chapters go back to NCERT order; ones you added go to the end of their class. Your ticks stay as they are.",
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
             MochiDialogAction("Reset", MochiDialogActionRole.Destructive) { vm.resetOrder(subject) },
-        ),
+        )),
     )
     ChapterRenameDialog(chapter = renaming?.let { id -> ui?.chapters?.firstOrNull { it.id == id } }, vm = vm, onDismiss = { renaming = null })
     ChapterDeleteDialog(chapter = deleting?.let { id -> ui?.chapters?.firstOrNull { it.id == id } }, vm = vm, toast = toast, onDismiss = { deleting = null })

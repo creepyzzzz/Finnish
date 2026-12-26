@@ -1,5 +1,7 @@
 package com.finnish.app.ui.settings
 
+import com.finnish.app.ui.components.show
+import ui.feice.mochi.theme.feedback
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -652,7 +654,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                         }
                         neetListSection("reset", footer = "Tasks, syllabus and app icon stay.") {
                             row(key = "reset") {
-                                Box(Modifier.barBlur()) { MochiListButton("Reset to Defaults", onClick = { confirmReset = true }, destructive = true) }
+                                Box(Modifier.barBlur()) { MochiListButton("Reset to Defaults", onClick = com.finnish.app.ui.components.destructiveClick { confirmReset = true }, destructive = true) }
                             }
                         }
                                     neetListSection("about", header = "About") {
@@ -669,10 +671,10 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
         onDismissRequest = { confirmReset = false },
         title = "Reset to defaults?",
         message = "Every setting goes back to how Finnish shipped. Your tasks, syllabus and app icon stay.",
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Reset", MochiDialogActionRole.Destructive) { c.reset() },
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
+        )),
     )
 }
 
@@ -717,7 +719,7 @@ private fun ExamDayRow(day: Int, onChange: (Int) -> Unit) {
         trailing = {
             ui.feice.mochi.picker.MochiDateField(
                 date = ui.feice.mochi.picker.MochiDate.ofEpochDay(day.toLong()),
-                onDateChange = { d -> onChange(d.epochDay.toInt()) },
+                onDateChange = com.finnish.app.ui.components.dateChange(ui.feice.mochi.picker.MochiDate.ofEpochDay(day.toLong())) { d -> onChange(d.epochDay.toInt()) },
                 min = ui.feice.mochi.picker.MochiDate.ofEpochDay(today.toEpochDay()),
                 max = ui.feice.mochi.picker.MochiDate.ofEpochDay(today.plusYears(3).toEpochDay()),
             )
@@ -946,7 +948,7 @@ private fun SwitchRow(
         leadingStyle = style,
         enabled = enabled,
         titleTrailing = info?.let { { InfoButton(it, title) } },
-        trailing = { MochiSwitch(checked = checked, onCheckedChange = if (enabled) onChange else null, enabled = enabled) },
+        trailing = { com.finnish.app.ui.components.SwitchWithFeedback(checked = checked, onCheckedChange = if (enabled) onChange else null, enabled = enabled) },
         modifier = Modifier.barBlur(),
     )
 }
@@ -956,15 +958,21 @@ private fun PickerRow(title: String, icon: ImageVector, color: Color, options: L
     val (lead, style) = leadingFor(icon, color)
     val items = remember(options) { options.toImmutableList() }
     // Mochi's list picker opens Mochi's iOS 26 menu from the value (press and slide works here too).
-    MochiListPickerRow(
-        title = title,
-        options = items,
-        selectedIndex = selected,
-        onSelect = onSelect,
-        leading = lead,
-        leadingStyle = style,
-        modifier = Modifier.barBlur(),
-    )
+    // v0.41.0: the menu's old sounds + haptics (hover ticks, long-press Rise, Settle on choose), see MochiOldFeedback.
+    com.finnish.app.ui.components.MenuFeedbackScope { menu ->
+        MochiListPickerRow(
+            title = title,
+            options = items,
+            selectedIndex = selected,
+            onSelect = { i ->
+                menu.chosen(null)
+                onSelect(i)
+            },
+            leading = lead,
+            leadingStyle = style,
+            modifier = Modifier.barBlur(),
+        )
+    }
 }
 
 /** Title + icon on the first line, a full-width segmented control under it (compact iOS 26 style). */
@@ -974,7 +982,7 @@ private fun SegmentRow(title: String, icon: ImageVector, color: Color, options: 
     Column(Modifier.fillMaxWidth().barBlur().padding(horizontal = MochiListDefaults.RowPadding, vertical = 10.dp)) {
         RowTitle(title, icon, color, null)
         Spacer(Modifier.height(8.dp))
-        MochiSegmentedControl(selectedIndex = selected, onSelect = onSelect, items = items, modifier = Modifier.fillMaxWidth())
+        com.finnish.app.ui.components.SegmentedWithFeedback(selectedIndex = selected, onSelect = onSelect, items = items, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -993,7 +1001,7 @@ private fun SliderRow(
     Column(Modifier.fillMaxWidth().barBlur().padding(horizontal = MochiListDefaults.RowPadding, vertical = 10.dp)) {
         RowTitle(title, icon, color, value, enabled)
         Spacer(Modifier.height(4.dp))
-        MochiSlider(value = current, onValueChange = onChange, valueRange = range, steps = steps, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        com.finnish.app.ui.components.SliderWithFeedback(value = current, onValueChange = onChange, valueRange = range, steps = steps, enabled = enabled, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -1005,7 +1013,7 @@ private fun StepperRow(title: String, icon: ImageVector, color: Color, value: St
     ) {
         Box(Modifier.weight(1f)) { RowTitle(title, icon, color, value) }
         Spacer(Modifier.width(12.dp))
-        MochiStepper(value = current, onValueChange = onChange, range = range, step = step, showValue = false)
+        com.finnish.app.ui.components.StepperWithFeedback(value = current, onValueChange = onChange, range = range, step = step, showValue = false)
     }
 }
 
@@ -1676,7 +1684,7 @@ private fun AccountPage(title: String = SettingsPage.Account.title) {
                         row(key = "auto") {
                             MochiListRow(
                                 title = "Auto Backup",
-                                trailing = { MochiSwitch(checked = auto, onCheckedChange = { v -> auto = v; com.finnish.app.data.backup.CloudBackup.setAuto(app, v) }) },
+                                trailing = { com.finnish.app.ui.components.SwitchWithFeedback(checked = auto, onCheckedChange = { v -> auto = v; com.finnish.app.data.backup.CloudBackup.setAuto(app, v) }) },
                                 modifier = Modifier.barBlur(),
                             )
                         }
@@ -1695,7 +1703,7 @@ private fun AccountPage(title: String = SettingsPage.Account.title) {
                     }
                     neetListSection("signout") {
                         row(key = "signout") {
-                            Box(Modifier.barBlur()) { MochiListButton("Sign Out", onClick = { if (idle) confirmSignOut = true }, destructive = true) }
+                            Box(Modifier.barBlur()) { MochiListButton("Sign Out", onClick = com.finnish.app.ui.components.destructiveClick { if (idle) confirmSignOut = true }, destructive = true) }
                         }
                     }
                 }
@@ -1707,7 +1715,7 @@ private fun AccountPage(title: String = SettingsPage.Account.title) {
         onDismissRequest = { confirmRestore = false },
         title = "Restore from the cloud?",
         message = "Tasks, syllabus and settings on this phone are replaced with your cloud copy. Finnish restarts.",
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Restore", MochiDialogActionRole.Destructive) {
                 confirmRestore = false
                 scope.launch {
@@ -1717,19 +1725,19 @@ private fun AccountPage(title: String = SettingsPage.Account.title) {
                 }
             },
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
+        )),
     )
     MochiConfirmationDialog(
         visible = confirmSignOut,
         onDismissRequest = { confirmSignOut = false },
         title = "Sign out?",
         message = "Backups stop on this phone. Your cloud copy stays, and your tasks here stay too.",
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Sign Out", MochiDialogActionRole.Destructive) {
                 confirmSignOut = false
                 scope.launch { com.finnish.app.data.backup.CloudBackup.signOut(app) }
             },
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
-        ),
+        )),
     )
 }

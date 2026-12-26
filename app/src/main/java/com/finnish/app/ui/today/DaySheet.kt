@@ -1,5 +1,6 @@
 package com.finnish.app.ui.today
 
+import ui.feice.mochi.theme.feedback
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
@@ -635,6 +636,8 @@ private fun MoveMenu(task: TaskUi, day: Long, today: LocalDate, vm: TodayViewMod
         if (day != tomorrow.toEpochDay()) add("Tomorrow" to tomorrow)
     }
     if (targets.isEmpty()) return
+    // v0.41.0: Mochi's old menu sounds + haptics (MochiOldFeedback.kt).
+    com.finnish.app.ui.components.MenuFeedbackScope { fb ->
     MochiIconDropdown(
         expanded = menu,
         onExpandedChange = { menu = it },
@@ -647,9 +650,13 @@ private fun MoveMenu(task: TaskUi, day: Long, today: LocalDate, vm: TodayViewMod
                 )
             }.toTypedArray(),
         ),
-        onItemClick = { menu = false },
+        onItemClick = { _ ->
+            fb.chosen(null)
+            menu = false
+        },
         modifier = Modifier.semantics { contentDescription = "$verb ${task.title}" },
     ) {
         SFIcon(if (past) SFIcons.DocOnDoc else SFIcons.ArrowTurnDownRight, tint = cs.primary, size = 18.dp)
+    }
     }
 }

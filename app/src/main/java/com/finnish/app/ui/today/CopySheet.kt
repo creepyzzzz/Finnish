@@ -1,5 +1,6 @@
 package com.finnish.app.ui.today
 
+import ui.feice.mochi.theme.feedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -93,6 +94,7 @@ fun CopySheetHost(state: CopySheetState, vm: TodayViewModel) {
     val sheet = rememberMochiSheetState()
     LaunchedEffect(state.requests) { if (state.requests > 0) sheet.show() }
     val from = state.fromDay ?: return
+    com.finnish.app.ui.components.SheetSnapFeedback(sheet)
     MochiSheet(state = sheet) {
         CopyContent(from = from, request = state.requests, vm = vm, onClose = { sheet.hide() })
     }
@@ -254,7 +256,7 @@ private fun CopyContent(from: Long, request: Int, vm: TodayViewModel, onClose: (
                         today.plusDays(1) -> "Tomorrow"
                         else -> "Next Week"
                     }
-                    MochiChip(label = label, selected = d == target, onClick = {
+                    MochiChip(label = label, selected = d == target, onClick = com.finnish.app.ui.components.chipClick {
                         target = d
                         calendar = false
                     })
@@ -262,7 +264,7 @@ private fun CopyContent(from: Long, request: Int, vm: TodayViewModel, onClose: (
                 MochiChip(
                     label = if (custom) target.format(ChipDate) else "Date",
                     selected = custom || calendar,
-                    onClick = { calendar = !calendar },
+                    onClick = com.finnish.app.ui.components.chipClick { calendar = !calendar },
                     leadingIcon = { SFIcon(SFIcons.Calendar, size = 16.dp) },
                     modifier = Modifier.semantics { contentDescription = if (custom) "Date ${target.format(ChipDate)}, change" else "Pick a date" },
                 )
@@ -272,10 +274,10 @@ private fun CopyContent(from: Long, request: Int, vm: TodayViewModel, onClose: (
                 enter = if (reduce) fadeIn() else expandVertically(spring(dampingRatio = 1f, stiffness = 500f)) + fadeIn(),
                 exit = if (reduce) fadeOut() else shrinkVertically(spring(dampingRatio = 1f, stiffness = 600f)) + fadeOut(),
             ) {
-                ui.feice.mochi.picker.MochiCalendar(
+                com.finnish.app.ui.components.CalendarWithFeedback(
                     selection = ui.feice.mochi.picker.MochiDateSelection.Single(MochiDate.ofEpochDay(target.toEpochDay())),
                     onSelectionChange = { sel ->
-                        val d = (sel as? ui.feice.mochi.picker.MochiDateSelection.Single)?.date ?: return@MochiCalendar
+                        val d = (sel as? ui.feice.mochi.picker.MochiDateSelection.Single)?.date ?: return@CalendarWithFeedback
                         if (d.epochDay != from) target = LocalDate.ofEpochDay(d.epochDay)
                     },
                     min = MochiDate.ofEpochDay(today.toEpochDay()),

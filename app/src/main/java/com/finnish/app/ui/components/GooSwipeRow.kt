@@ -131,7 +131,7 @@ fun GooSwipeRow(
     dividerInset: Dp = MochiListDefaults.RowPadding,
     actionWidth: Dp = 76.dp,
     background: Color = MochiListDefaults.colors().container,
-    hapticProfile: MochiHapticProfile = MochiHapticProfile.Inherit,
+    hapticProfile: MochiHapticProfile? = null, // v0.41.0: null = inherit (0.7.1 has no Inherit)
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current

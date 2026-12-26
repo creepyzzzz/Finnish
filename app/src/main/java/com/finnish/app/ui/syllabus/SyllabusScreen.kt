@@ -1,5 +1,8 @@
 package com.finnish.app.ui.syllabus
 
+import com.finnish.app.ui.components.show
+import ui.feice.mochi.theme.haptic
+import ui.feice.mochi.theme.feedback
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -237,6 +240,11 @@ fun SyllabusScreen(
     // v0.9.0: Mochi's grabbable scroll bar for the 79-row list (press and hold it, then drag), kept clear of the
     // top bar and the tab bar.
     val bottomBar = LocalMochiBottomBarInset.current
+    // v0.41.0: the scroll bar's grab plays Mochi's old Rise cue (0.7.1 sends a LongPress haptic at that moment);
+    // the list inside gets the normal haptics back.
+    val baseHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val riseHaptic = com.finnish.app.ui.components.rememberRiseOnLongPress(baseHaptic)
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides riseHaptic) {
     Box(
         Modifier
             .fillMaxSize()
@@ -248,6 +256,7 @@ fun SyllabusScreen(
             }
             .mochiScrollIndicator(listState, insets = androidx.compose.foundation.layout.PaddingValues(top = pinTop + 4.dp, bottom = bottomBar + 4.dp)),
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides baseHaptic) {
         ProvideBarBlur(extra = blurExtra) {
         MochiLazyLargeTitleScaffold(
             title = "Syllabus",
@@ -353,6 +362,8 @@ fun SyllabusScreen(
                     .padding(top = pinTop),
             )
         }
+        }
+    }
     }
 
     ColumnsSheet(state = columnsSheet, subject = subject, columns = columns, vm = vm, toast = toast)
@@ -423,7 +434,7 @@ private fun SubjectPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modi
                     } else MochiChip(
                         label = subject.title,
                         selected = index == selected,
-                        onClick = { onSelect(index) },
+                        onClick = com.finnish.app.ui.components.chipClick { onSelect(index) },
                         colors = MochiChipDefaults.colors().copy(
                             selectedContainer = subjectCol,
                             selectedContent = Color.Black,

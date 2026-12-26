@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-26
+
+### Changed
+- Mochi updated to 0.7.1 (c3a44e2): smoother lists, tab bar and glass; tab bar glass flicker fixed; cleaner top bar blur; release-build crash fixes; softer shadows.
+- Mochi 0.7.1 dropped its sound and vibration system, so Finnish now carries the old one (from b22d6a5, Apache-2.0) inside the app. Every Settings option for Sounds and Vibration works as before; switches, rows, tabs, sliders, menus, dialogs, toasts and sheets play the same cues.
+
+### Known gaps
+- Dialog buttons no longer tick when sliding between them; the Exam Day popup calendar lost its month/wheel ticks.
+
 ## [0.40.0] - 2026-12-25
 
 ### Changed

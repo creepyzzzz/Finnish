@@ -1,5 +1,7 @@
 package com.finnish.app.ui.syllabus
 
+import com.finnish.app.ui.components.show
+import ui.feice.mochi.theme.feedback
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,14 +67,15 @@ fun ChapterRenameDialog(chapter: ChapterRowUi?, vm: SyllabusViewModel, onDismiss
         onDismissRequest = onDismiss,
         title = "Rename Chapter",
         message = if (ncert != null) "Leave empty for the NCERT name." else null,
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
             MochiDialogAction("Save", MochiDialogActionRole.Primary, enabled = draft.isNotBlank() || ncert != null) { commit() },
-        ),
+        )),
     ) {
+        val clearFb = com.finnish.app.ui.components.rememberClearButtonFeedback()
         MochiTextField(
             value = draft,
-            onValueChange = { draft = it.replace("\n", " ").take(SyllabusRepository.MAX_CHAPTER_NAME) },
+            onValueChange = clearFb.wrap(draft) { draft = it.replace("\n", " ").take(SyllabusRepository.MAX_CHAPTER_NAME) },
             placeholder = ncert ?: "Chapter name",
             maxLength = SyllabusRepository.MAX_CHAPTER_NAME,
             selectAllOnFocus = true,
@@ -83,7 +86,7 @@ fun ChapterRenameDialog(chapter: ChapterRowUi?, vm: SyllabusViewModel, onDismiss
                     onDismiss()
                 }
             }),
-            modifier = Modifier.focusRequester(focus),
+            modifier = Modifier.focusRequester(focus).then(clearFb.modifier),
         )
     }
     LaunchedEffect(chapter?.id) {
@@ -102,7 +105,7 @@ fun ChapterDeleteDialog(chapter: ChapterRowUi?, vm: SyllabusViewModel, toast: Mo
         onDismissRequest = onDismiss,
         title = "Delete “${chapter?.title.orEmpty()}”?",
         message = "Its ticks go too. This can’t be undone.",
-        actions = persistentListOf(
+        actions = com.finnish.app.ui.components.feedbackActions(persistentListOf(
             MochiDialogAction("Cancel", MochiDialogActionRole.Cancel),
             MochiDialogAction("Delete", MochiDialogActionRole.Destructive) {
                 val c = chapter ?: return@MochiDialogAction
@@ -115,7 +118,7 @@ fun ChapterDeleteDialog(chapter: ChapterRowUi?, vm: SyllabusViewModel, toast: Mo
                 )
                 onDeleted()
             },
-        ),
+        )),
     )
 }
 
@@ -167,6 +170,7 @@ fun AddChapterSheet(
         state.hide()
     }
 
+    com.finnish.app.ui.components.SheetSnapFeedback(state)
     MochiSheet(state = state) {
         MochiSheetScaffold(
             header = {
@@ -190,14 +194,15 @@ fun AddChapterSheet(
         ) {
             Column {
                 MochiListSectionHeader(subject.title)
+                val clearFb = com.finnish.app.ui.components.rememberClearButtonFeedback()
                 MochiTextField(
                         value = name,
-                        onValueChange = { name = it.replace("\n", " ").take(SyllabusRepository.MAX_CHAPTER_NAME) },
+                        onValueChange = clearFb.wrap(name) { name = it.replace("\n", " ").take(SyllabusRepository.MAX_CHAPTER_NAME) },
                         placeholder = "e.g. Basic Maths",
                         maxLength = SyllabusRepository.MAX_CHAPTER_NAME,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { add() }),
-                        modifier = Modifier.focusRequester(focus),
+                        modifier = Modifier.focusRequester(focus).then(clearFb.modifier),
                     )
             }
             Column {

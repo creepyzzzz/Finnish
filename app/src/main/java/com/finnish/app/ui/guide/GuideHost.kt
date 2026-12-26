@@ -1,5 +1,7 @@
 package com.finnish.app.ui.guide
 
+import com.finnish.app.ui.components.show
+import ui.feice.mochi.theme.haptic
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import androidx.activity.compose.BackHandler

@@ -1,5 +1,6 @@
 package com.finnish.app.ui.settings
 
+import ui.feice.mochi.theme.feedback
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState

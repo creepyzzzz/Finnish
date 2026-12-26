@@ -1,5 +1,6 @@
 package com.finnish.app
 
+import ui.feice.mochi.theme.feedback
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -107,7 +108,16 @@ class QuickAddActivity : ComponentActivity() {
             val sound = remember(settings.sounds, settings.soundsIgnorePhone) {
                 if (settings.sounds) MochiSoundSpec(enabled = true, volumeScale = 0.85f, respectSystemSettings = !settings.soundsIgnorePhone) else MochiSoundSpec.Off
             }
-            CompositionLocalProvider(LocalDensity provides density, LocalSettings provides settings, LocalMochiSoundSpec provides sound) {
+            // v0.41.0: Compose's own haptics keep working under SystemHapticMute (installed below).
+            val view = androidx.compose.ui.platform.LocalView.current
+            val hostHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val haptic = remember(view, hostHaptic) { com.finnish.app.ui.components.UnmutedHapticFeedback(view, hostHaptic) }
+            CompositionLocalProvider(
+                LocalDensity provides density,
+                LocalSettings provides settings,
+                LocalMochiSoundSpec provides sound,
+                androidx.compose.ui.platform.LocalHapticFeedback provides haptic,
+            ) {
                 AppTheme(isDark = dark, settings = settings) {
                     QuickAddSheet(
                         onSave = { title, day ->
@@ -122,6 +132,8 @@ class QuickAddActivity : ComponentActivity() {
                 }
             }
         }
+        // v0.41.0: mute Mochi 0.7.1's built-in system haptics (the app plays Mochi's old feedback itself).
+        com.finnish.app.ui.components.SystemHapticMute.install(window)
     }
 }
 
@@ -246,8 +258,8 @@ private fun QuickAddSheet(onSave: (String, LocalDate) -> Unit, onDone: () -> Uni
             }
             Spacer(Modifier.heightIn(min = 10.dp))
             Row(Modifier.padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(MochiChipDefaults.Spacing)) {
-                MochiChip(label = "Today", selected = day == today, onClick = { day = today })
-                MochiChip(label = "Tomorrow", selected = day == today.plusDays(1), onClick = { day = today.plusDays(1) })
+                MochiChip(label = "Today", selected = day == today, onClick = com.finnish.app.ui.components.chipClick { day = today })
+                MochiChip(label = "Tomorrow", selected = day == today.plusDays(1), onClick = com.finnish.app.ui.components.chipClick { day = today.plusDays(1) })
             }
         }
     }

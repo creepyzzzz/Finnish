@@ -2,6 +2,7 @@
 
 package com.finnish.app.ui.components
 
+import ui.feice.mochi.theme.haptic
 import ui.feice.mochi.effect.glass.mochiBackdropSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
