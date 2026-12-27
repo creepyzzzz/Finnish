@@ -34,8 +34,8 @@ internal class CrumpleMesh(val model: FoldModel, rnd: PaperRandom, val nu: Int, 
     val triCount = 2 * (nu - 1) * (nv - 1)
     /** Grid vertex indices of each triangle (3 per triangle). */
     val tri = IntArray(triCount * 3)
-    /** Crease darkness of each facet once crushed (0..1). */
-    val dark = FloatArray(triCount)
+    /** v0.44.3: true where the triangle's index order winds against the sheet's (for consistent vertex normals). */
+    val flip = BooleanArray(triCount)
 
     private val wdx: Float
     private val wdy: Float
@@ -129,7 +129,12 @@ internal class CrumpleMesh(val model: FoldModel, rnd: PaperRandom, val nu: Int, 
                 tri[t * 3] = b; tri[t * 3 + 1] = c; tri[t * 3 + 2] = d; t++
             }
         }
-        for (i in 0 until triCount) dark[i] = rnd.next().let { it * it }
+        // Winding against the sheet (+z normal for (+x, +y) edges) from the flat grid.
+        for (i in 0 until triCount) {
+            val a0 = tri[i * 3]; val a1 = tri[i * 3 + 1]; val a2 = tri[i * 3 + 2]
+            val cr = (gx[a1] - gx[a0]) * (gy[a2] - gy[a0]) - (gy[a1] - gy[a0]) * (gx[a2] - gx[a0])
+            flip[i] = cr < 0f
+        }
         var x = rnd.signed(); var y = rnd.signed(); var z = rnd.signed()
         val l = sqrt(x * x + y * y + z * z).coerceAtLeast(1e-3f)
         wdx = x / l; wdy = y / l; wdz = z / l
@@ -160,6 +165,13 @@ internal class CrumpleMesh(val model: FoldModel, rnd: PaperRandom, val nu: Int, 
      */
     fun eval(pieceTr: FloatArray, c: Float, out: FloatArray) {
         val amp = model.ballR * 0.16f
+        // v0.44.3: the ball forms around the plane's origin (the point the physics flies and collides), not around the
+        // dart's centroid. Before, the drawn ball sat S * R * centroid (up to ~25 dp, swinging with the spin) away from
+        // the simulated one: on the phone it visibly hit the rim while the simulated ball went in. The whole mesh
+        // drifts onto the origin as it crushes (0 at c = 0, so the first crumpled frame is still the folded dart).
+        val cc = clamp01(c)
+        val shift = cc * cc * (3f - 2f * cc)
+        val ox = model.planeCx * shift; val oy = model.planeCy * shift; val oz = model.planeCz * shift
         for (k in 0 until vertexCount) {
             val o = piece[k] * 12
             val x = gx[k]; val y = gy[k]
@@ -170,9 +182,9 @@ internal class CrumpleMesh(val model: FoldModel, rnd: PaperRandom, val nu: Int, 
             val ck = clamp01((c - dl) / (1f - dl))
             val e = ck * ck * (3f - 2f * ck)
             val wr = 4f * ck * (1f - ck) * amp * (wrinkle[k] + 0.6f * sin(x * wf1 + wp1) * sin(y * wf2 + wp2))
-            out[k * 3] = px + (bx[k] - px) * e + wdx * wr
-            out[k * 3 + 1] = py + (by[k] - py) * e + wdy * wr
-            out[k * 3 + 2] = pz + (bz[k] - pz) * e + wdz * wr
+            out[k * 3] = px + (bx[k] - px) * e + wdx * wr - ox
+            out[k * 3 + 1] = py + (by[k] - py) * e + wdy * wr - oy
+            out[k * 3 + 2] = pz + (bz[k] - pz) * e + wdz * wr - oz
         }
     }
 

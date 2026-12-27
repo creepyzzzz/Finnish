@@ -141,7 +141,7 @@ class PaperPlane internal constructor(
     internal var atRest = false
     internal var snapshotStarted = false
     internal var snapshotDone = false
-    /** The sheet texture: paper + grain + the row's pixels in the band (sheet px x [texScale]). */
+    /** The sheet texture: plain paper + the row's pixels in the band (sheet px x [texScale]). */
     internal var sheet: Bitmap? = null
     internal var texScale = 1f
     internal var art: PlaneArt? = null
@@ -311,11 +311,8 @@ class PaperPlaneMoment {
         val bh = (h * ts).roundToInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val cv = NativeCanvas(bmp)
+        // v0.44.3: plain paper, one flat colour (the grain speckle is gone: Tariq wants a clean, plain sheet).
         cv.drawColor(paper.toArgb())
-        // Paper grain: fine seeded speckle, very faint (a real sheet is not a flat colour up close).
-        val grain = grainTile(if (dark) 0.05f else 0.035f)
-        val gp = Paint().apply { shader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
-        cv.drawRect(0f, 0f, bw.toFloat(), bh.toFloat(), gp)
         val bandTop = m.margin * ts
         val bandH = (h - 2f * m.margin) * ts
         if (row != null) {
@@ -332,18 +329,6 @@ class PaperPlaneMoment {
             cv.drawText(plane.title.take(80), 56f * density * ts, y, tp)
         }
         return bmp
-    }
-
-    private fun grainTile(strength: Float): Bitmap {
-        val n = 64
-        val px = IntArray(n * n)
-        val r = PaperRandom(0x51F00D)
-        for (i in px.indices) {
-            val v = r.next()
-            val a = (strength * 255f * v * v).roundToInt().coerceIn(0, 255)
-            px[i] = (a shl 24) or (if (dark) 0xFFFFFF else 0x000000)
-        }
-        return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
     }
 
     private fun maybeCollapsed(p: PaperPlane) {
@@ -861,8 +846,10 @@ fun PaperPlaneOverlay(moment: PaperPlaneMoment, toast: MochiToastState) {
 }
 
 /** v0.44.2 face light range: the face turned furthest from the light is this bright (paper stays paper-white). */
-private const val LightMin = 0.92f
+private const val LightMin = 0.95f
 private const val LightLevels = 32
+/** v0.44.3: each panel's fill grows by half this on screen, so coplanar panels overlap (no hairline seams). */
+private const val SeamPx = 1.6f
 private const val ShadowBlurMinDp = 3f
 private const val ShadowBlurMaxDp = 12f
 private const val ShadowBlurSteps = 12
@@ -905,12 +892,6 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
     private val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE; color = m.paper.toArgb() }
     private val texPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { style = Paint.Style.FILL_AND_STROKE }
     private val backPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE }
-    private val bleedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = if (m.dark) 26 else 18 }
-    /** v0.44.2: crease / edge hairline (screen-constant width, set per frame; never a dark band). */
-    private val creasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
-    }
-    private val creaseRgb = if (m.dark) 0xFFFFFF else 0x000000
     /** Opaque silhouette paint for the shadow layer (its softness and strength come from the layer). */
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
     /**
@@ -933,6 +914,10 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
     private val wz: FloatArray
     private val wxa: FloatArray
     private val wya: FloatArray
+    private val vnx: FloatArray
+    private val vny: FloatArray
+    private val vnz: FloatArray
+    private val vsh: FloatArray
     private val triDepth: FloatArray
     private val triOrder: IntArray
     private val verts: FloatArray
@@ -941,7 +926,7 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
     private val meshPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var meshShader: BitmapShader? = null
     private val triPath = android.graphics.Path()
-    private val triPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val triPaint = Paint()
 
     init {
         val w = model.w
@@ -972,10 +957,6 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
         hxx /= hl; hyy /= hl; hzz /= hl
         hx = hxx; hy = hyy; hz = hzz
         specFlat = (-hz).coerceAtLeast(0f).pow(40f)
-        val strokeModel = 1.1f // px at scale 1, covers the AA seams between coplanar panels
-        paperPaint.strokeWidth = strokeModel
-        texPaint.strokeWidth = strokeModel
-        backPaint.strokeWidth = strokeModel
         // Mesh: denser on newer phones (drawVertices is hardware-accelerated from Android 10).
         val nu = if (Build.VERSION.SDK_INT >= 29) 26 else 16
         val nv = (nu * h / w).roundToInt().coerceIn(6, 22)
@@ -986,6 +967,10 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
         wz = FloatArray(mesh.vertexCount)
         wxa = FloatArray(mesh.vertexCount)
         wya = FloatArray(mesh.vertexCount)
+        vnx = FloatArray(mesh.vertexCount)
+        vny = FloatArray(mesh.vertexCount)
+        vnz = FloatArray(mesh.vertexCount)
+        vsh = FloatArray(mesh.vertexCount)
         triDepth = FloatArray(mesh.triCount)
         triOrder = IntArray(mesh.triCount) { it }
         verts = FloatArray(mesh.triCount * 6)
@@ -1034,7 +1019,6 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
             })
         }
         texPaint.shader = texShader
-        bleedPaint.shader = texShader
         meshShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         meshPaint.shader = meshShader
     }
@@ -1112,19 +1096,19 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
             shade[i] = 1f + (sh - 1f) * lit
         }
         CrumpleMesh.sortFarFirst(depth, order, n)
-        // Creases show only where paper is really folded: each piece's edges get a line as the dart folds that move it
-        // start (the flap draws the shared crease), so the flat, not yet folded sheet is never pre-scored with lines.
-        for (k in 0 until model.stepCount) {
-            val span = model.folded[k] - model.rest[k]
-            foldProg[k] = if (FoldModel.isMargin(k) || abs(span) < 1e-3f) 0f else smoothstep(0.02f, 0.3f, (ang[k] - model.rest[k]) / span)
-        }
-        creaseA = ((if (m.dark) 0.16f else 0.13f) * lit * fade * 255f).roundToInt().coerceIn(0, 255)
-        creaseW = max(1f, 0.4f * d) / S.coerceAtLeast(0.05f)
+        // v0.44.3: no drawn lines at all (no crease hairlines): the folds read only through the shape and a faint
+        // light difference. Each panel's fill is grown by ~0.7 px on screen (a stroke of the same paint) so coplanar
+        // neighbours overlap instead of meeting edge to edge, where two anti-aliased edges let the page show through as
+        // a hairline seam (the grid of lines Tariq saw on the flat sheet).
+        val seam = SeamPx / S.coerceAtLeast(0.05f)
+        paperPaint.strokeWidth = seam; texPaint.strokeWidth = seam; backPaint.strokeWidth = seam
         val layer = plane.node?.takeIf { it.key == plane.key && it.recorded }?.layer
         val useLive = texShader == null
-        val alpha255 = (fade * 255f).roundToInt().coerceIn(0, 255)
+        // Fading: the panels are drawn opaque into one layer that fades as a whole (overlaps never double up).
+        val alpha255 = 255
         drawIntoCanvas { canvas ->
             val nc = canvas.nativeCanvas
+            val save = if (fade < 0.999f) nc.saveLayerAlpha(null, (fade * 255f).roundToInt().coerceIn(0, 255)) else -1
             for (q in 0 until n) {
                 val i = order[q]
                 val h = i * 9
@@ -1156,22 +1140,10 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
                 } else {
                     backPaint.color = scaleRgb(backArgb, shade[i], alpha255)
                     nc.drawPath(path, backPaint)
-                    if (!useLive) { bleedPaint.alpha = ((if (m.dark) 18 else 12) * fade).roundToInt(); nc.drawPath(path, bleedPaint) }
-                }
-                // Crisp crease: a hairline on the panel's edges, the same width on screen at any scale or tilt.
-                if (creaseA > 0) {
-                    var cp = 0f
-                    val mem = model.member[i]
-                    for (k in 0 until model.stepCount) if (mem and (1 shl k) != 0 && foldProg[k] > cp) cp = foldProg[k]
-                    val ca = (creaseA * cp).roundToInt()
-                    if (ca > 0) {
-                        creasePaint.strokeWidth = creaseW
-                        creasePaint.color = (ca shl 24) or creaseRgb
-                        nc.drawPath(path, creasePaint)
-                    }
                 }
                 nc.restore()
             }
+            if (save >= 0) nc.restoreToCount(save)
         }
     }
 
@@ -1181,9 +1153,6 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
      * delete or the end of an undo. Each margin crease that is currently closed (past 90 degrees) sends the piece
      * two layers further back (an outer z-fold panel, closed twice, ends behind its inner panel, as in real paper).
      */
-    private var creaseA = 0
-    private val foldProg = FloatArray(model.stepCount)
-    private var creaseW = 1f
 
     private fun marginBehind(member: Int): Float {
         if (member and FoldModel.MarginBits == 0) return 0f
@@ -1344,51 +1313,62 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
         CrumpleMesh.sortFarFirst(triDepth, triOrder, tc)
         val ts = plane.texScale
         val ok29 = Build.VERSION.SDK_INT >= 29
-        val alphaI = (fade * 255f).roundToInt().coerceIn(0, 255)
-        val back = backColor
+        // v0.44.3: smooth (per-vertex) light instead of flat-shaded facets. Each grid triangle used to get its own
+        // grey, so the 26 x 12 mesh showed as a pattern of rows, columns and diagonals while it crumpled. Now every
+        // vertex gets one light from the average of the faces around it, the grid's edges have the same colour on
+        // both sides, and the ball reads by its shape with soft light (no per-facet dark creases, no glints).
+        java.util.Arrays.fill(vnx, 0f); java.util.Arrays.fill(vny, 0f); java.util.Arrays.fill(vnz, 0f)
+        for (t in 0 until tc) {
+            val i0 = mesh.tri[t * 3]; val i1 = mesh.tri[t * 3 + 1]; val i2 = mesh.tri[t * 3 + 2]
+            val ux = wxa[i1] - wxa[i0]; val uy = wya[i1] - wya[i0]; val uz = wz[i1] - wz[i0]
+            val vx = wxa[i2] - wxa[i0]; val vy = wya[i2] - wya[i0]; val vz = wz[i2] - wz[i0]
+            // Area-weighted, consistently oriented (the grid's winding alternates per cell, so orient by the sheet).
+            var nx = uy * vz - uz * vy
+            var ny = uz * vx - ux * vz
+            var nz = ux * vy - uy * vx
+            if (mesh.flip[t]) { nx = -nx; ny = -ny; nz = -nz }
+            vnx[i0] += nx; vny[i0] += ny; vnz[i0] += nz
+            vnx[i1] += nx; vny[i1] += ny; vnz[i1] += nz
+            vnx[i2] += nx; vny[i2] += ny; vnz[i2] += nz
+        }
+        val contrast = smoothstep(0.2f, 0.85f, c)
+        for (v in 0 until mesh.vertexCount) {
+            var nx = vnx[v]; var ny = vny[v]; var nz = vnz[v]
+            val nl = sqrt(nx * nx + ny * ny + nz * nz)
+            var sh = 1f
+            if (nl > 1e-9f) {
+                nx /= nl; ny /= nl; nz /= nl
+                val isBack = nz > 0f
+                if (isBack) { nx = -nx; ny = -ny; nz = -nz }
+                val diff = (nx * lx + ny * ly + nz * lz).coerceAtLeast(0f)
+                sh = mix(LightMin + (1f - LightMin) * diff / 0.76f, 0.82f + 0.22f * diff, contrast)
+                if (isBack) sh *= if (m.dark) 0.97f else 0.99f
+            }
+            vsh[v] = sh.coerceIn(0f, 1f)
+        }
+        val save = if (fade < 0.999f) drawContext.canvas.nativeCanvas.saveLayerAlpha(null, (fade * 255f).roundToInt().coerceIn(0, 255)) else -1
         var q = 0
         for (oi in 0 until tc) {
             val t = triOrder[oi]
             val i0 = mesh.tri[t * 3]; val i1 = mesh.tri[t * 3 + 1]; val i2 = mesh.tri[t * 3 + 2]
-            // World normal of the facet (flat shading: the crumpled look is in the facets).
-            val ux = wxa[i1] - wxa[i0]; val uy = wya[i1] - wya[i0]; val uz = wz[i1] - wz[i0]
-            val vx = wxa[i2] - wxa[i0]; val vy = wya[i2] - wya[i0]; val vz = wz[i2] - wz[i0]
-            var nx = uy * vz - uz * vy
-            var ny = uz * vx - ux * vz
-            var nz = ux * vy - uy * vx
-            val nl = sqrt(nx * nx + ny * ny + nz * nz)
-            var sh = 1f
-            var isBack = false
-            if (nl > 1e-6f) {
-                nx /= nl; ny /= nl; nz /= nl
-                // Face the viewer (either side of the paper can).
-                if (nz > 0f) { nx = -nx; ny = -ny; nz = -nz; isBack = true }
-                val diff = (nx * lx + ny * ly + nz * lz).coerceAtLeast(0f)
-                // v0.44.2: softer facets while it is still mostly a dart (c small), full crumple contrast as a ball.
-                sh = mix(0.86f + 0.18f * diff, 0.62f + 0.48f * diff, smoothstep(0.15f, 0.7f, c))
-            }
-            sh *= 1f - 0.26f * mesh.dark[t] * c * c
-            if (isBack) sh *= if (m.dark) 0.94f else 0.97f
-            val sp = if (nl > 1e-6f) ((nx * hx + ny * hy + nz * hz).coerceAtLeast(0f).pow(30f)) * 0.25f * c else 0f
             if (ok29) {
-                val g = (sh.coerceIn(0f, 1f) * 255f).roundToInt()
-                val col = (alphaI shl 24) or (g shl 16) or (g shl 8) or g
                 for (k in 0 until 3) {
                     val vi = mesh.tri[t * 3 + k]
                     verts[q * 2] = sx[vi]; verts[q * 2 + 1] = sy[vi]
                     texs[q * 2] = mesh.tu[vi] * ts; texs[q * 2 + 1] = mesh.tv[vi] * ts
-                    colors[q] = col
+                    val g = (vsh[vi] * 255f).roundToInt()
+                    colors[q] = (0xFF shl 24) or (g shl 16) or (g shl 8) or g
                     q++
                 }
             } else {
-                // Android 9 and below: flat-shaded facets (drawVertices is not hardware-accelerated there).
+                // Android 9 and below: one colour per facet (the average of its corners), no anti-aliasing inside the
+                // sheet (AA edges between facets would show as seams).
                 triPath.rewind()
                 triPath.moveTo(sx[i0], sy[i0]); triPath.lineTo(sx[i1], sy[i1]); triPath.lineTo(sx[i2], sy[i2]); triPath.close()
-                val base = if (isBack) back else m.paper
-                val r = (base.red * sh + sp).coerceIn(0f, 1f)
-                val gg = (base.green * sh + sp).coerceIn(0f, 1f)
-                val bb = (base.blue * sh + sp).coerceIn(0f, 1f)
-                triPaint.color = android.graphics.Color.argb(alphaI, (r * 255f).roundToInt(), (gg * 255f).roundToInt(), (bb * 255f).roundToInt())
+                val sh = (vsh[i0] + vsh[i1] + vsh[i2]) / 3f
+                val base = m.paper
+                triPaint.color = android.graphics.Color.argb(255, (base.red * sh * 255f).roundToInt().coerceIn(0, 255),
+                    (base.green * sh * 255f).roundToInt().coerceIn(0, 255), (base.blue * sh * 255f).roundToInt().coerceIn(0, 255))
                 drawIntoCanvas { it.nativeCanvas.drawPath(triPath, triPaint) }
             }
         }
@@ -1399,5 +1379,6 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
                 )
             }
         }
+        if (save >= 0) drawContext.canvas.nativeCanvas.restoreToCount(save)
     }
 }

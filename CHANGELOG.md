@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.44.3] - 2026-12-27
+
+### Fixed
+- Paper Plane: the crumpled ball now always drops into the recycle bin. It used to hit the rim and fall off on the phone: the drawn ball sat up to ~10 dp away from where the physics flew it (the paper crumpled around the dart's centre, not the point that was aimed), and a second delete could pull the bin into the first delete's undo message while the next ball was in the air. The ball now forms exactly where it is aimed, the bin stays put while any paper is folding or flying at it, the throw is aimed at the centre of the bin's mouth with a drop steep enough to clear both rims, a tiny in-flight correction keeps it on the centre, and the rim can only ever tip a ball inward.
+- Paper Plane: plain paper with no lines. The crease lines are gone, the hairline seams between the folded pieces (the grid of thin vertical and horizontal lines) are gone, the faint grain is gone, and the crumpled ball is lit smoothly instead of facet by facet. The sheet reads as one clean white page; the folds show only through its shape and a very soft light.
+
 ## [0.44.2] - 2026-12-27
 
 ### Fixed

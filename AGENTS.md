@@ -1809,3 +1809,48 @@ plot.py, compare.py, run.sh).
   screenshot` returned stale frames here; `adb screencap | base64` (tools `shot.sh`) is reliable; `launch-app` without
   `--detach` closes the app when its watcher is killed.
 
+
+## v0.44.3 changes (27 Dec 2026)
+
+versionCode 55, DB v6 (no schema change). Tariq on the phone: "the paper hits the recycle bin and falls down" and
+"lines like columns and rows on the paper, make it plain".
+- Miss (causes): (1) `CrumpleMesh` built the ball around the finished dart's centroid (`model.planeC*`), but the
+  physics flies/collides the plane's ORIGIN: the drawn ball was S*R*planeC away from the simulated one (up to 10 dp
+  at the rim in the sweep, swinging with the spin) -> visibly hit the rim / landed off-centre. Now `eval` shifts the
+  whole mesh by planeC * smoothstep(c) (0 at c = 0, so the first crumpled frame is still the dart; the ball is centred
+  on the origin at c = 1). (2) `BinSim` is shared: an older delete's `toastShown()` put it in mode 2 (into the ring)
+  while the next plane folded/flew, and `show()` only ran when invisible -> the next ball aimed at an empty spot.
+  Now `bin.claimed` (set every step by a plane in Folding after 0.10 s or in Flight before entering; consumed by
+  `BinSim.step`) holds the bin at rest, full size, and revives mode 0 -> 1. (3) Aim: the solve targeted the centre a
+  radius ABOVE the rim, apex fixed 36 dp; low rows on tall screens climbed almost vertically beside the wall.
+- Aim (PaperSim): `solveFor` targets the ball centre through the rim plane at the mouth centre; `chooseApex` raises the
+  apex (8 dp steps, from the last choice, capped by the window top) until `clearance()` (same integrator and crumple
+  schedule) clears both lip circles (ball collision radius + 1.5 dp) and the outer wall on the climb by
+  `AimMarginDp` = 6 dp (best effort; >= 4.3 dp in the sweep); re-chosen at launch from the real launch point.
+  `hoverY` capped at binBottom + 260 dp (the dart drifts up to launch). `guide()`: each flight step predicts the
+  rim-plane crossing with the current state and steers vx by at most `GuideAccelDp` = 180 dp/s^2 (max total 21 dp/s
+  in the sweep). Lip contact now only deflects inward (vx toward the centre >= 70 dp/s; outside the lip: hop 110 dp/s).
+  Z reaches the page sooner (0.26 s) so perspective adds no offset at the rim. The miss/fade path stays as a safety
+  but never runs in the sweep (`lipHits`, `missed`, `entered`, `aimClearance`, `guided` exposed for the harness).
+- Sweep (`work/plane-harness/Sweep.kt`, `sweep.sh` -> `work/plane-graphs/aim-sweep.txt`): widths 360/393/412/480 dp
+  x heights 640/780/873/915 dp x densities 2.0-3.5 x 60/90/120 Hz x Normal/4x x Today/Day-sheet widths x rows at
+  10..95 % of the height x row heights 44/56/88 dp (font scale) x 2 seeds = 20 736 deletes, plus 84 second deletes
+  while the first toast tucks the bin: 100 % in through the mouth, 0 lip contacts, 0 miss fallbacks.
+- Lines (causes): crease hairlines (`creasePaint`, whole piece outlines once any of the piece's folds started, so the
+  sheet got lines along uncut-yet creases); AA seams where coplanar panels meet edge to edge (each panel's AA edge lets
+  the page through: hairlines along every crease cut, vertical/horizontal/diagonal; the 1.1 model-px stroke shrank to
+  ~0.4 px at launch scale); per-facet flat shading of the 26 x 12 crumple grid (rows, columns and diagonals of slightly
+  different greys); translucent strokes/bleed doubling where pieces overlap during fades; the grain tile.
+  Fixes: no crease lines, no bleed, no grain (plain paper colour + the row's pixels); fills grown by a stroke of the
+  same paint `SeamPx` = 1.6 px / S on screen; fading draws opaque into one `saveLayerAlpha`; mesh lit per VERTEX
+  (area-weighted normals, `CrumpleMesh.flip` orients the alternating grid winding; contrast 0.95..1 as a dart -> 0.82..1.04
+  as a ball, no per-facet dark creases or glints); API < 29 facets non-AA with their corners' average light;
+  `LightMin` 0.92 -> 0.95.
+- Emulator check (Limrun Android 15, wm size 1080x2400 @ 420 dpi = 411x914 dp, release build of this code, Paper
+  Plane speed 4x): Today deletes from a high, a middle and a low row (the low one while the previous undo toast was
+  still up: bin held at rest, came back out, ball in) and Day-sheet deletes from high, middle and low rows: all six
+  balls dropped through the mouth into the bin; full-res frames show a plain white sheet with no lines while flat,
+  folding, as a dart and crumpling. Frames: project workspace `work/paperplane-frames/10-*` .. `17-*`. Instance
+  deleted before the final release build. Note: an `adb-shell` call times out at 30 s; for longer recordings write a
+  script to /sdcard and start it with nohup; pull files in 2 MB base64 chunks (dd skip) with a size check per chunk.
+- Not checked: a real 120 Hz phone, API < 29 (facet fallback), dark mode with the new mesh light.

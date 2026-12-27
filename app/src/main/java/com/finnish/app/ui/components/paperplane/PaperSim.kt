@@ -55,6 +55,13 @@ internal class BinSim(val d: Float) {
     var ringScale = 0.4f
     var ringAlpha = 1f
     var appearT = 0f
+    /**
+     * v0.44.3: a plane is folding or flying at the bin this step (set by [PlaneSim.step], cleared by [step]). While
+     * claimed the bin stays at rest, full size, whatever an older plane's toast wants (before v0.44.3 an older
+     * delete's toast pulled the bin into its ring while the next ball was in the air: the ball hit the moving rim).
+     */
+    var claimed = false
+    private var claimedNow = false
 
     fun show(now: Boolean) {
         if (!visible) {
@@ -78,28 +85,30 @@ internal class BinSim(val d: Float) {
     fun step(h: Float) {
         if (!visible) return
         appearT += h
+        claimedNow = claimed
+        claimed = false
         val tx: Float
         val ty: Float
         val ts: Float
         val ta: Float
-        when (mode) {
+        when (if (claimedNow) 1 else mode) {
             1, 3 -> { tx = restX; ty = restY; ts = 1f; ta = 1f }
             2 -> { tx = ringX; ty = ringY; ts = ringScale; ta = ringAlpha }
             else -> { tx = s[X]; ty = s[Y]; ts = 0f; ta = 0f }
         }
         // v0.44.2: tracked (jerk-limited): a new place (the ring, back out) never kicks the bin with a force step.
-        val posW = omegaOf(if (mode == 2) 0.30f else 0.32f)
+        val posW = omegaOf(if (mode == 2 && !claimedNow) 0.30f else 0.32f)
         val posF = omegaOf(0.16f)
         trackStep(s, X, VX, f, X, N + X, tx, posW, 0.9f, posF, h)
         trackStep(s, Y, VY, f, Y, N + Y, ty, posW, 0.9f, posF, h)
         // Scale in on a lively spring (a little overshoot), out on a firm one.
-        trackStep(s, S, SV, f, S, N + S, ts, omegaOf(if (mode == 0) 0.24f else 0.36f), if (mode == 1) 0.62f else 0.9f, omegaOf(0.12f), h)
+        trackStep(s, S, SV, f, S, N + S, ts, omegaOf(if (mode == 0 && !claimedNow) 0.24f else 0.36f), if (mode == 1 || claimedNow) 0.62f else 0.9f, omegaOf(0.12f), h)
         trackStep(s, A, AV, f, A, N + A, ta, omegaOf(0.2f), 1f, omegaOf(0.1f), h)
         // Squash and jiggle: stiff, lightly damped (a glass vessel on a soft table), excited by impacts.
         springStep(s, SQ, SQV, 1f, omegaOf(0.16f), 0.32f, h)
         springStep(s, J, JV, 0f, omegaOf(0.2f), 0.28f, h)
         springStep(s, G, GV, 0f, omegaOf(0.9f), 1f, h)
-        if (mode == 0 && s[S] < 0.01f && abs(s[SV]) < 0.05f) visible = false
+        if (mode == 0 && !claimedNow && s[S] < 0.01f && abs(s[SV]) < 0.05f) visible = false
     }
 
     fun impact(speed: Float, dx: Float) {
@@ -234,7 +243,9 @@ internal class PlaneSim(
         hoverX = (bin.restX + side * reach).coerceIn(margin, screenW - margin)
         val half = foldScale * model.w / 2f + 10f * d
         foldX = if (half * 2f >= screenW) screenW / 2f else mix(rowLeft + homeDx, screenW / 2f, 0.5f).coerceIn(half, screenW - half)
-        hoverY = (rowTop + homeDy - 24f * d).coerceIn(binBottom + 150f * d, max(binBottom + 150f * d, screenH - 220f * d))
+        // v0.44.3: no lower than ~260 dp under the bin: a longer climb from the bottom of a tall screen goes up almost
+        // vertically beside the bin's wall and cannot clear the rim with room (the dart drifts up to launch instead).
+        hoverY = (rowTop + homeDy - 24f * d).coerceIn(binBottom + 150f * d, max(binBottom + 150f * d, min(screenH - 220f * d, binBottom + 260f * d)))
         s.copyInto(p)
         seedAll()
     }
@@ -262,6 +273,11 @@ internal class PlaneSim(
         val h = SimH
         t += h
         phaseT += h
+        if (phase == PlanePhase.Folding && t > 0.10f || phase == PlanePhase.Flight && !entered) {
+            if (!bin.visible) bin.show(true)
+            if (bin.mode == 0) bin.mode = 1
+            bin.claimed = true
+        }
         when (phase) {
             PlanePhase.Folding -> stepFolding(h)
             PlanePhase.Flight -> stepFlight(h)
@@ -411,6 +427,7 @@ internal class PlaneSim(
         // The hold path keeps the plane's own acceleration (decaying with the blend), so the hand-off is C2.
         ha0x = (s[VX] - p[VX]) / SimH; ha0y = (s[VY] - p[VY]) / SimH
         var gx = s[X]; var gy = s[Y]
+        if (forward) apexDp = -1f
         repeat(4) {
             if (forward) solveDelete(gx, gy) else solveReturn(gx, gy)
             strokeGap(gx, gy, lvx, lvy, gap)
@@ -491,32 +508,86 @@ internal class PlaneSim(
 
     private val so = FloatArray(4)
     private val so2 = FloatArray(4)
-    /** Apex above the rim for this throw (dp), raised once if [ApexDp] would graze the bin on the way up. */
+    /** Apex above the rim for this throw (dp), raised until the arc clears both lips with room ([chooseApex]). */
     private var apexDp = -1f
+    private var lastApex = -1f
+    /** Harness: the chosen throw's predicted lip clearance (px, beyond touching). */
+    var aimClearance = 0f
+        private set
+
+    /** Collision radius of the ball at launch scale (as [collideBin] uses it) plus the lip's own radius. */
+    private fun lipReach() = model.ballR * launchScale * 0.9f + 1.5f * d
 
     /**
-     * The throw's apex: [ApexDp] above the rim, unless the ball would then rise past the bin's outer wall too close
-     * to clear its lip (a long throw from low on the screen climbs almost straight up). Then the apex is raised (a
-     * higher, longer arc) until the rising ball passes the lip with room to spare. Chosen once per throw.
+     * v0.44.3: how close a throw (same integrator and crumple schedule as the flight) comes to touching the bin
+     * before it is inside: the distance to each lip circle, and to the outer wall while it climbs beside the bin,
+     * minus the contact distance. Positive = clean. Ends once the ball is a radius below the rim, inside the mouth.
+     */
+    private fun clearance(x0: Float, y0: Float, vx: Float, vy: Float): Float {
+        sh[0] = vx; sh[1] = vy; sh[2] = x0; sh[3] = y0
+        sh[4] = 0f; sh[5] = 0f; sh[6] = 0f; sh[7] = 0f
+        val cx = bin.restX; val rimY = bin.restY
+        val lipX = bin.topW / 2f
+        val reach = lipReach()
+        val r = model.ballR * launchScale
+        var tt = 0f
+        var best = Float.MAX_VALUE
+        val dt = SimH / Sub
+        var steps = 0
+        while (steps < 2400) {
+            if (tt > CrumpleDelay) trackStep(sh, 4, 5, sh, 6, 7, 1f, omegaOf(CrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
+            flightSub(sh, dt, clamp01(sh[4]))
+            tt += dt
+            val x = sh[2]; val y = sh[3]
+            if (tt > StrokeT) {
+                for (side in 0..1) {
+                    val lx = cx + (if (side == 0) -lipX else lipX)
+                    val dd = sqrt((x - lx) * (x - lx) + (y - rimY) * (y - rimY)) - reach
+                    if (dd < best) best = dd
+                }
+                if (sh[1] < 0f && y > rimY) {
+                    val side = abs(x - cx) - lipX - r
+                    if (side < best) best = side
+                }
+            }
+            if (sh[1] > 0f && y > rimY + r) {
+                // Below the rim: it must be inside the mouth.
+                if (abs(x - cx) > lipX - reach) best = min(best, lipX - reach - abs(x - cx))
+                break
+            }
+            steps++
+        }
+        return best
+    }
+
+    /**
+     * The throw's apex: from [ApexDp] above the rim, raised (a higher arc = a steeper drop) until the solved throw
+     * clears both lips and the outer wall by [AimMarginDp]. Capped by the top of the window (the most clearance
+     * there wins). Chosen at launch, from the real launch point.
      */
     private fun chooseApex(x0: Float, y0: Float) {
         val r = model.ballR * launchScale
-        val clear = bin.topW / 2f + r + 6f * d
-        val top = r + 8f * d
-        var a = ApexDp
+        val top = r + 6f * d
+        val maxA = ((bin.restY - r - top) / d).coerceAtLeast(ApexDp)
+        // From the last choice (the aim's, re-checked at launch from the real launch point): one or two passes.
+        var a = if (lastApex > 0f) max(ApexDp, lastApex - 8f) else ApexDp
+        var bestA = a
+        var bestC = -Float.MAX_VALUE
+        warmDelete = lastApex > 0f
         while (true) {
             apexDp = a
             solveFor(x0, y0)
-            shoot(x0, y0, lvx, lvy, bin.restY - r, CrumpleDelay, so, yUp = bin.restY)
-            val xUp = so[3]
-            val ok = xUp.isNaN() || abs(xUp - bin.restX) >= clear
-            if (ok || bin.restY - r - (a + 14f) * d < top || a >= 220f) break
-            a += 14f
-            warmDelete = false
+            val c = clearance(x0, y0, lvx, lvy)
+            if (c > bestC) { bestC = c; bestA = a }
+            if (c >= AimMarginDp * d || a >= maxA) break
+            a = min(a + 8f, maxA)
         }
+        aimClearance = bestC
+        lastApex = bestA
+        if (apexDp != bestA) { apexDp = bestA; solveFor(x0, y0) }
     }
 
-    /** Newton on (vx, vy) so the ball tops out [apexDp] above the rim and drops through the opening's centre. */
+    /** Newton on (vx, vy) so the ball tops out [apexDp] above the rim and its centre drops through the mouth's centre. */
     private fun solveDelete(x0: Float, y0: Float) {
         if (apexDp < 0f) chooseApex(x0, y0) else solveFor(x0, y0)
     }
@@ -525,7 +596,8 @@ internal class PlaneSim(
 
     private fun solveFor(x0: Float, y0: Float) {
         val r = model.ballR * launchScale
-        val yLine = bin.restY - r
+        // v0.44.3: aim the ball's centre at the mouth's centre (the rim plane), not a radius above it.
+        val yLine = bin.restY
         val apexY = min(bin.restY - r - apexDp * d, y0 - 40f * d)
         val targetX = bin.restX
         // Drag-free guess, or (v0.44.2) the last solution: the aim re-solves every step from a nearby point and the
@@ -536,11 +608,11 @@ internal class PlaneSim(
         var vx = (targetX - x0) / (tUp + tDown)
         if (warmDelete) { vx = lvx; vy = lvy }
         warmDelete = true
-        repeat(8) {
+        repeat(10) {
             shoot(x0, y0, vx, vy, yLine, CrumpleDelay, so)
             val e0 = so[0] - apexY
             val e1 = (if (so[1].isNaN()) x0 else so[1]) - targetX
-            if (abs(e0) < 0.3f && abs(e1) < 0.3f) { predicted = so[2]; lvx = vx; lvy = vy; return }
+            if (abs(e0) < 0.2f && abs(e1) < 0.2f) { predicted = so[2]; lvx = vx; lvy = vy; return }
             val hx = 2f * d
             val hy = 2f * d
             shoot(x0, y0, vx + hx, vy, yLine, CrumpleDelay, so2)
@@ -560,6 +632,38 @@ internal class PlaneSim(
         lvx = vx; lvy = vy
     }
 
+    /**
+     * v0.44.3 in-flight correction: predicts (same integrator, the crumple as it is now) where the ball's centre will
+     * come down through the rim plane and, if that is off the mouth's centre (the bin moved, or rounding), steers the
+     * horizontal velocity toward it with a small bounded acceleration (invisible; ~0 when nothing moved).
+     */
+    private fun guide(h: Float) {
+        if (entered || missed || stroking) return
+        val rimY = bin.restY
+        if (s[Y] > rimY && s[VY] > 0f) return
+        sh[0] = s[VX]; sh[1] = s[VY]; sh[2] = s[X]; sh[3] = s[Y]
+        val c = clamp01(s[C])
+        val dt = SimH / Sub
+        var tt = 0f
+        var steps = 0
+        while (steps < 1200) {
+            flightSub(sh, dt, c)
+            tt += dt
+            if (sh[1] > 0f && sh[3] >= rimY) break
+            steps++
+        }
+        if (steps >= 1200 || tt < 0.02f) return
+        val e = bin.restX - sh[2]
+        if (abs(e) < 0.25f) return
+        val dv = (e / tt).coerceIn(-GuideAccelDp * d * h, GuideAccelDp * d * h)
+        s[VX] += dv
+        guided += abs(dv)
+    }
+
+    /** Harness: total in-flight correction (px/s). */
+    var guided = 0f
+        private set
+
     private fun stepFlight(h: Float) {
         // Crumple: starts a beat after launch, like a hand closing on it mid-air; the crush gives it a twist, spun up
         // smoothly over [TwistT] (v0.44.2: was one kick, an angular-velocity step).
@@ -578,8 +682,10 @@ internal class PlaneSim(
             flightSub(sh, dt, clamp01(s[C]))
             s[VX] = sh[0]; s[VY] = sh[1]; s[X] = sh[2]; s[Y] = sh[3]
         }
-        // Into the plane of the page (the bin's depth) and down to the ball's scale.
-        trk(Z, VZ, 0f, 0.36f, 1f, h, 0.2f)
+        guide(h)
+        // Into the plane of the page (the bin's depth) and down to the ball's scale (v0.44.3: sooner, so the drawn
+        // ball has no perspective offset from the simulated one by the time it reaches the rim).
+        trk(Z, VZ, 0f, 0.26f, 1f, h, 0.14f)
         trk(S, SV, launchScale, 0.3f, 1f, h)
         // Attitude: nose follows the path (weathervane) and banks into the turn until the crumple takes over. During
         // the stroke the nose follows the throw (the ghost) and the stiffness hands over from the aim's.
@@ -602,7 +708,11 @@ internal class PlaneSim(
         }
     }
 
-    private var missed = false
+    /** Harness counters: lip contacts, and whether the miss fallback ran (should never). */
+    var lipHits = 0
+        private set
+    var missed = false
+        private set
 
     /** Orientation target from the velocity (nose along the path, banked into the turn, a small seeded wobble). */
     private fun flightAttitude(h: Float, amount: Float, vx: Float, vy: Float, wob: Float, w: Float, zeta: Float) {
@@ -726,7 +836,13 @@ internal class PlaneSim(
             if (dist < minD && dist > 1e-3f) {
                 val nx = ddx / dist; val ny = ddy / dist
                 s[X] = lx + nx * minD; s[Y] = rimY + ny * minD
+                lipHits++
                 bounce(nx, ny, 0.35f, 0.2f)
+                // v0.44.3: the rim only ever turns the ball inward (a ball clipping the lip rolls in, never off).
+                val inward = if (side == 0) 1f else -1f
+                val minIn = 70f * d
+                if (s[VX] * inward < minIn) s[VX] = inward * max(abs(s[VX]) * 0.5f, minIn)
+                if (abs(s[X] - cx) > bin.topW / 2f * bs - 2f * d && s[VY] > -110f * d) s[VY] = -110f * d
             }
         }
         // Only a ball that came down through the opening is inside (walls and floor); one beside the bin is not.
@@ -767,7 +883,8 @@ internal class PlaneSim(
         if (settleT > 0.07f || (ballInside && t - launchAt > predicted + 0.9f)) settle()
     }
 
-    private var entered = false
+    var entered = false
+        private set
 
     private fun bounce(nx: Float, ny: Float, e: Float, mu: Float) {
         val vn = s[VX] * nx + s[VY] * ny
@@ -1053,6 +1170,10 @@ internal class PlaneSim(
         const val PlaneDp = 128f
         /** Apex of the throw above the bin's rim (dp, from the ball's centre). */
         const val ApexDp = 36f
+        /** v0.44.3: the solved throw clears both lips (and the outer wall) by at least this (dp). */
+        const val AimMarginDp = 6f
+        /** v0.44.3: largest in-flight steering acceleration (dp/s^2), ~4 % of gravity. */
+        const val GuideAccelDp = 180f
         const val CrumpleDelay = 0.06f
         const val CrumpleResp = 0.27f
         const val CrumpleZeta = 0.92f
