@@ -158,6 +158,12 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     drop.density = density.density
                     drop.hapticsOn = settings.vibration
                 }
+                // v0.42.0: Return in the inline subtask field sends the typed glyphs into the new row (WordsLand.kt).
+                val words = remember { com.finnish.app.ui.components.WordsLandMoment() }
+                SideEffect {
+                    words.enabled = settings.wordsLand && !dayDoneReduce
+                    words.speed = settings.speed.factor
+                }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion
                     confetti.amount = settings.confettiAmount / 100f
@@ -275,6 +281,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     LocalConfetti provides confetti,
                     com.finnish.app.ui.components.LocalDayDone provides dayDone,
                     com.finnish.app.ui.components.LocalDrop provides drop,
+                    com.finnish.app.ui.components.LocalWordsLand provides words,
                     com.finnish.app.ui.components.LocalDayTurn provides dayTurn,
                     LocalAddSheet provides addSheet,
                     com.finnish.app.ui.today.LocalDaySheet provides daySheet,
@@ -364,6 +371,8 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     )
                     // v0.20.0: the drop flies above the sheet and its scrim (below the toasts, no touches).
                     com.finnish.app.ui.components.DropOverlay(drop, LocalAppColors.current.accent)
+                    // v0.42.0: Words Land glyphs, same layer as the drop (above both sheets, below the toasts).
+                    com.finnish.app.ui.components.WordsLandOverlay(words)
                     // v0.21.0: Copy Tasks (a Mochi sheet: window overlay, above the day sheet).
                     com.finnish.app.ui.today.CopySheetHost(copySheet, todayVm)
                     // v0.18.0: the update sheet (GitHub Releases) and the once-per-launch check.

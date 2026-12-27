@@ -289,10 +289,14 @@ class TodayViewModel(private val graph: AppGraph) : ViewModel() {
     fun whenLabel(day: LocalDate, minute: Int?): String = dayLabel(day, graph.clock.now()) +
         (minute?.let { " at " + timeLabel(it) } ?: "")
 
-    fun addSubtask(parentId: Long, title: String) {
-        if (title.isBlank()) return
+    /** [onAdded] gets the new subtask's id (or -1) on the main thread before Room's list emits it (v0.42.0 Words Land). */
+    fun addSubtask(parentId: Long, title: String, onAdded: ((Long) -> Unit)? = null) {
+        if (title.isBlank()) { onAdded?.invoke(-1L); return }
         collapsedOpen.update { it - parentId }
-        viewModelScope.launch { graph.tasks.addSubtask(parentId, title) }
+        viewModelScope.launch {
+            val id = graph.tasks.addSubtask(parentId, title)
+            onAdded?.invoke(id)
+        }
     }
 
     /** Checkbox tap on a task (or swipe "Done" on a list). A completed task stays in place, checked, for 900 ms. */

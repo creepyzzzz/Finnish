@@ -1,5 +1,6 @@
 package com.finnish.app.ui.today
 
+import androidx.compose.foundation.text.input.clearText
 import ui.feice.mochi.theme.feedback
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -313,7 +314,9 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
                 ) {
                     // Own layer: the morph redraws a cached display list each frame, never the content itself.
                     Box(Modifier.graphicsLayer()) {
-                        DayContent(day, tasks, vm, onClose = { state.hide() })
+                        CompositionLocalProvider(com.finnish.app.ui.components.LocalWordsScope provides remember { Any() }) {
+                            DayContent(day, tasks, vm, onClose = { state.hide() })
+                        }
                     }
                 }
             },
@@ -379,14 +382,23 @@ private fun DayContent(day: Long, data: DayTasksUi, vm: TodayViewModel, onClose:
 
     // ---- Inline "Add subtask" (Return saves and keeps the field; Return on empty closes it).
     var addTarget by remember(day) { mutableLongStateOf(NoSub) }
-    var draft by remember(day) { mutableStateOf("") }
+    val draft = remember(day) { androidx.compose.foundation.text.input.TextFieldState() }
+    // v0.42.0 Words Land (the sheet is its own list surface: LocalWordsScope is provided around DayContent).
+    val words = com.finnish.app.ui.components.LocalWordsLand.current
+    val wordsSource = com.finnish.app.ui.components.rememberWordsSource()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun saveSub(): Boolean {
-        val text = draft.trim()
+        val raw = draft.text.toString()
+        val text = raw.trim()
         if (text.isEmpty()) return false
-        if (addTarget > 0) vm.addSubtask(addTarget, text)
+        val parent = addTarget
+        if (parent > 0) {
+            val known = tasks.firstOrNull { it.id == parent }?.subtasks?.map { it.id }?.toLongArray() ?: LongArray(0)
+            val flight = words?.launch(wordsSource, raw, parent, known)
+            vm.addSubtask(parent, text, onAdded = if (flight != null) ({ id -> flight.bind(id) }) else null)
+        }
         feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle)
-        draft = ""
+        draft.clearText()
         return true
     }
     fun finishSub() {
@@ -395,7 +407,7 @@ private fun DayContent(day: Long, data: DayTasksUi, vm: TodayViewModel, onClose:
         focusManager.clearFocus()
     }
     fun startSubtask(task: TaskUi) {
-        draft = ""
+        draft.clearText()
         vm.expand(task.id)
         addTarget = task.id
     }
@@ -482,10 +494,10 @@ private fun DayContent(day: Long, data: DayTasksUi, vm: TodayViewModel, onClose:
                 val accessory: (@Composable () -> Unit)? = if (!task.done) ({ MoveMenu(task, day, today, vm) }) else null
                 val editor: (@Composable () -> Unit)? = if (addTarget == task.id) ({
                     QuickAddRow(
-                        value = draft,
-                        onValueChange = { draft = it },
+                        state = draft,
                         onReturn = { if (!saveSub()) finishSub() },
-                        onFocusLost = { if (draft.isBlank()) addTarget = NoSub },
+                        onFocusLost = { if (draft.text.isBlank()) addTarget = NoSub },
+                        source = wordsSource,
                     )
                 }) else null
                 if (task.isList || editor != null) {

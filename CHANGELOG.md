@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-27
+
+### Added
+- Words Land: press Return on a new subtask and the words you typed lift out of the field and fly, letter by letter, into the new row, landing exactly on its title. Works on Today and in the day sheet; rapid Returns fly side by side; a soft tick when the last letter lands (Sounds / Vibration settings apply).
+- Settings > Motion & Effects > Effects > Adding > Words Land (on by default). Off, or Reduce Motion, keeps the old behaviour.
+
+### Changed
+- The inline "New subtask" field is now a state-based text field (same look, keys and Return behaviour) so its letters can be read where they are drawn.
+
 ## [0.41.0] - 2026-12-26
 
 ### Changed

@@ -1561,3 +1561,61 @@ SystemHapticMute silences 0.7.1's plain view haptics (they ignore Settings); old
 ui/components/MochiOldFeedback.kt + ToastFeedback.kt, some via a hidden stand-in view that catches 0.7.1's haptic call.
 Mochi internals to re-check on any Mochi bump: toast state.current, sheet dragging/targetDetent/requested, reorder
 hover/settleKey, tab bar fraction. Gaps: dialog slide ticks, Exam Day popup calendar ticks. Untested on device.
+
+## v0.42.0 changes (27 Dec 2026)
+
+versionCode 49, DB v6 (no schema change), new setting `wordsLand` (default on, Effects > Adding > "Words Land", counted
+in the Effects summary). **Mochi stays c3a44e2 (0.7.1).** Not run on a device or emulator; verified by a release build.
+
+### Creative moment "Words land" (`ui/components/WordsLand.kt`)
+- Trigger: Return (IME action, hardware Enter, a typed / pasted '\n', or the keyboard toolbar's Done) on a non-empty
+  inline "New subtask" field (`QuickAddRow`) on Today or in the day sheet. The save cue (`Settle`) stays at Return; the
+  field clears and keeps focus and the keyboard in the same frame as before.
+- Design: each grapheme cluster of the saved (trimmed) text (`android.icu.text.BreakIterator`, emoji-safe) is one glyph.
+  At Return its box comes from the field's own `TextLayoutResult` (union of per-char `getBoundingBox`, line top /
+  bottom / baseline) and the field's window position + its horizontal scroll (`ScrollState` passed to the
+  `TextFieldState` BasicTextField; the decorator wraps `innerTextField` in a full-width `propagateMinConstraints` Box so
+  that box IS the scrolling core). A glyph is drawn by drawing the captured layout clipped to its box and translated
+  (exact shaping, kerning, font, colour). Glyphs cut by the field's edges (long, scrolled text) start cut exactly as the
+  field showed them and un-clip over 120 ms.
+- Destination: `vm.addSubtask(parent, text, onAdded)` hands the new id to `WordsFlight.bind` on the main thread (before
+  Room's list emits it). The new row's title is `WordsTitle` (Mochi's own `MochiMeasuredText`, INVISIBLE_REFERENCE, same
+  renderer as `Text`) inside `TaskLine(titleSlot = ...)`; it publishes its `TextLayoutResult`, coordinates and colour in a
+  `WordsSlot` registered by (subtask id, parent id, `LocalWordsScope`). Today's scope is null; the day sheet provides
+  its own, so a field only pairs with rows of its own surface. The target is re-read every frame (rows shift as the
+  list grows, the field bringer scrolls, rapid Returns add rows) and each glyph springs to it.
+- Hidden title: the title's draw is skipped while a live flight is bound to its id, or while an unbound flight on its
+  parent exists and the id was not among the parent's subtasks at Return (`known`) nor claimed by another flight
+  (covers Room emitting before the bind). It reads `WordsLandMoment.handoffs`, bumped on bind / hand-off / failure only.
+  The hand-off happens in `onFrame` in the same frame the overlay stops drawing the flight: no double draw, no gap.
+- Beats (base ms, clock x `Speed.factor`): 0 Return, glyphs drawn from the field's layout exactly where they were; ready
+  = id bound and the row composed, laid out and on screen (typically 1-4 frames); release i = ready + i x stagger
+  (14 ms, capped so the whole word leaves within 180 ms; whitespace keeps its slot, never drawn); each glyph = its own
+  spring (response 380 ms, damping 0.82, semi-implicit Euler at 480 Hz sub-steps) from rest toward its live target,
+  plus a hop envelope over 360 ms (sin^2(pi u^0.7): lift 5 dp up, scale 1 -> 1.05 -> 1, colour field -> row colour; zero
+  extra speed at both ends); at u >= 0.12 it switches from the field's raster to the row title's (Mochi text uses
+  TextMotion.Animated, the field does not), so it lands on the row's own pixels; landed = hop over and within 0.2 px
+  and 0.02 px/ms (forced at 1400 ms); all landed -> hand-off + `SoftTick` at 0.35 (Mochi feedback: Sounds / Vibration
+  settings apply; at most one per 90 ms). Placeholder "New subtask" alpha 0 until 60 ms after the last release, then
+  fades in over 140 ms (draw phase).
+- Long titles: glyphs past the row's visible text (maxLines 3, Clip) fly to the end of its last line and fade into it;
+  glyphs cut at the source AND hidden in the row are skipped. At most 160 graphemes fly (the rest appear at hand-off).
+- Failure: no ready row within 450 ms, Room returned no id, the row's text differs, the row is deleted / disposed /
+  off screen (empty `boundsInWindow`) mid-flight: the glyphs fade out where they are over 180 ms and the row title shows
+  at once. Focus loss mid-flight does not matter (the flight owns its captured layout). Configuration change: the moment
+  is recreated, flights are dropped, titles visible. At most 6 flights at once (more Returns just add the row).
+- Rendering: one overlay `WordsLandOverlay` drawn right after `DropOverlay` in NeetApp (above both sheets, below toasts,
+  no pointer input), window coordinates; one frame loop (`withFrameNanos`) only while a flight lives; all per-frame
+  state is read in the draw phase; per-glyph state in primitive arrays filled at Return / ready; `Layout.draw` only
+  draws the lines intersecting each glyph's clip.
+- Off (`wordsLand`) or Reduce Motion: `launch` returns null, nothing hides, nothing draws (the v0.41 pop-in).
+- Files: `ui/components/WordsLand.kt` (new), `ui/components/TaskLine.kt` (`titleSlot`), `ui/today/TodayScreen.kt`
+  (`QuickAddRow` on `TextFieldState`, `SubtaskRow(parentId)`, save), `ui/today/DaySheet.kt` (draft state, save,
+  `LocalWordsScope`), `ui/today/TodayViewModel.kt` (`addSubtask(onAdded)`), `ui/NeetApp.kt`, `data/settings/AppSettings.kt`,
+  `ui/settings/SettingsScreen.kt`.
+- Known gaps / to check on the phone: feel at 120 Hz with the real keyboard; a hyphen the row adds at a line break (or
+  any glyph the title draws that the typed text does not have) appears at the hand-off; RTL text that overflows the
+  field assumes Compose's mirrored scroll placement (not verified); a glyph ink overhanging its advance box on a line
+  that is not the row's first / last can be clipped by a pixel in flight; if the field's text style ever differs from
+  the row's body style the glyphs change raster at the switch (they never resize).
+
