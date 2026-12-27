@@ -120,8 +120,6 @@ data class AppSettings(
     val widgetBadge: Boolean = true,
     /** v0.28.0: each tick on Today plays the next note of the day's melody; the day's last tick resolves it. */
     val dayMelody: Boolean = true,
-    /** v0.42.0: Return in the inline "New subtask" field sends the typed glyphs flying into the new row. */
-    val wordsLand: Boolean = true,
     /** v0.29.0: chapter names in the Syllabus fade along a forgetting curve; a tick or "Revised Today" re-inks them. */
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
@@ -288,7 +286,6 @@ internal fun Preferences.toSettings(): AppSettings {
         badgesTravel = bool("badgesTravel", d.badgesTravel),
         fishLeap = bool("fishLeap", d.fishLeap),
         dayMelody = bool("dayMelody", d.dayMelody),
-        wordsLand = bool("wordsLand", d.wordsLand),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
         examMoon = bool("examMoon", d.examMoon),
@@ -365,7 +362,6 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("badgesTravel")] = badgesTravel
     p[booleanPreferencesKey("fishLeap")] = fishLeap
     p[booleanPreferencesKey("dayMelody")] = dayMelody
-    p[booleanPreferencesKey("wordsLand")] = wordsLand
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
     p[booleanPreferencesKey("examMoon")] = examMoon

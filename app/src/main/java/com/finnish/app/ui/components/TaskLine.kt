@@ -54,8 +54,6 @@ fun TaskLine(
     leading: @Composable () -> Unit,
     value: String? = null,
     trailing: (@Composable () -> Unit)? = null,
-    /** v0.42.0: a subtask title that Words Land can land on (same renderer as Mochi's Text). */
-    titleSlot: WordsSlot? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -72,18 +70,13 @@ fun TaskLine(
     ) {
         Box(Modifier.width(leadingSize), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(MochiListDefaults.LeadingGap))
-        val titleColor = if (done) cs.onSurfaceVariant else cs.onSurface
-        if (titleSlot != null) {
-            WordsTitle(titleSlot, title, styles.body, titleColor, maxLines = 3, modifier = Modifier.weight(1f))
-        } else {
-            Text(
-                text = title,
-                style = styles.body,
-                color = titleColor,
-                maxLines = 3,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        Text(
+            text = title,
+            style = styles.body,
+            color = if (done) cs.onSurfaceVariant else cs.onSurface,
+            maxLines = 3,
+            modifier = Modifier.weight(1f),
+        )
         if (value != null) {
             Spacer(Modifier.width(8.dp))
             Text(value, style = styles.body, color = cs.onSurfaceVariant, maxLines = 1)

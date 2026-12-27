@@ -175,7 +175,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.wordsLand, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -469,17 +469,6 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     c.set { it.copy(widgetBadge = v) }
                                     com.finnish.app.AppGraph.get(appContext).widgetSync.request()
                                 }
-                            }
-                        }
-                        neetListSection("adding", header = "Adding") {
-                            row(key = "words") {
-                                SwitchRow(
-                                    "Words Land",
-                                    SFIcons.Textformat,
-                                    ios.blue,
-                                    s.wordsLand,
-                                    info = "Press Return on a new subtask and the words you typed fly up, letter by letter, and land in the list. Off: the row just appears.",
-                                ) { v -> c.set { it.copy(wordsLand = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {

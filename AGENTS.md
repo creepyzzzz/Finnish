@@ -1619,3 +1619,11 @@ in the Effects summary). **Mochi stays c3a44e2 (0.7.1).** Not run on a device or
   that is not the row's first / last can be clipped by a pixel in flight; if the field's text style ever differs from
   the row's body style the glyphs change raster at the switch (they never resize).
 
+## v0.42.1 changes (27 Dec 2026)
+
+versionCode 50. **Words Land removed** (owner disliked it): `ui/components/WordsLand.kt` deleted; app code reverted to
+v0.41.0 (`git checkout 1f212a6` of AppSettings, NeetApp, TaskLine, SettingsScreen, DaySheet, TodayScreen,
+TodayViewModel): `QuickAddRow` / `SubtaskRow` are the old `BasicTextField(value, onValueChange)` versions again, the
+Effects "Adding" group and summary count are gone, `addSubtask` has no callback. The stored `wordsLand` DataStore key
+is simply never read (harmless). The v0.42.0 section above is history only.
+

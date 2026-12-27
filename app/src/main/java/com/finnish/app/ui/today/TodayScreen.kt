@@ -28,15 +28,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldDecorator
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -177,10 +169,7 @@ fun TodayScreen(
     // v0.28.0: the tick's ring of water (Effects > Ticks > Ripple; Reduce Motion = none).
 
     var addTarget by rememberSaveable { mutableLongStateOf(NoTarget) }
-    val draft = rememberTextFieldState()
-    // v0.42.0 Words Land: where the inline field's glyphs are drawn (read at Return).
-    val words = com.finnish.app.ui.components.LocalWordsLand.current
-    val wordsSource = com.finnish.app.ui.components.rememberWordsSource()
+    var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     val editing = addTarget != NoTarget
 
@@ -326,19 +315,11 @@ fun TodayScreen(
     }
 
     fun save(): Boolean {
-        val raw = draft.text.toString()
-        val text = raw.trim()
+        val text = draft.trim()
         if (text.isEmpty()) return false
-        val parent = addTarget
-        if (parent > 0) {
-            // v0.42.0: the typed glyphs fly into the new row (Words Land); the field clears in this same frame.
-            val s = vm.state.value
-            val known = (s.open + s.done).firstOrNull { it.id == parent }?.subtasks?.map { it.id }?.toLongArray() ?: LongArray(0)
-            val flight = words?.launch(wordsSource, raw, parent, known)
-            vm.addSubtask(parent, text, onAdded = if (flight != null) ({ id -> flight.bind(id) }) else null)
-        }
+        if (addTarget > 0) vm.addSubtask(addTarget, text)
         feedback.perform(MochiSoundCue.Settle)
-        draft.clearText()
+        draft = ""
         return true
     }
 
@@ -349,7 +330,7 @@ fun TodayScreen(
     }
 
     fun startSubtask(task: TaskUi) {
-        draft.clearText()
+        draft = ""
         vm.expand(task.id)
         addTarget = task.id
     }
@@ -357,10 +338,10 @@ fun TodayScreen(
     /** The inline "new subtask" field, handed only to the task being edited so other rows don't recompose. */
     val subtaskEditor: @Composable (TaskUi) -> Unit = { _ ->
         QuickAddRow(
-            state = draft,
+            value = draft,
+            onValueChange = { draft = it },
             onReturn = { if (!save()) finishEditing() },
-            onFocusLost = { if (draft.text.isBlank()) addTarget = NoTarget },
-            source = wordsSource,
+            onFocusLost = { if (draft.isBlank()) addTarget = NoTarget },
         )
     }
 
@@ -770,7 +751,6 @@ internal fun TaskGroup(
                 val rowLift = remember(reorder, sub.id) { RowLift { reorder.isActive(sub.id) } }
                 SubtaskRow(
                     sub = sub,
-                    parentId = task.id,
                     tint = tint,
                     lift = rowLift,
                     // Reorder FIRST: its translation layer sits outside the expand / collapse clip.
@@ -801,8 +781,6 @@ private fun Modifier.reveal(fraction: () -> Float): Modifier = this
 @Composable
 internal fun SubtaskRow(
     sub: SubtaskUi,
-    /** v0.42.0: the list it belongs to (Words Land pairs a new subtask's row with its field). */
-    parentId: Long,
     tint: Color,
     lift: RowLift,
     modifier: Modifier,
@@ -814,7 +792,6 @@ internal fun SubtaskRow(
     val app = LocalAppColors.current
     val red = LocalIosPalette.current.red
     val anchor = remember { CheckAnchor() }
-    val wordsSlot = com.finnish.app.ui.components.rememberWordsSlot(sub.id, parentId)
     GooSwipeRow(
         // v0.14.0: subtasks swipe right too (Complete / Not done + Edit); the row stays (a list keeps its subtasks).
         leadingActions = leadingActions(
@@ -840,7 +817,6 @@ internal fun SubtaskRow(
             done = sub.done,
             onClick = { if (sub.done) onUntick() else onTick(anchor.center()) },
             leadingSize = SubtaskLeading,
-            titleSlot = wordsSlot,
             leading = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
                     RoundCheck(
@@ -908,16 +884,14 @@ internal fun AddSubtaskRow(onClick: () -> Unit, label: String = "Add subtask", i
  * The inline subtask field. Return saves and keeps the field focused for the next one; Return on empty closes it.
  * v0.14.0: lifted above the keyboard and its toolbar on the keyboard's own clock (rememberFieldBringer), inside
  * KeepKeyboardOnAutoScroll so that lift no longer makes Mochi's scaffold hide the keyboard.
- * v0.42.0: a [TextFieldState] field (same look and keys) so Words Land can read where each glyph is drawn: its text
- * layout, its own scroll and its window position ([source]). The placeholder waits until the glyphs have left.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun QuickAddRow(
-    state: TextFieldState,
+    value: String,
+    onValueChange: (String) -> Unit,
     onReturn: () -> Unit,
     onFocusLost: () -> Unit,
-    source: com.finnish.app.ui.components.WordsSource? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
@@ -925,32 +899,6 @@ internal fun QuickAddRow(
     var focused by remember { mutableStateOf(false) }
     // Field + the keyboard toolbar (about 56 dp) + air.
     val bringer = rememberFieldBringer(focused, margin = 72.dp)
-    val scroll = rememberScrollState()
-    val words = com.finnish.app.ui.components.LocalWordsLand.current
-    val wordsScope = com.finnish.app.ui.components.LocalWordsScope.current
-    val textColor = cs.onSurface
-    if (source != null) {
-        source.scroll = scroll
-        source.color = textColor
-        source.scope = wordsScope
-    }
-    // A typed or pasted '\n' is treated as Return (as before): it is dropped from the text, then Return runs.
-    val currentReturn by rememberUpdatedState(onReturn)
-    val uiScope = rememberCoroutineScope()
-    val newline = remember(uiScope) {
-        InputTransformation {
-            var found = false
-            var i = length - 1
-            while (i >= 0) {
-                if (asCharSequence()[i] == '\n') {
-                    replace(i, i + 1, "")
-                    found = true
-                }
-                i--
-            }
-            if (found) uiScope.launch { currentReturn() }
-        }
-    }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -966,7 +914,15 @@ internal fun QuickAddRow(
         Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { RoundCheck(checked = false, size = 20.dp) }
         Spacer(Modifier.width(MochiListDefaults.LeadingGap))
         BasicTextField(
-            state = state,
+            value = value,
+            onValueChange = { v ->
+                if (v.contains('\n')) {
+                    onValueChange(v.replace("\n", ""))
+                    onReturn()
+                } else {
+                    onValueChange(v)
+                }
+            },
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focus)
@@ -974,34 +930,15 @@ internal fun QuickAddRow(
                     if (focused && !it.isFocused) onFocusLost()
                     focused = it.isFocused
                 },
-            inputTransformation = newline,
-            textStyle = styles.body.copy(color = textColor),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-            onKeyboardAction = { currentReturn() },
-            lineLimits = TextFieldLineLimits.SingleLine,
-            onTextLayout = if (source != null) ({ getResult -> source.layout = getResult }) else null,
+            textStyle = styles.body.copy(color = cs.onSurface),
             cursorBrush = SolidColor(cs.primary),
-            scrollState = scroll,
-            decorator = TextFieldDecorator { inner ->
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { onReturn() }, onDone = { onReturn() }),
+            decorationBox = { inner ->
                 Box {
-                    if (state.text.isEmpty()) {
-                        Text(
-                            "New subtask",
-                            style = styles.body,
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = if (words != null && source != null) {
-                                Modifier.graphicsLayer { alpha = words.placeholderAlpha(source) }
-                            } else {
-                                Modifier
-                            },
-                        )
-                    }
-                    // Full width, so this box IS the field's scrolling core (Words Land reads its window position).
-                    Box(
-                        Modifier.fillMaxWidth().onPlaced { source?.coords = it },
-                        propagateMinConstraints = true,
-                    ) { inner() }
+                    if (value.isEmpty()) Text("New subtask", style = styles.body, color = cs.onSurfaceVariant, maxLines = 1)
+                    inner()
                 }
             },
         )
