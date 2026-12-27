@@ -45,6 +45,8 @@ internal class BinSim(val d: Float) {
     // state: x, y, vx, vy, scale, scaleV, squash, squashV, jiggle, jiggleV, alpha, alphaV, glint, glintV
     val s = FloatArray(N)
     val p = FloatArray(N)
+    /** v0.44.2: target pre-filters for the tracked values (x, y, scale, alpha): [f][i] position, [f][N + i] velocity. */
+    private val f = FloatArray(2 * N)
     var visible = false
     /** What the bin is doing: 0 hidden / leaving, 1 resting, 2 into the toast ring, 3 back out of it. */
     var mode = 0
@@ -61,9 +63,16 @@ internal class BinSim(val d: Float) {
             s[S] = 0f; s[SV] = 0f; s[SQ] = 1f; s[SQV] = 0f; s[J] = 0f; s[JV] = 0f
             s[A] = 0f; s[AV] = 0f; s[G] = 0f; s[GV] = 0f
             s.copyInto(p)
+            seedAll()
         }
         mode = 1
         if (now) appearT = 0f
+    }
+
+    /** The bin was placed by hand (shown, or brought back at the ring): its trackers start from where it is. */
+    fun seedAll() {
+        seedTrack(s, X, VX, f, X, N + X); seedTrack(s, Y, VY, f, Y, N + Y)
+        seedTrack(s, S, SV, f, S, N + S); seedTrack(s, A, AV, f, A, N + A)
     }
 
     fun step(h: Float) {
@@ -78,12 +87,14 @@ internal class BinSim(val d: Float) {
             2 -> { tx = ringX; ty = ringY; ts = ringScale; ta = ringAlpha }
             else -> { tx = s[X]; ty = s[Y]; ts = 0f; ta = 0f }
         }
-        val posW = omegaOf(if (mode == 2) 0.34f else 0.36f)
-        springStep(s, X, VX, tx, posW, 0.86f, h)
-        springStep(s, Y, VY, ty, posW, 0.86f, h)
+        // v0.44.2: tracked (jerk-limited): a new place (the ring, back out) never kicks the bin with a force step.
+        val posW = omegaOf(if (mode == 2) 0.30f else 0.32f)
+        val posF = omegaOf(0.16f)
+        trackStep(s, X, VX, f, X, N + X, tx, posW, 0.9f, posF, h)
+        trackStep(s, Y, VY, f, Y, N + Y, ty, posW, 0.9f, posF, h)
         // Scale in on a lively spring (a little overshoot), out on a firm one.
-        springStep(s, S, SV, ts, omegaOf(if (mode == 0) 0.26f else 0.42f), if (mode == 1) 0.58f else 0.9f, h)
-        springStep(s, A, AV, ta, omegaOf(0.2f), 1f, h)
+        trackStep(s, S, SV, f, S, N + S, ts, omegaOf(if (mode == 0) 0.24f else 0.36f), if (mode == 1) 0.62f else 0.9f, omegaOf(0.12f), h)
+        trackStep(s, A, AV, f, A, N + A, ta, omegaOf(0.2f), 1f, omegaOf(0.1f), h)
         // Squash and jiggle: stiff, lightly damped (a glass vessel on a soft table), excited by impacts.
         springStep(s, SQ, SQV, 1f, omegaOf(0.16f), 0.32f, h)
         springStep(s, J, JV, 0f, omegaOf(0.2f), 0.28f, h)
@@ -128,6 +139,8 @@ internal class PlaneSim(
     // ---- state (s = current step, p = previous step; the renderer lerps) ----
     val s = FloatArray(N)
     val p = FloatArray(N)
+    /** v0.44.2: target pre-filters of the tracked values ([trackStep]): f[i] position, f[N + i] velocity. */
+    private val f = FloatArray(2 * N)
     var phase = PlanePhase.Folding
         private set
     var t = 0f
@@ -223,6 +236,21 @@ internal class PlaneSim(
         foldX = if (half * 2f >= screenW) screenW / 2f else mix(rowLeft + homeDx, screenW / 2f, 0.5f).coerceIn(half, screenW - half)
         hoverY = (rowTop + homeDy - 24f * d).coerceIn(binBottom + 150f * d, max(binBottom + 150f * d, screenH - 220f * d))
         s.copyInto(p)
+        seedAll()
+    }
+
+    /** Tracked value [ix] (velocity [iv]) toward [target]: jerk-limited (see [trackStep]); filter = half the response. */
+    private fun trk(ix: Int, iv: Int, target: Float, resp: Float, zeta: Float, h: Float, filt: Float = resp * 0.5f) =
+        trackStep(s, ix, iv, f, ix, N + ix, target, omegaOf(resp), zeta, omegaOf(filt), h)
+
+    /** Seeds tracker [ix] for a controller of response [resp] (0 = plain), keeping the value's acceleration now. */
+    private fun seed(ix: Int, iv: Int, resp: Float = 0f, zeta: Float = 1f) =
+        seedTrack(s, ix, iv, f, ix, N + ix, if (resp > 0f) omegaOf(resp) else 0f, zeta, (s[iv] - p[iv]) / SimH)
+
+    /** Every tracker starts from where its value is now (a new controller takes over with no force step). */
+    private fun seedAll() {
+        seed(X, VX, 0.18f); seed(Y, VY, 0.18f); seed(Z, VZ, 0.28f); seed(S, SV, 0.32f); seed(C, CV, 0.18f); seed(SLOT, SLOTV)
+        for (k in 0 until model.stepCount) seed(ANG + k, ANGV + k)
     }
 
     val lit: Float get() = clamp01(-s[Z] / -zLift)
@@ -251,25 +279,25 @@ internal class PlaneSim(
     // ---- folding -----------------------------------------------------------------------------------------------
 
     private fun stepFolding(h: Float) {
-        // The list closes the gap (critically damped, from 50 ms).
-        if (t > 0.05f) springStep(s, SLOT, SLOTV, 0f, omegaOf(0.30f), 1f, h)
+        // The list closes the gap (critically damped, from 50 ms). v0.44.2: every value here is a jerk-limited
+        // tracker, so the stage changes (start, fold spot -> launch side, folding scale -> dart scale) have no kinks.
+        trk(SLOT, SLOTV, if (t > 0.05f) 0f else 1f, 0.30f, 1f, h, 0.12f)
         if (!collapsedFired && t > 0.05f && s[SLOT] < 0.002f) { s[SLOT] = 0f; s[SLOTV] = 0f; collapsedFired = true; evCollapsed = true }
         // Lift toward the viewer and drift to the folding spot.
-        springStep(s, Z, VZ, zLift, omegaOf(0.30f), 0.86f, h)
-        if (t > 0.05f) {
-            // Fold where the whole sheet is on screen, then carry the finished dart out to the launch side.
-            val tx = if (t < 0.60f) foldX else hoverX
-            springStep(s, X, VX, tx, omegaOf(if (t < 0.60f) 0.48f else 0.40f), 0.92f, h)
-            springStep(s, Y, VY, hoverY, omegaOf(0.48f), 0.92f, h)
-        }
-        springStep(s, S, SV, if (t < 0.58f) foldScale else launchScale, omegaOf(if (t < 0.58f) 0.40f else 0.32f), 0.92f, h)
+        trk(Z, VZ, zLift, 0.30f, 0.9f, h, 0.14f)
+        // Fold where the whole sheet is on screen, then carry the finished dart out to the launch side.
+        val tx = if (t <= 0.05f) rowLeft + homeDx else if (t < 0.60f) foldX else hoverX
+        val ty = if (t <= 0.05f) rowTop + homeDy else hoverY
+        trk(X, VX, tx, 0.42f, 0.95f, h, 0.2f)
+        trk(Y, VY, ty, 0.42f, 0.95f, h, 0.2f)
+        trk(S, SV, if (t < 0.58f) foldScale else launchScale, 0.36f, 0.95f, h, 0.16f)
         if (t > 0.10f && !bin.visible) bin.show(true)
         foldSprings(h, forward = true, t0 = 0f)
         // Aim: turn the nose toward the launch direction during the last folds.
         if (t > 0.62f) {
             val (vx, vy) = launchVelocity()
             aimAt(vx, vy, 0f)
-            attitudeSpring(h, omegaOf(0.34f), 0.9f, 1f)
+            attitudeSpring(h, omegaOf(0.34f), 0.9f, smootherstep((t - 0.62f) / 0.12f))
         }
         val wingsDone = s[ANG + FoldModel.W1] > 0.96f * model.folded[FoldModel.W1]
         if (t >= 0.92f && wingsDone || t >= 1.15f) launch()
@@ -285,8 +313,8 @@ internal class PlaneSim(
             val target = if (forward) model.folded[k] else model.rest[k]
             val margin = FoldModel.isMargin(k)
             val resp = if (margin) 0.24f else if (forward) 0.15f else 0.14f
-            val zeta = if (margin) 0.78f else 0.70f
-            springStep(s, ANG + k, ANGV + k, target, omegaOf(resp), zeta, h)
+            val zeta = if (margin) 0.80f else 0.74f
+            trk(ANG + k, ANGV + k, target, resp, zeta, h, resp * 0.45f)
             // Paper cannot pass through itself: a flat fold stops at pi (or at 0 unfolding), with a soft bounce.
             if (model.flat[k]) {
                 val a = s[ANG + k]
@@ -313,11 +341,97 @@ internal class PlaneSim(
     }
 
     private fun launch() {
-        val (vx, vy) = launchVelocity()
-        s[VX] = vx; s[VY] = vy
+        startStroke(forward = true)
         launchAt = t
-        crumpleAt = t + 0.06f
+        crumpleAt = t + CrumpleDelay
         enter(PlanePhase.Flight)
+    }
+
+    // ---- the throw stroke (v0.44.2) -----------------------------------------------------------------------------
+    //
+    // Before v0.44.2 the launch (and Undo's pop) SET the velocity: 0 -> ~2000 dp/s in one step (an infinite
+    // acceleration, the biggest jerk of the timeline). Now the hand throws: over [StrokeT] the velocity blends from
+    // the hold path (v0 + a0 t, the plane's own motion at the hand-off) into a ghost ballistic throw with the C2 ease
+    // (zero velocity AND acceleration change at both ends), so velocity and acceleration stay continuous. The ghost
+    // starts behind the plane by exactly the distance the blend loses, found by running the same stroke ahead of time
+    // (identical code, so the plane ends exactly on the ghost, i.e. on the solved throw into the bin).
+
+    /** Stroke state: 0 gvx, 1 gvy, 2 gx, 3 gy (ghost), 4 px, 5 py, 6 pvx, 7 pvy (plane), 8 tau, 9 c, 10 cv, 11 cf, 12 cfv. */
+    private val st = FloatArray(13)
+    private val stRun = FloatArray(13)
+    private var stroking = false
+    /** Plane-to-ghost distance at the end of the last stroke (px; ~0, harness check). */
+    var strokeErr = 0f
+        private set
+    private var strokeFwd = true
+    private var hv0x = 0f
+    private var hv0y = 0f
+    private var ha0x = 0f
+    private var ha0y = 0f
+
+    private fun strokeInit(a: FloatArray, gx: Float, gy: Float, gvx: Float, gvy: Float) {
+        a[0] = gvx; a[1] = gvy; a[2] = gx; a[3] = gy
+        a[4] = s[X]; a[5] = s[Y]; a[6] = s[VX]; a[7] = s[VY]; a[8] = 0f
+        a[9] = s[C]; a[10] = s[CV]; a[11] = s[C]; a[12] = s[CV]
+    }
+
+    /** One sub-step of the stroke on [a]: crumple schedule, ghost ballistic, blended plane velocity. */
+    private fun strokeSub(a: FloatArray, dt: Float) {
+        val tau = a[8]
+        if (strokeFwd) {
+            if (tau > CrumpleDelay) trackStep(a, 9, 10, a, 11, 12, 1f, omegaOf(CrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
+        } else {
+            if (tau > 0.05f) trackStep(a, 9, 10, a, 11, 12, 0f, omegaOf(UncrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
+        }
+        flightSub(a, dt, clamp01(a[9]))
+        val nt = tau + dt
+        a[8] = nt
+        val w = smootherstep(nt / StrokeT)
+        val vx = hv0x + ha0x * nt
+        val vy = hv0y + ha0y * nt
+        a[6] = vx + (a[0] - vx) * w
+        a[7] = vy + (a[1] - vy) * w
+        a[4] += a[6] * dt
+        a[5] += a[7] * dt
+    }
+
+    /** Runs a whole stroke ahead of time from ghost start (gx, gy); returns the plane's end minus the ghost's end in [out]. */
+    private fun strokeGap(gx: Float, gy: Float, gvx: Float, gvy: Float, out: FloatArray) {
+        strokeInit(st, gx, gy, gvx, gvy)
+        val dt = SimH / Sub
+        while (st[8] < StrokeT) strokeSub(st, dt)
+        out[0] = st[4] - st[2]; out[1] = st[5] - st[3]
+    }
+
+    private val gap = FloatArray(2)
+
+    private fun startStroke(forward: Boolean) {
+        strokeFwd = forward
+        hv0x = s[VX]; hv0y = s[VY]
+        // The hold path keeps the plane's own acceleration (decaying with the blend), so the hand-off is C2.
+        ha0x = (s[VX] - p[VX]) / SimH; ha0y = (s[VY] - p[VY]) / SimH
+        var gx = s[X]; var gy = s[Y]
+        repeat(4) {
+            if (forward) solveDelete(gx, gy) else solveReturn(gx, gy)
+            strokeGap(gx, gy, lvx, lvy, gap)
+            gx += gap[0]; gy += gap[1]
+        }
+        if (forward) solveDelete(gx, gy) else solveReturn(gx, gy)
+        strokeInit(stRun, gx, gy, lvx, lvy)
+        stroking = true
+    }
+
+    /** One runtime sub-step of the stroke: the plane takes the blended path; the crumple follows the same schedule. */
+    private fun strokeRunSub(dt: Float) {
+        strokeSub(stRun, dt)
+        s[X] = stRun[4]; s[Y] = stRun[5]; s[VX] = stRun[6]; s[VY] = stRun[7]
+        s[C] = stRun[9]; s[CV] = stRun[10]; f[C] = stRun[11]; f[N + C] = stRun[12]
+        if (stRun[8] >= StrokeT) {
+            // On the ghost now (identical arithmetic): carry on as the free flight.
+            strokeErr = abs(stRun[4] - stRun[2]) + abs(stRun[5] - stRun[3])
+            s[X] = stRun[2]; s[Y] = stRun[3]; s[VX] = stRun[0]; s[VY] = stRun[1]
+            stroking = false
+        }
     }
 
     /** Drag coefficient while crumpling ([c] 0 = plane, 1 = ball). */
@@ -346,7 +460,7 @@ internal class PlaneSim(
         st[3] += st[1] * dt
     }
 
-    private val sh = FloatArray(6)
+    private val sh = FloatArray(8)
 
     /**
      * Simulates a throw from (x0, y0) with (vx, vy) and the crumple schedule; returns (apex y, x where the ball's
@@ -354,7 +468,7 @@ internal class PlaneSim(
      */
     private fun shoot(x0: Float, y0: Float, vx: Float, vy: Float, yLine: Float, crumpleDelay: Float, out: FloatArray, yUp: Float = Float.NaN) {
         sh[0] = vx; sh[1] = vy; sh[2] = x0; sh[3] = y0
-        sh[4] = 0f; sh[5] = 0f // crumple, its velocity
+        sh[4] = 0f; sh[5] = 0f; sh[6] = 0f; sh[7] = 0f // crumple, its velocity, its filter
         var tt = 0f
         var apex = y0
         val dt = SimH / Sub
@@ -362,7 +476,7 @@ internal class PlaneSim(
         var xUp = Float.NaN
         var steps = 0
         while (steps < 2400) {
-            if (tt > crumpleDelay) springStep(sh, 4, 5, 1f, omegaOf(CrumpleResp), CrumpleZeta, dt)
+            if (tt > crumpleDelay) trackStep(sh, 4, 5, sh, 6, 7, 1f, omegaOf(CrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
             val yPrev = sh[3]
             flightSub(sh, dt, clamp01(sh[4]))
             tt += dt
@@ -398,6 +512,7 @@ internal class PlaneSim(
             val ok = xUp.isNaN() || abs(xUp - bin.restX) >= clear
             if (ok || bin.restY - r - (a + 14f) * d < top || a >= 220f) break
             a += 14f
+            warmDelete = false
         }
     }
 
@@ -406,16 +521,21 @@ internal class PlaneSim(
         if (apexDp < 0f) chooseApex(x0, y0) else solveFor(x0, y0)
     }
 
+    private var warmDelete = false
+
     private fun solveFor(x0: Float, y0: Float) {
         val r = model.ballR * launchScale
         val yLine = bin.restY - r
         val apexY = min(bin.restY - r - apexDp * d, y0 - 40f * d)
         val targetX = bin.restX
-        // Drag-free guess.
+        // Drag-free guess, or (v0.44.2) the last solution: the aim re-solves every step from a nearby point and the
+        // stroke from a nearby ghost start, so warm-started Newton converges in one or two shots (no hitch at launch).
         var vy = -sqrt(2f * g * max(y0 - apexY, 10f * d))
         val tUp = -vy / g
         val tDown = sqrt(2f * max(yLine - apexY, 1f) / g)
         var vx = (targetX - x0) / (tUp + tDown)
+        if (warmDelete) { vx = lvx; vy = lvy }
+        warmDelete = true
         repeat(8) {
             shoot(x0, y0, vx, vy, yLine, CrumpleDelay, so)
             val e0 = so[0] - apexY
@@ -441,30 +561,38 @@ internal class PlaneSim(
     }
 
     private fun stepFlight(h: Float) {
-        // Crumple: starts a beat after launch, like a hand closing on it mid-air.
-        if (t > crumpleAt) {
-            if (s[C] == 0f && s[CV] == 0f) {
-                // The crush gives it a twist.
-                s[WX] += twist[0]; s[WY] += twist[1]; s[WZ] += twist[2]
-            }
+        // Crumple: starts a beat after launch, like a hand closing on it mid-air; the crush gives it a twist, spun up
+        // smoothly over [TwistT] (v0.44.2: was one kick, an angular-velocity step).
+        val ct = t - crumpleAt
+        if (ct > 0f && ct - h < TwistT) {
+            val dw = smootherstep(ct / TwistT) - smootherstep((ct - h) / TwistT)
+            s[WX] += twist[0] * dw; s[WY] += twist[1] * dw; s[WZ] += twist[2] * dw
         }
         val dt = h / Sub
+        val wasStroking = stroking
         repeat(Sub) {
+            if (stroking) { strokeRunSub(dt); return@repeat }
             val tt = t - h + dt * (it + 1)
-            if (tt > crumpleAt) springStep(s, C, CV, 1f, omegaOf(CrumpleResp), CrumpleZeta, dt)
+            if (tt > crumpleAt) trackStep(s, C, CV, f, C, N + C, 1f, omegaOf(CrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
             sh[0] = s[VX]; sh[1] = s[VY]; sh[2] = s[X]; sh[3] = s[Y]
             flightSub(sh, dt, clamp01(s[C]))
             s[VX] = sh[0]; s[VY] = sh[1]; s[X] = sh[2]; s[Y] = sh[3]
         }
         // Into the plane of the page (the bin's depth) and down to the ball's scale.
-        springStep(s, Z, VZ, 0f, omegaOf(0.36f), 1f, h)
-        springStep(s, S, SV, launchScale, omegaOf(0.3f), 1f, h)
-        // Attitude: nose follows the path (weathervane) and banks into the turn until the crumple takes over.
+        trk(Z, VZ, 0f, 0.36f, 1f, h, 0.2f)
+        trk(S, SV, launchScale, 0.3f, 1f, h)
+        // Attitude: nose follows the path (weathervane) and banks into the turn until the crumple takes over. During
+        // the stroke the nose follows the throw (the ghost) and the stiffness hands over from the aim's.
         val c = clamp01(s[C])
-        flightAttitude(h, 1f - smoothstep(0.1f, 0.6f, c))
+        if (wasStroking) {
+            val w = smootherstep(stRun[8] / StrokeT)
+            flightAttitude(h, 1f - smoothstep(0.1f, 0.6f, c), stRun[0], stRun[1], w, mix(omegaOf(0.34f), omegaOf(0.16f), w), mix(0.9f, 0.75f, w))
+        } else {
+            flightAttitude(h, 1f - smoothstep(0.1f, 0.6f, c), s[VX], s[VY], 1f, omegaOf(0.16f), 0.75f)
+        }
         conserveSpin(c)
         // Ball in the bin's mouth: walls and floor.
-        if (c > 0.5f) collideBin(h)
+        if (c > 0.5f && !stroking) collideBin(h)
         // A ball that never came down through the opening (knocked off the lip, or off the screen) fades where it is;
         // the delete still finishes into the toast as if it had gone in, and Undo brings it back out of the bin.
         if (!entered && (s[Y] - ballR > screenH || t - launchAt > predicted + 0.8f)) missed = true
@@ -477,9 +605,8 @@ internal class PlaneSim(
     private var missed = false
 
     /** Orientation target from the velocity (nose along the path, banked into the turn, a small seeded wobble). */
-    private fun flightAttitude(h: Float, amount: Float) {
+    private fun flightAttitude(h: Float, amount: Float, vx: Float, vy: Float, wob: Float, w: Float, zeta: Float) {
         if (amount <= 0.001f) { airDamp(h); return }
-        val vx = s[VX]; val vy = s[VY]
         val sp = sqrt(vx * vx + vy * vy)
         if (sp < 1f) { airDamp(h); return }
         // Coordinated-turn bank from the path's turn rate (gravity bends it): tan(phi) = v * psidot / g.
@@ -489,10 +616,10 @@ internal class PlaneSim(
         var bank = atan(sp * turn / g).coerceIn(-0.6f, 0.6f)
         val ft = t - launchAt
         val env = exp(-ft / 0.45f)
-        bank += 0.12f * sin(6.283f * wobbleHz * ft + wobblePhase) * env
-        val pitch = 0.07f * sin(6.283f * wobbleHz * 0.7f * ft + wobblePhase * 1.3f) * env
-        frameFromNose(vx / sp, vy / sp, bank, pitch)
-        attitudeSpring(h, omegaOf(0.16f), 0.75f, amount)
+        bank += 0.12f * sin(6.283f * wobbleHz * ft + wobblePhase) * env * wob
+        val pitch = 0.07f * sin(6.283f * wobbleHz * 0.7f * ft + wobblePhase * 1.3f) * env * wob
+        frameFromNose(vx / sp, vy / sp, bank * wob, pitch)
+        attitudeSpring(h, w, zeta, amount)
     }
 
     /** Rt = the attitude whose nose points along (nx0, ny0, 0), pitched up by [pitch] and rolled by [bank]. */
@@ -662,8 +789,11 @@ internal class PlaneSim(
 
     private fun settle() {
         if (phase != PlanePhase.Flight) return
-        s[VX] = 0f; s[VY] = 0f
         val bs = bin.s[BinSim.S].coerceAtLeast(0.01f)
+        // v0.44.2: the ball keeps its last small slide (relative to the bin), damped out over ~0.1 s, instead of
+        // stopping dead in one step.
+        ballVx = if (missed) 0f else (s[VX] - bin.s[BinSim.VX]) / bs
+        ballVy = if (missed) 0f else ((s[VY] - bin.s[BinSim.VY]) / bs).coerceAtMost(0f)
         if (missed) {
             // Invisible now: it rests on the bin's floor, so Undo pops it out of the bin like any other.
             ballLx = 0f
@@ -678,15 +808,24 @@ internal class PlaneSim(
     }
 
     /** The ball rides in the bin (into the toast and back), spin dying out. */
+    private var ballVx = 0f
+    private var ballVy = 0f
+
     private fun stepBall(h: Float) {
         val bs = bin.s[BinSim.S]
+        val damp = exp(-18f * h)
+        ballVx *= damp; ballVy *= damp
+        ballLx += ballVx * h; ballLy += ballVy * h
+        val ox = s[X]; val oy = s[Y]; val os = s[S]
         s[X] = bin.s[BinSim.X] + ballLx * bs
         s[Y] = bin.s[BinSim.Y] + ballLy * bs
         s[S] = launchScale * bs
+        // Velocities of the riding ball (the pop's stroke starts from them).
+        s[VX] = (s[X] - ox) / h; s[VY] = (s[Y] - oy) / h; s[SV] = (s[S] - os) / h
         val f = exp(-6f * h)
         s[WX] *= f; s[WY] *= f; s[WZ] *= f
         integrateAttitude(h)
-        springStep(s, C, CV, 1f, omegaOf(CrumpleResp), 1f, h)
+        trk(C, CV, 1f, CrumpleResp, 1f, h, CrumpleFilt)
         when (phase) {
             PlanePhase.Toast -> if (bin.s[BinSim.A] < 0.02f && bin.ringAlpha <= 0.001f && phaseT > 0.2f) { enter(PlanePhase.Tucked); evTucked = true }
             PlanePhase.BinBack -> {
@@ -722,7 +861,9 @@ internal class PlaneSim(
             bin.visible = true
             bin.s[BinSim.X] = bin.ringX; bin.s[BinSim.Y] = bin.ringY; bin.s[BinSim.S] = bin.ringScale
             bin.s[BinSim.A] = 0f
+            bin.s[BinSim.VX] = 0f; bin.s[BinSim.VY] = 0f; bin.s[BinSim.SV] = 0f; bin.s[BinSim.AV] = 0f
             bin.s.copyInto(bin.p)
+            bin.seedAll()
         }
         bin.mode = 3
         bin.ringAlpha = 1f
@@ -738,14 +879,32 @@ internal class PlaneSim(
         val tt = if (targetTop.isNaN()) rowTop else targetTop
         retX = tl + homeDx
         retY = tt + homeDy
-        val x0 = s[X]; val y0 = s[Y]
-        val r = model.ballR * s[S]
+        popR = model.ballR * s[S]
+        s[SV] = 0f
+        startStroke(forward = false)
+        popAt = t
+        fade = 1f
+        missed = false
+        ballInside = false
+        bin.mode = 0
+        lastInertia = -1f
+        enter(PlanePhase.Return)
+    }
+
+    private var popR = 0f
+    private var warmReturn = false
+
+    /** The return throw from (x0, y0): over the rim, down to the slot (secant on vx). Sets lvx, lvy, predicted. */
+    private fun solveReturn(x0: Float, y0: Float) {
+        val r = popR
         // Clear the rim by a ball and a half, then fall to the slot (drag included, no crumple change in the fit).
         val apexY = bin.restY - r * 1.6f
         val vy = -sqrt(2f * g * max(y0 - apexY, 8f * d)) * 1.02f
         val tUp = -vy / g
         val tDown = sqrt(2f * max(retY - apexY, 1f) / g)
         var vx = (retX - x0) / (tUp + tDown)
+        if (warmReturn) vx = lvx
+        warmReturn = true
         // Secant on vx for the x where it comes down to retY.
         repeat(6) {
             shootReturn(x0, y0, vx, vy, retY, so)
@@ -757,26 +916,18 @@ internal class PlaneSim(
         }
         shootReturn(x0, y0, vx, vy, retY, so)
         predicted = so[2]
-        s[VX] = vx; s[VY] = vy
-        s[WX] += twist[1] * 0.6f; s[WY] -= twist[0] * 0.6f
-        popAt = t
-        fade = 1f
-        missed = false
-        ballInside = false
-        bin.mode = 0
-        lastInertia = -1f
-        enter(PlanePhase.Return)
+        lvx = vx; lvy = vy
     }
 
     private fun shootReturn(x0: Float, y0: Float, vx: Float, vy: Float, yLine: Float, out: FloatArray) {
-        sh[0] = vx; sh[1] = vy; sh[2] = x0; sh[3] = y0; sh[4] = 1f; sh[5] = 0f
+        sh[0] = vx; sh[1] = vy; sh[2] = x0; sh[3] = y0; sh[4] = s[C]; sh[5] = s[CV]; sh[6] = s[C]; sh[7] = s[CV]
         var tt = 0f
         var apex = y0
         val dt = SimH / Sub
         var x = Float.NaN
         var steps = 0
         while (steps < 2400) {
-            if (tt > 0.05f) springStep(sh, 4, 5, 0f, omegaOf(UncrumpleResp), CrumpleZeta, dt)
+            if (tt > 0.05f) trackStep(sh, 4, 5, sh, 6, 7, 0f, omegaOf(UncrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
             flightSub(sh, dt, clamp01(sh[4]))
             tt += dt
             if (sh[3] < apex) apex = sh[3]
@@ -788,10 +939,17 @@ internal class PlaneSim(
 
     private fun stepReturn(h: Float) {
         val ft = t - popAt
+        // The pop's spin, spun up smoothly (v0.44.2: was one kick).
+        if (ft - h < TwistT) {
+            val dw = (smootherstep(ft / TwistT) - smootherstep((ft - h) / TwistT)) * 0.6f
+            s[WX] += twist[1] * dw; s[WY] -= twist[0] * dw
+        }
         val dt = h / Sub
+        val wasStroking = stroking
         repeat(Sub) {
+            if (stroking) { strokeRunSub(dt); return@repeat }
             val tt = ft - h + dt * (it + 1)
-            if (tt > 0.05f) springStep(s, C, CV, 0f, omegaOf(UncrumpleResp), CrumpleZeta, dt)
+            if (tt > 0.05f) trackStep(s, C, CV, f, C, N + C, 0f, omegaOf(UncrumpleResp), CrumpleZeta, omegaOf(CrumpleFilt), dt, 1)
             sh[0] = s[VX]; sh[1] = s[VY]; sh[2] = s[X]; sh[3] = s[Y]
             flightSub(sh, dt, clamp01(s[C]))
             s[VX] = sh[0]; s[VY] = sh[1]; s[X] = sh[2]; s[Y] = sh[3]
@@ -799,11 +957,16 @@ internal class PlaneSim(
         val c = clamp01(s[C])
         conserveSpin(c)
         // Back up off the page as it becomes paper again.
-        springStep(s, Z, VZ, zLift, omegaOf(0.4f), 1f, h)
-        // As it re-forms, the nose finds the path again.
-        flightAttitude(h, 1f - smoothstep(0.2f, 0.7f, c))
-        if (ft >= predicted - 0.14f || ft > 1.4f) {
+        trk(Z, VZ, zLift, 0.4f, 1f, h, 0.2f)
+        // As it re-forms, the nose finds the path again (during the stroke: the throw's direction).
+        // Softer and critically damped here (v0.44.2): the re-forming dart used to whip round at ~8 turns/s.
+        val amt = smootherstep((0.95f - c) / 0.65f)
+        if (wasStroking) flightAttitude(h, amt, stRun[0], stRun[1], smootherstep(stRun[8] / StrokeT), omegaOf(0.32f), 1f)
+        else flightAttitude(h, amt, s[VX], s[VY], 1f, omegaOf(0.32f), 1f)
+        if (!stroking && (ft >= predicted - 0.10f || ft > 1.4f)) {
             captureAt = t
+            // Every tracker starts from the flight's own state: the catch adds no force step.
+            seedAll()
             enter(PlanePhase.Landing)
         }
     }
@@ -812,16 +975,18 @@ internal class PlaneSim(
     private fun stepLanding(h: Float) {
         val lt = t - captureAt
         if (!targetLeft.isNaN()) { retX = targetLeft + homeDx; retY = targetTop + homeDy }
-        springStep(s, X, VX, retX, omegaOf(0.22f), 1f, h)
-        springStep(s, Y, VY, retY, omegaOf(0.22f), 1f, h)
-        springStep(s, C, CV, 0f, omegaOf(0.18f), 1f, h)
-        // Flat again, nose back to the row's direction.
+        // v0.44.2 catch: the hand-off blends the flight's own acceleration (gravity + drag) into a jerk-limited tracker
+        // that starts at the ball's position and velocity, so neither velocity nor acceleration jumps (before: a stiff
+        // spring grabbed it 0.14 s early and whipped it to ~2x its speed).
+        landXY(h, lt)
+        trk(C, CV, 0f, 0.18f, 1f, h, 0.09f)
+        // Flat again, nose back to the row's direction (its pull fades in).
         setIdentity3(rt, 0)
-        attitudeSpring(h, omegaOf(0.26f), 1f, 1f)
+        attitudeSpring(h, omegaOf(0.26f), 1f, smootherstep(lt / 0.14f))
         foldSprings(h, forward = false, t0 = captureAt)
-        if (lt > 0.24f) springStep(s, S, SV, 1f, omegaOf(0.34f), 1f, h) else springStep(s, S, SV, foldScale, omegaOf(0.3f), 1f, h)
-        springStep(s, Z, VZ, if (lt > 0.50f) 0f else zLift, omegaOf(0.28f), 1f, h)
-        if (targetLive) springStep(s, SLOT, SLOTV, 1f, omegaOf(0.32f), 1f, h)
+        trk(S, SV, if (lt > 0.24f) 1f else foldScale, 0.32f, 1f, h, 0.14f)
+        trk(Z, VZ, if (lt > 0.50f) 0f else zLift, 0.28f, 1f, h, 0.14f)
+        if (targetLive) trk(SLOT, SLOTV, 1f, 0.32f, 1f, h, 0.12f)
         // Hand-off: everything at rest on the row (or a safety timeout), snapped exactly in the same step.
         var rest = abs(s[X] - retX) < 0.5f && abs(s[Y] - retY) < 0.5f && abs(s[S] - 1f) < 0.002f && abs(s[Z]) < 0.4f && s[C] < 0.002f
         for (k in 0 until model.stepCount) if (model.used[k] && abs(s[ANG + k] - model.rest[k]) > 0.006f) rest = false
@@ -837,6 +1002,31 @@ internal class PlaneSim(
             phase = PlanePhase.Done
             evHandoff = true
             evDone = true
+        }
+    }
+
+    private fun landXY(h: Float, lt: Float) {
+        val w = omegaOf(0.18f); val w2 = w * w; val zw2 = 2f * w
+        val wf = omegaOf(0.26f); val wf2 = wf * wf; val wf2d = 2f * wf
+        val dt = h / Sub
+        val k = kDrag(clamp01(s[C]))
+        repeat(Sub) {
+            val u = smootherstep((lt - h + dt * (it + 1)) / CatchT)
+            for (ax in 0..1) {
+                val ix = if (ax == 0) X else Y
+                val iv = ix + 3
+                val target = if (ax == 0) retX else retY
+                var fp = f[ix]; var fv = f[N + ix]
+                fv += (wf2 * (target - fp) - wf2d * fv) * dt
+                fp += fv * dt
+                f[ix] = fp; f[N + ix] = fv
+                val vx = s[VX]; val vy = s[VY]
+                val sp = sqrt(vx * vx + vy * vy)
+                val aBall = -k * sp * s[iv] + (if (ax == 1) g else 0f)
+                val aTrack = w2 * (fp - s[ix]) - zw2 * s[iv]
+                s[iv] += (aBall + (aTrack - aBall) * u) * dt
+            }
+            s[X] += s[VX] * dt; s[Y] += s[VY] * dt
         }
     }
 
@@ -867,6 +1057,14 @@ internal class PlaneSim(
         const val CrumpleResp = 0.27f
         const val CrumpleZeta = 0.92f
         const val UncrumpleResp = 0.26f
+        /** v0.44.2: crumple target pre-filter response (s). */
+        const val CrumpleFilt = 0.10f
+        /** v0.44.2: the throw stroke (launch and Undo's pop): velocity blends into the solved throw over this (s). */
+        const val StrokeT = 0.12f
+        /** v0.44.2: the crush's twist spins up over this (s). */
+        const val TwistT = 0.12f
+        /** v0.44.2: the catch blends the flight into the landing tracker over this (s). */
+        const val CatchT = 0.14f
 
         /** Fold start times (s from Delete), by step: M1 M2 A B C D E1 E2 W1 W2 M3 M4. */
         val FoldStart = floatArrayOf(0.04f, 0.04f, 0.32f, 0.40f, 0.50f, 0.58f, 0.68f, 0.68f, 0.78f, 0.78f, 0.13f, 0.13f)

@@ -28,8 +28,8 @@ android {
         applicationId = "com.finnish.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "0.44.1"
+        versionCode = 54
+        versionName = "0.44.2"
         // Phone build: arm64 only. `-Ptest=true` adds x86_64 for the cloud emulator.
         ndk {
             abiFilters += "arm64-v8a"

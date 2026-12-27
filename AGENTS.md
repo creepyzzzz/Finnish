@@ -1757,3 +1757,55 @@ new optional `subtitle`, Stopwatch icon, row shown only while Paper Plane is on;
   param, 5000 ms x slow), the 1.2 s "no delete event" toast wait, the 2.5 s Undo restore safety, and GooSwipeRow's 1.5 s
   `collapsed` safety. Not slowed (not part of the effect): the swipe row's slide-home before the snapshot, Mochi's toast
   entrance spring (the bin waits for it as before), the 60 ms tick throttle.
+
+## v0.44.2 changes (27 Dec 2026)
+
+versionCode 54, DB v6 (no schema change). Paper Plane polish after Tariq's phone feedback (screenshot: dark blurred smear
+along the plane's lower-right edges and nose, grey blotches on faces, dark keel band; "the shadows are ON the plane").
+Graphs and harness: project workspace `work/plane-graphs/` (before/after PNGs) and `work/plane-harness/` (Timeline.kt,
+plot.py, compare.py, run.sh).
+- Shadow (cause): `drawShadow` drew every panel into the blurred layer with a 20 % paint alpha; the finished dart has
+  6-10 overlapping layers at the keel and nose, so the alphas stacked to ~70-90 % black and the 7 dp blur spread that
+  blob past the plane's edges. Now: all panels drawn OPAQUE into the layer (one union silhouette), `layer.alpha` = one
+  strength (light 0.12, dark 0.30, x lift x (1 - crumple fade) x fade), blur grows with height (3 -> 12 dp, 12 cached
+  BlurEffects, swapped only when the step changes), and it fades with the crumple instead of cutting off at c = 0.3.
+  The plane is opaque and drawn after it, so the shadow never covers plane pixels. API < 31: saveLayerAlpha + one
+  hard silhouette at half strength. The record block is one lambda for the plane's life (no per-frame allocation).
+- Faces: the per-panel black/white overlay paths (Lambert 0.62..1.12 + specular: 38 % black on faces turned from the
+  light = the blotches and the keel band) are gone. One draw per face: the paper texture through a cached
+  `LightingColorFilter` (33 levels, built on first use), light range 0.92..1.0 (`LightMin`); back of the paper = paper
+  lerped 2 % (dark 5 %) toward ink (was 6 % + 2.5 % black); mirrored text bleed 12/255 (dark 18). Crease hairline
+  per panel (`creasePaint`, screen width max(1 px, 0.4 dp) via 1/S, ink alpha 0.13 light / 0.16 dark), scaled per piece by
+  the progress of the dart folds it moves with (`member` bits, margins excluded; the moving flap draws the shared
+  crease), so the flat, not-yet-folded sheet is never pre-scored (the emulator showed a fan of lines across the flat
+  sheet with a global fade) and frame 0 shows no lines. Crumple mesh: flat-ish while
+  c is small, full facet contrast only as a ball.
+- Motion (PaperSim / PaperMath): `trackStep` = critically damped target pre-filter + damped spring (two cascaded
+  2nd-order stages, absolute damping => no overshoot, continuous acceleration on any target step); `seedTrack` places
+  the filter so the spring force equals the current acceleration (hand-off with no force step). Used for SLOT, lift Z,
+  fold-spot X/Y, scale, every fold angle, crumple (also inside the shooting solvers, so prediction = flight), bin
+  x/y/scale/alpha. Launch and Undo's pop: a 0.12 s throw stroke (`startStroke`/`strokeSub`): velocity blends with
+  smootherstep from the hold path (v0 + a0 t) into a ghost ballistic throw whose start is found by running the same
+  stroke ahead (4 fixed-point passes, end error ~0.2 dp, then snapped); nose follows the ghost, aim stiffness hands over.
+  Crumple twist and pop spin spin up over 0.12 s. Ball keeps its slide in the bin (damped). Undo catch (`landXY`): the
+  flight's gravity + drag blends over 0.14 s into a tracker seeded at the ball's state (before: a stiff spring grabbed
+  it 0.14 s early and whipped it from 1150 to 2100 dp/s). Return attitude critically damped and softer (was ~8 turns/s).
+  Solvers warm-start from the last solution (launch step 4.6 ms -> < 2 ms on the JVM; the worst step left is the first
+  apex choice at 0.62 s).
+- Graph findings (before): velocity jumps at launch (0 -> 2000 dp/s in one step), at Undo's pop (0 -> 780), at the catch
+  (acceleration step + the whip); acceleration steps at the lift start, at 0.05 s (gap + drift start), at 0.60 s (fold
+  spot -> launch side), at every fold start (3200 rad/s^2), at the crumple start, at the bin's ring dive and back, at the
+  settle (velocity -> 0), at the Landing scale/Z target switches; angular-velocity kicks at the crumple and the pop.
+  After: none left except the ball's real impacts with the bin (walls / floor).
+- Speed: `PaperPlaneMoment.NormalStretch = 1.3` (sim clock x 1/1.3 at Normal; time scaled, physics unchanged),
+  `stretch = slow x NormalStretch`; NeetApp `speed = Speed.factor / stretch`. With the gentler hand-offs the delete
+  (Delete -> toast) is 1.35x v0.44.1 (1.81 -> 2.45 s), Undo ~1.5x (1.51 -> 2.24 s). Real-clock safeties use `stretch`
+  (toast wait 1.2 s, restore 2.5 s, GooSwipeRow collapsed 1.5 s); the toast countdown stays 5 s x slow.
+- Emulator check (Limrun Android 15, 720x1616 @ 280 dpi, release build, Paper Plane speed 4x): Today task delete
+  (screencaps: clean white sheet, thin creases, one faint soft shadow offset down-right, no dark smear or grey faces;
+  dart, throw, bin, toast) and Undo (bin out of the ring, ball pops, dart flies home, unfolds, row restored). Frames:
+  project workspace `work/paperplane-frames/8-*`, `9-*`, video `work/pp-0442-4x*.mp4`. The per-piece crease rule was
+  changed after that run (not re-checked on the emulator). Instance deleted before the release build. Note: `lim android
+  screenshot` returned stale frames here; `adb screencap | base64` (tools `shot.sh`) is reliable; `launch-app` without
+  `--detach` closes the app when its watcher is killed.
+

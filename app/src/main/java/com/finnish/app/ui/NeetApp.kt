@@ -165,9 +165,10 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 SideEffect {
                     paperPlane.enabled = settings.paperPlane && !settings.reduceMotion
                     // v0.44.1: Paper Plane speed slows the whole effect (motion clock = real dt x Motion Speed / slow).
+                    // v0.44.2: Normal itself is slower (NormalStretch 1.3 on the sim clock, ~1.35x longer overall); 2x / 4x / 10x stay relative to it.
                     val slow = settings.paperPlaneSlowMo.slow
-                    paperPlane.speed = if (slow == 1f) settings.speed.factor else settings.speed.factor / slow
                     paperPlane.slow = slow
+                    paperPlane.speed = settings.speed.factor / paperPlane.stretch
                 }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion

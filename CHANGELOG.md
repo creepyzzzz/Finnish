@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.44.2] - 2026-12-27
+
+### Fixed
+- Paper Plane: the dark smear on the plane is gone. The shadow used to be drawn panel by panel, so where many layers of folded paper overlap (the nose and the keel) it stacked up to nearly black and hugged the plane's edges. Now it is one soft, faint shadow shaped like the plane, cast on the page below and to the right, softer the higher the paper is lifted, and it fades out as the paper crumples.
+- Paper Plane: clean paper. Faces stay paper white with only a very slight light difference between wings and body (no more grey blotches or a dark band along the keel); the back of the paper is barely darker; thin, crisp crease lines appear as the dart takes shape.
+
+### Changed
+- Paper Plane motion is smoother: every hand-off (lift, each fold, moving aside, the throw, the crumple, the catch on Undo, the bin's moves) now keeps the speed and acceleration continuous. The throw is a short hand stroke instead of an instant jump to full speed, the ball keeps its last little slide in the bin, and on Undo the dart is caught gently instead of being yanked to its row. The only sudden changes left are the ball's real bounces in the bin.
+- Paper Plane is a little slower at Normal (the delete takes about 1.35× as long); 2×, 4× and 10× slower stay relative to the new Normal.
+
 ## [0.44.1] - 2026-12-27
 
 ### Added

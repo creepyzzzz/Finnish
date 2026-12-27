@@ -173,6 +173,13 @@ class PaperPlaneMoment {
     var speed = 1f
     /** v0.44.1 Paper Plane speed (1 = Normal): real-clock waits around the effect (toast, safeties) stretch by it. */
     var slow = 1f
+    /** v0.44.2: the whole effect's length on the real clock vs the sim's base timeline (Normal plays 1.3x slower). */
+    val stretch: Float get() = slow * NormalStretch
+
+    companion object {
+        /** v0.44.2: Normal plays the sim 1.3x slower (time scaled, so the physics looks the same); with the jerk-limited hand-offs the delete runs ~1.35x longer than v0.44.1. */
+        const val NormalStretch = 1.3f
+    }
 
     internal var frame by mutableLongStateOf(0L)
         private set
@@ -474,14 +481,14 @@ class PaperPlaneMoment {
             }
             if (p.wantToastAt > 0L && p.toastData == null) {
                 if (p.pendingRestore != null) { p.wantToastAt = -1L; presentToast(p) }
-                else if (System.nanoTime() - p.wantToastAt > (1_200_000_000L * slow).toLong()) { p.wantToastAt = -1L; Log.w(TAG, "toast ${p.key}: no delete event, fading"); s.toastGone() }
+                else if (System.nanoTime() - p.wantToastAt > (1_200_000_000L * stretch).toLong()) { p.wantToastAt = -1L; Log.w(TAG, "toast ${p.key}: no delete event, fading"); s.toastGone() }
             }
             if (s.evTucked) s.evTucked = false
             if (s.evHandoff) { s.evHandoff = false; Log.i(TAG, "undo ${p.key}: handed back to the row") }
             if (s.evDone) s.evDone = false
             // Undo: put the row back as the plane is caught (or at the latest 2.5 s after the tap, or if it ended).
             if (p.restoreOnCatch != null && (s.phase == PlanePhase.Landing || s.phase == PlanePhase.Fading ||
-                    s.phase == PlanePhase.Done || System.nanoTime() - p.undoNanos > (2_500_000_000L * slow).toLong())) runRestore(p)
+                    s.phase == PlanePhase.Done || System.nanoTime() - p.undoNanos > (2_500_000_000L * stretch).toLong())) runRestore(p)
         }
     }
 
@@ -853,6 +860,13 @@ fun PaperPlaneOverlay(moment: PaperPlaneMoment, toast: MochiToastState) {
     }
 }
 
+/** v0.44.2 face light range: the face turned furthest from the light is this bright (paper stays paper-white). */
+private const val LightMin = 0.92f
+private const val LightLevels = 32
+private const val ShadowBlurMinDp = 3f
+private const val ShadowBlurMaxDp = 12f
+private const val ShadowBlurSteps = 12
+
 private fun visible(p: PaperPlane) = p.sim.phase != PlanePhase.Tucked && p.sim.phase != PlanePhase.Done
 
 // ---- drawing one plane ------------------------------------------------------------------------------------------
@@ -892,9 +906,23 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
     private val texPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { style = Paint.Style.FILL_AND_STROKE }
     private val backPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL_AND_STROKE }
     private val bleedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = if (m.dark) 26 else 18 }
-    private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** v0.44.2: crease / edge hairline (screen-constant width, set per frame; never a dark band). */
+    private val creasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+    }
+    private val creaseRgb = if (m.dark) 0xFFFFFF else 0x000000
+    /** Opaque silhouette paint for the shadow layer (its softness and strength come from the layer). */
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
-    private val backColor = lerpColor(m.paper, m.ink, if (m.dark) 0.10f else 0.06f).let { if (m.dark) it else lerpColor(it, Color.Black, 0.025f) }
+    /**
+     * v0.44.2 face light: one cached LightingColorFilter per light level (multiplies the paper texture), so every face
+     * is ONE draw (v0.44.1 drew a translucent black / white overlay path over each face: up to 38 % black on faces
+     * turned from the light, which read as grey blotches and a dark keel band, plus a doubled AA edge on every panel).
+     */
+    private val lightFilters = arrayOfNulls<android.graphics.LightingColorFilter>(LightLevels + 1)
+    private val paperArgb = m.paper.toArgb()
+    private val backArgb: Int
+    // v0.44.2: the back of the paper is the same paper, a hair darker (was 6 % ink + 2.5 % black: a grey keel).
+    private val backColor = lerpColor(m.paper, m.ink, if (m.dark) 0.05f else 0.02f)
     private var texShader: BitmapShader? = null
 
     // Crumple mesh.
@@ -963,7 +991,36 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
         verts = FloatArray(mesh.triCount * 6)
         texs = FloatArray(mesh.triCount * 6)
         colors = IntArray(mesh.triCount * 6)
+        backArgb = backColor.toArgb()
         onSheet()
+    }
+
+    /** Light level (0..1 = [LightMin]..1) -> its cached filter (built on first use, then reused every frame). */
+    private fun lightFilter(level: Float): android.graphics.LightingColorFilter? {
+        val q = ((level - LightMin) / (1f - LightMin) * LightLevels).roundToInt().coerceIn(0, LightLevels)
+        if (q == LightLevels) return null
+        lightFilters[q]?.let { return it }
+        val v = LightMin + (1f - LightMin) * q / LightLevels
+        val c = (v * 255f).roundToInt().coerceIn(0, 255)
+        return android.graphics.LightingColorFilter(android.graphics.Color.rgb(c, c, c), 0).also { lightFilters[q] = it }
+    }
+
+    private fun scaleRgb(argb: Int, k: Float, alpha: Int): Int {
+        val r = ((argb shr 16 and 0xFF) * k).roundToInt().coerceIn(0, 255)
+        val g = ((argb shr 8 and 0xFF) * k).roundToInt().coerceIn(0, 255)
+        val b = ((argb and 0xFF) * k).roundToInt().coerceIn(0, 255)
+        return (alpha shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private var evalT = -1f
+    private var evalA = -1f
+
+    /** Folds + attitude at blend [a], evaluated once per frame (the shadow and the paper share it). */
+    private fun evalPose(a: Float) {
+        if (evalT == sim.t && evalA == a) return
+        evalT = sim.t; evalA = a
+        lerpState(a)
+        model.eval(ang, tr)
     }
 
     /** The sheet texture arrived: shaders for the panels (model coords) and the mesh (bitmap px). */
@@ -1003,8 +1060,7 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
         val c = sim.lerp(PlaneSim.C, a)
         val fade = sim.fade * (if (sim.ballInside) binAlpha else 1f)
         if (fade <= 0.004f) return
-        lerpState(a)
-        model.eval(ang, tr)
+        evalPose(a)
         if (c > 0.0005f && meshShader != null) drawMesh(scope, a, c, fade) else drawPanels(scope, a, fade)
     }
 
@@ -1050,13 +1106,20 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
             val isFront = nx * vx + ny * vy + nz * vz < 0f
             front[i] = isFront
             if (!isFront) { nx = -nx; ny = -ny; nz = -nz }
+            // v0.44.2: gentle, narrow light (paper white; wing vs body differ by a few percent, never grey).
             val diff = (nx * lx + ny * ly + nz * lz).coerceAtLeast(0f)
-            val sh = 0.62f + 0.50f * diff
-            val sp = ((nx * hx + ny * hy + nz * hz).coerceAtLeast(0f).pow(40f) - specFlat).coerceAtLeast(0f)
+            val sh = (LightMin + (1f - LightMin) * diff / 0.76f).coerceAtMost(1f)
             shade[i] = 1f + (sh - 1f) * lit
-            spec[i] = sp * lit
         }
         CrumpleMesh.sortFarFirst(depth, order, n)
+        // Creases show only where paper is really folded: each piece's edges get a line as the dart folds that move it
+        // start (the flap draws the shared crease), so the flat, not yet folded sheet is never pre-scored with lines.
+        for (k in 0 until model.stepCount) {
+            val span = model.folded[k] - model.rest[k]
+            foldProg[k] = if (FoldModel.isMargin(k) || abs(span) < 1e-3f) 0f else smoothstep(0.02f, 0.3f, (ang[k] - model.rest[k]) / span)
+        }
+        creaseA = ((if (m.dark) 0.16f else 0.13f) * lit * fade * 255f).roundToInt().coerceIn(0, 255)
+        creaseW = max(1f, 0.4f * d) / S.coerceAtLeast(0.05f)
         val layer = plane.node?.takeIf { it.key == plane.key && it.recorded }?.layer
         val useLive = texShader == null
         val alpha255 = (fade * 255f).roundToInt().coerceIn(0, 255)
@@ -1076,9 +1139,10 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
                     if (clipBand) { nc.save(); nc.clipPath(bandClip!!) }
                     if (!useLive) {
                         texPaint.alpha = alpha255
+                        texPaint.colorFilter = lightFilter(shade[i])
                         nc.drawPath(path, texPaint)
                     } else {
-                        paperPaint.alpha = alpha255
+                        paperPaint.color = scaleRgb(paperArgb, shade[i], alpha255)
                         nc.drawPath(path, paperPaint)
                         if (layer != null && model.inBand[i]) {
                             nc.save()
@@ -1090,21 +1154,21 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
                     }
                     if (clipBand) nc.restore()
                 } else {
-                    backPaint.color = backColor.toArgb()
-                    backPaint.alpha = alpha255
+                    backPaint.color = scaleRgb(backArgb, shade[i], alpha255)
                     nc.drawPath(path, backPaint)
-                    if (!useLive) { bleedPaint.alpha = ((if (m.dark) 26 else 18) * fade).roundToInt(); nc.drawPath(path, bleedPaint) }
+                    if (!useLive) { bleedPaint.alpha = ((if (m.dark) 18 else 12) * fade).roundToInt(); nc.drawPath(path, bleedPaint) }
                 }
-                // Lambert shade (darken) or a lift toward the light plus a little specular (lighten).
-                val sh = shade[i]
-                val add = (sh - 1f).coerceAtLeast(0f) + spec[i] * 0.35f
-                if (sh < 1f) {
-                    shadePaint.color = android.graphics.Color.argb(((1f - sh) * 255f * fade).roundToInt().coerceIn(0, 255), 0, 0, 0)
-                    nc.drawPath(path, shadePaint)
-                }
-                if (add > 0.002f) {
-                    shadePaint.color = android.graphics.Color.argb((add * 255f * fade).roundToInt().coerceIn(0, 255), 255, 255, 255)
-                    nc.drawPath(path, shadePaint)
+                // Crisp crease: a hairline on the panel's edges, the same width on screen at any scale or tilt.
+                if (creaseA > 0) {
+                    var cp = 0f
+                    val mem = model.member[i]
+                    for (k in 0 until model.stepCount) if (mem and (1 shl k) != 0 && foldProg[k] > cp) cp = foldProg[k]
+                    val ca = (creaseA * cp).roundToInt()
+                    if (ca > 0) {
+                        creasePaint.strokeWidth = creaseW
+                        creasePaint.color = (ca shl 24) or creaseRgb
+                        nc.drawPath(path, creasePaint)
+                    }
                 }
                 nc.restore()
             }
@@ -1117,6 +1181,10 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
      * delete or the end of an undo. Each margin crease that is currently closed (past 90 degrees) sends the piece
      * two layers further back (an outer z-fold panel, closed twice, ends behind its inner panel, as in real paper).
      */
+    private var creaseA = 0
+    private val foldProg = FloatArray(model.stepCount)
+    private var creaseW = 1f
+
     private fun marginBehind(member: Int): Float {
         if (member and FoldModel.MarginBits == 0) return 0f
         var b = 0f
@@ -1129,18 +1197,58 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
 
     // -- shadow on the list --------------------------------------------------------------------------------------
 
-    private var shadowEffectSet = false
+    // v0.44.2 shadow. v0.44.1 drew every panel of the folded dart into the shadow layer at 20 % alpha: where 6-10
+    // layers of paper overlap (keel, nose) the alphas stacked to 70-90 % black, and that blurred blob hugged the
+    // plane's lower-right edges like a thick dark smear. Now the layer holds ONE opaque silhouette (all panels at
+    // full alpha, so overlaps cannot add up), blurred by height, and the layer's own alpha sets one faint strength.
+    // The plane is drawn after it with opaque paper, so the shadow only ever shows on the page beside the plane.
+    private val blurCache = arrayOfNulls<androidx.compose.ui.graphics.RenderEffect>(ShadowBlurSteps + 1)
+    private var shLeft = 0f
+    private var shTop = 0f
+    private var shS = 1f
+    private var shX0 = 0f
+    private var shY0 = 0f
+    private var shZ0 = 0f
+    private var shKx = 0f
+    private var shKy = 0f
+    private var shOff = true
+    /** Records the silhouette (one lambda for the plane's life: nothing allocated per frame). */
+    private val shadowBlock: DrawScope.() -> Unit = { drawIntoCanvas { canvas -> silhouette(canvas.nativeCanvas) } }
 
-    /** The paper's shadow on the page (light from top-left-front), soft (blurred layer on Android 12+). */
+    private fun silhouette(nc: NativeCanvas) {
+        val ox = if (shOff) shLeft else 0f
+        val oy = if (shOff) shTop else 0f
+        val S = shS; val X = shX0; val Y = shY0; val Z = shZ0; val kx = shKx; val ky = shKy
+        for (i in 0 until n) {
+            val o = i * 12
+            // Affine: model (x, y) -> folded -> world -> its shadow on the page.
+            mat9[0] = shX(tr[o], tr[o + 4], tr[o + 8], S, 0f, 0f, kx, 0f)
+            mat9[3] = shY(tr[o], tr[o + 4], tr[o + 8], S, 0f, 0f, ky, 0f)
+            mat9[1] = shX(tr[o + 1], tr[o + 5], tr[o + 9], S, 0f, 0f, kx, 0f)
+            mat9[4] = shY(tr[o + 1], tr[o + 5], tr[o + 9], S, 0f, 0f, ky, 0f)
+            mat9[2] = shX(tr[o + 3], tr[o + 7], tr[o + 11], S, X, Z, kx, ox)
+            mat9[5] = shY(tr[o + 3], tr[o + 7], tr[o + 11], S, Y, Z, ky, oy)
+            mat9[6] = 0f; mat9[7] = 0f; mat9[8] = 1f
+            mat.setValues(mat9)
+            nc.save()
+            nc.concat(mat)
+            nc.drawPath(paths[i], shadowPaint)
+            nc.restore()
+        }
+    }
+
+    /** The paper's shadow on the page (light from top-left-front): one soft silhouette, offset and blurred by height. */
     fun drawShadow(scope: DrawScope, layer: GraphicsLayer, a: Float) = with(scope) {
         val ph = sim.phase
         if (ph != PlanePhase.Folding && ph != PlanePhase.Landing && ph != PlanePhase.Flight && ph != PlanePhase.Return) return@with
         val Z = sim.lerp(PlaneSim.Z, a)
         val lift = clamp01(Z / sim.zLift)
-        if (lift < 0.01f || sim.lerp(PlaneSim.C, a) > 0.3f) return@with
+        val c = sim.lerp(PlaneSim.C, a)
+        // Fades out as it crumples / lands (v0.44.1 cut it off at c = 0.3 in one frame).
+        val strength = (if (m.dark) 0.30f else 0.12f) * smoothstep(0f, 1f, lift) * (1f - smoothstep(0.05f, 0.3f, c)) * sim.fade
+        if (strength < 0.004f) return@with
         val X = sim.lerp(PlaneSim.X, a); val Y = sim.lerp(PlaneSim.Y, a); val S = sim.lerp(PlaneSim.S, a)
-        lerpState(a)
-        model.eval(ang, tr)
+        evalPose(a)
         // Shadow of world point P on the page z = 0 along the light: S = P - z * (lx / lz, ly / lz).
         val kx = lx / lz
         val ky = ly / lz
@@ -1163,49 +1271,35 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
                 if (shy < minY) minY = shy; if (shy > maxY) maxY = shy
             }
         }
-        val blur = 7f * d
-        val padPx = 3f * blur
-        val left = minX - padPx
-        val top = minY - padPx
+        // Blur grows with the height above the page (a contact shadow is sharp, a lifted one soft).
+        val heightDp = (-Z / d).coerceAtLeast(0f)
+        val blurDp = (ShadowBlurMinDp + 0.2f * heightDp).coerceAtMost(ShadowBlurMaxDp)
+        val bi = ((blurDp - ShadowBlurMinDp) / (ShadowBlurMaxDp - ShadowBlurMinDp) * ShadowBlurSteps).roundToInt().coerceIn(0, ShadowBlurSteps)
+        val blurPx = (ShadowBlurMinDp + (ShadowBlurMaxDp - ShadowBlurMinDp) * bi / ShadowBlurSteps) * d
+        val padPx = 3f * blurPx
+        shLeft = minX - padPx
+        shTop = minY - padPx
         val wpx = (maxX - minX + 2f * padPx).roundToInt().coerceIn(1, 4096)
         val hpx = (maxY - minY + 2f * padPx).roundToInt().coerceIn(1, 4096)
+        shS = S; shX0 = X; shY0 = Y; shZ0 = Z; shKx = kx; shKy = ky
         val soft = Build.VERSION.SDK_INT >= 31
-        if (soft && !shadowEffectSet) {
-            layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(blur, blur, TileMode.Decal)
-            shadowEffectSet = true
-        }
-        val strength = (if (m.dark) 0.42f else 0.20f) * lift * sim.fade * (if (soft) 1f else 0.45f)
-        shadowPaint.alpha = (strength * 255f).roundToInt().coerceIn(0, 255)
-        val draw: DrawScope.() -> Unit = {
+        if (soft) {
+            val fx = blurCache[bi] ?: androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, TileMode.Decal).also { blurCache[bi] = it }
+            // The layer is shared by the planes in flight: set the effect whenever it is not this one's.
+            if (layer.renderEffect !== fx) layer.renderEffect = fx
+            shOff = true
+            layer.alpha = strength
+            layer.record(this, layoutDirection, IntSize(wpx, hpx), shadowBlock)
+            translate(shLeft, shTop) { drawLayer(layer) }
+        } else {
+            // No blur below Android 12: a fainter hard silhouette, still one alpha for the whole shape.
+            shOff = false
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
-                for (i in 0 until n) {
-                    val o = i * 12
-                    // Affine: model (x, y) -> folded -> world -> its shadow on the page.
-                    val ox = if (soft) left else 0f
-                    val oy = if (soft) top else 0f
-                    val m00 = shX(tr[o], tr[o + 4], tr[o + 8], S, 0f, 0f, kx, 0f)
-                    val m10 = shY(tr[o], tr[o + 4], tr[o + 8], S, 0f, 0f, ky, 0f)
-                    val m01 = shX(tr[o + 1], tr[o + 5], tr[o + 9], S, 0f, 0f, kx, 0f)
-                    val m11 = shY(tr[o + 1], tr[o + 5], tr[o + 9], S, 0f, 0f, ky, 0f)
-                    val m02 = shX(tr[o + 3], tr[o + 7], tr[o + 11], S, X, Z, kx, ox)
-                    val m12 = shY(tr[o + 3], tr[o + 7], tr[o + 11], S, Y, Z, ky, oy)
-                    mat9[0] = m00; mat9[1] = m01; mat9[2] = m02
-                    mat9[3] = m10; mat9[4] = m11; mat9[5] = m12
-                    mat9[6] = 0f; mat9[7] = 0f; mat9[8] = 1f
-                    mat.setValues(mat9)
-                    nc.save()
-                    nc.concat(mat)
-                    nc.drawPath(paths[i], shadowPaint)
-                    nc.restore()
-                }
+                val save = nc.saveLayerAlpha(shLeft, shTop, shLeft + wpx, shTop + hpx, (strength * 0.5f * 255f).roundToInt().coerceIn(0, 255))
+                silhouette(nc)
+                nc.restoreToCount(save)
             }
-        }
-        if (soft) {
-            layer.record(this, layoutDirection, IntSize(wpx, hpx), draw)
-            translate(left, top) { drawLayer(layer) }
-        } else {
-            draw()
         }
     }
 
@@ -1270,10 +1364,11 @@ internal class PlaneArt(private val plane: PaperPlane, private val m: PaperPlane
                 // Face the viewer (either side of the paper can).
                 if (nz > 0f) { nx = -nx; ny = -ny; nz = -nz; isBack = true }
                 val diff = (nx * lx + ny * ly + nz * lz).coerceAtLeast(0f)
-                sh = 0.58f + 0.52f * diff
+                // v0.44.2: softer facets while it is still mostly a dart (c small), full crumple contrast as a ball.
+                sh = mix(0.86f + 0.18f * diff, 0.62f + 0.48f * diff, smoothstep(0.15f, 0.7f, c))
             }
-            sh *= 1f - 0.32f * mesh.dark[t] * c
-            if (isBack) sh *= if (m.dark) 0.9f else 0.94f
+            sh *= 1f - 0.26f * mesh.dark[t] * c * c
+            if (isBack) sh *= if (m.dark) 0.94f else 0.97f
             val sp = if (nl > 1e-6f) ((nx * hx + ny * hy + nz * hz).coerceAtLeast(0f).pow(30f)) * 0.25f * c else 0f
             if (ok29) {
                 val g = (sh.coerceIn(0f, 1f) * 255f).roundToInt()

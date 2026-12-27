@@ -185,3 +185,46 @@ internal class PaperNoise(rnd: PaperRandom) {
 }
 
 internal fun absf(x: Float) = abs(x)
+
+/** C2 ease 6u^5 - 15u^4 + 10u^3 (zero velocity AND acceleration at both ends): jerk-limited hand-offs. */
+internal fun smootherstep(u: Float): Float {
+    val t = clamp01(u)
+    return t * t * t * (t * (t * 6f - 15f) + 10f)
+}
+
+/**
+ * v0.44.2 jerk-limited tracking spring. The raw [target] (which may jump: a new stage, a new place) first runs
+ * through a critically damped pre-filter (f[fi] position, f[fvi] velocity, angular frequency [wf]); the value then
+ * follows that moving filtered target with a damped spring:
+ *   x'' = w^2 (fp - x) - 2 z w x'.
+ * Two cascaded second-order stages: a step in the target gives a continuous acceleration (no kink in the velocity, no
+ * acceleration step) and, critically damped, no overshoot. [seedTrack] places the filter so that the spring's force
+ * equals the value's current acceleration: a hand-off to a new controller adds no force step. Semi-implicit Euler over [n] sub-steps (w * h / n stays below 0.2 for every response used, so it is stable).
+ */
+internal fun trackStep(
+    x: FloatArray, ix: Int, iv: Int, f: FloatArray, fi: Int, fvi: Int,
+    target: Float, w: Float, z: Float, wf: Float, h: Float, n: Int = 4,
+) {
+    val dt = h / n
+    var fp = f[fi]; var fv = f[fvi]
+    var p = x[ix]; var v = x[iv]
+    val w2 = w * w; val wf2 = wf * wf; val zw2 = 2f * z * w; val wf2d = 2f * wf
+    for (k in 0 until n) {
+        fv += (wf2 * (target - fp) - wf2d * fv) * dt
+        fp += fv * dt
+        v += (w2 * (fp - p) - zw2 * v) * dt
+        p += v * dt
+    }
+    f[fi] = fp; f[fvi] = fv
+    x[ix] = p; x[iv] = v
+}
+
+/**
+ * Starts a tracker's filter where the value's own motion is: fp is placed so that w^2 (fp - x) - 2 z w v equals the
+ * value's acceleration [a0] now (w, z of the tracker that takes over), fv = v. The hand-off adds no force step.
+ */
+internal fun seedTrack(x: FloatArray, ix: Int, iv: Int, f: FloatArray, fi: Int, fvi: Int, w: Float = 0f, z: Float = 1f, a0: Float = 0f) {
+    val v = x[iv]
+    f[fi] = if (w > 0f) x[ix] + (a0 + 2f * z * w * v) / (w * w) else x[ix]
+    f[fvi] = v
+}
