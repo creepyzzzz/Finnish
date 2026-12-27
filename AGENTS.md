@@ -1743,3 +1743,17 @@ Android 15 emulator (see below). Decisions/research: project workspace `work/pap
 - Known gaps: in dark mode the crumpled ball is dark grey on a near-black page (hard to see in flight); on a rounded
   single-row card the band's square paper corners show for ~150 ms under the rounded row at the end of Undo; not
   checked on a real 120 Hz phone, API < 33 (no AGSL lens), font scale / large display, or with 3 rapid deletes.
+
+## v0.44.1 changes (27 Dec 2026)
+
+versionCode 53, DB v6 (no schema change). New setting `paperPlaneSlowMo` (enum `PaperPlaneSlowMo` Normal/X2/X4/X10 with
+`slow` 1/2/4/10, stored by name, default Normal), Settings > Effects > Deleting > "Paper Plane speed" (SegmentRow with
+new optional `subtitle`, Stopwatch icon, row shown only while Paper Plane is on; segments Normal / 2× / 4× / 10×).
+- NeetApp: `paperPlane.speed = Speed.factor / slow` (exactly `Speed.factor` at Normal), `paperPlane.slow = slow`. The sim
+  still steps at a fixed 120 Hz on that motion clock, so a slowed delete computes exactly the same states (same seed),
+  just over more real frames; everything sim-driven (lift, gap / `SLOT`, folds, flight, crumple, bin springs, ring dive,
+  Undo, sim-time safeties) slows uniformly.
+- Real-clock waits stretched by `slow` (unchanged at Normal): undo toast duration (`showUndo(durationMillis)` wrapper
+  param, 5000 ms x slow), the 1.2 s "no delete event" toast wait, the 2.5 s Undo restore safety, and GooSwipeRow's 1.5 s
+  `collapsed` safety. Not slowed (not part of the effect): the swipe row's slide-home before the snapshot, Mochi's toast
+  entrance spring (the bin waits for it as before), the 60 ms tick throttle.

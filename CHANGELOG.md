@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-27
+
+### Added
+- Settings > Motion & Effects > Effects > Deleting > Paper Plane speed (shown while Paper Plane is on): Normal, 2×, 4× or 10× slower, to watch the paper plane in slow motion and check every step. Everything in the effect slows by exactly the same factor (lift, gap closing, folds, flight, crumple, bounces, bin, its dive into the undo message, Undo), on top of Motion Speed; the physics is identical, only played slower. The undo countdown lasts that much longer too. Normal is unchanged.
+
 ## [0.44.0] - 2026-12-27
 
 ### Added

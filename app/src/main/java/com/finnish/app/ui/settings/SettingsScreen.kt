@@ -65,6 +65,7 @@ import com.finnish.app.data.settings.ProgressUi
 import com.finnish.app.data.settings.RowDensity
 import com.finnish.app.data.settings.SettingsController
 import com.finnish.app.data.settings.Speed
+import com.finnish.app.data.settings.PaperPlaneSlowMo
 import com.finnish.app.data.settings.TabLabels
 import com.finnish.app.data.settings.ThemeMode
 import com.finnish.app.data.settings.SurfaceStyle
@@ -480,6 +481,18 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     s.paperPlane,
                                     info = "Deleting a task, list or subtask turns it into paper, folds it into a plane and throws it into a glass bin, where it lands crumpled. Tap Undo and it flies back into its place. Off: the row slides away.",
                                 ) { v -> c.set { it.copy(paperPlane = v) } }
+                            }
+                            if (s.paperPlane) {
+                                row(key = "paper-plane-speed") {
+                                    SegmentRow(
+                                        "Paper Plane speed",
+                                        SFIcons.Stopwatch,
+                                        ios.blue,
+                                        PaperPlaneSlowMo.entries.map { if (it == PaperPlaneSlowMo.Normal) it.label else it.label.removeSuffix(" slower") },
+                                        s.paperPlaneSlowMo.ordinal,
+                                        subtitle = "Slow it down to check every step",
+                                    ) { i -> c.set { it.copy(paperPlaneSlowMo = PaperPlaneSlowMo.entries[i]) } }
+                                }
                             }
                         }
                         neetListSection("newday", header = "New Day") {
@@ -988,10 +1001,18 @@ private fun PickerRow(title: String, icon: ImageVector, color: Color, options: L
 
 /** Title + icon on the first line, a full-width segmented control under it (compact iOS 26 style). */
 @Composable
-private fun SegmentRow(title: String, icon: ImageVector, color: Color, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+private fun SegmentRow(title: String, icon: ImageVector, color: Color, options: List<String>, selected: Int, subtitle: String? = null, onSelect: (Int) -> Unit) {
     val items: ImmutableList<String> = remember(options) { options.toImmutableList() }
     Column(Modifier.fillMaxWidth().barBlur().padding(horizontal = MochiListDefaults.RowPadding, vertical = 10.dp)) {
         RowTitle(title, icon, color, null)
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MochiTheme.textStyles.footnote,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = MochiListDefaults.LeadingSize + MochiListDefaults.LeadingGap, top = 2.dp),
+            )
+        }
         Spacer(Modifier.height(8.dp))
         com.finnish.app.ui.components.SegmentedWithFeedback(selectedIndex = selected, onSelect = onSelect, items = items, modifier = Modifier.fillMaxWidth())
     }

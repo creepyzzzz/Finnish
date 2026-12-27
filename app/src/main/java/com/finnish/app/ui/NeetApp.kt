@@ -164,7 +164,10 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 val paperPlane = remember { com.finnish.app.ui.components.paperplane.PaperPlaneMoment() }
                 SideEffect {
                     paperPlane.enabled = settings.paperPlane && !settings.reduceMotion
-                    paperPlane.speed = settings.speed.factor
+                    // v0.44.1: Paper Plane speed slows the whole effect (motion clock = real dt x Motion Speed / slow).
+                    val slow = settings.paperPlaneSlowMo.slow
+                    paperPlane.speed = if (slow == 1f) settings.speed.factor else settings.speed.factor / slow
+                    paperPlane.slow = slow
                 }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion

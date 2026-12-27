@@ -44,6 +44,9 @@ enum class TabLabels(val label: String) { All("Icons and labels"), Selected("Sel
 
 enum class Speed(val label: String, val factor: Float) { Relaxed("Relaxed", 0.8f), Normal("Normal", 1f), Brisk("Brisk", 1.3f) }
 
+/** v0.44.1: Paper Plane slow motion (the whole effect plays [slow] times slower, to check every step). Stored by name. */
+enum class PaperPlaneSlowMo(val label: String, val slow: Float) { Normal("Normal", 1f), X2("2\u00d7 slower", 2f), X4("4\u00d7 slower", 4f), X10("10\u00d7 slower", 10f) }
+
 /** Since v0.5.0 the syllabus tick size (circle dp); constant names kept for storage. `width` is unused legacy. */
 enum class GridCell(val label: String, val width: Int, val tick: Int) { Narrow("Small", 44, 24), Regular("Regular", 50, 26), Wide("Large", 58, 28) }
 
@@ -125,6 +128,8 @@ data class AppSettings(
      * it back (paperplane/PaperPlane.kt). Replaces v0.43.0's Fold Away (its stored `foldAway` key is never read).
      */
     val paperPlane: Boolean = true,
+    /** v0.44.1: Settings > Paper Plane speed (slow motion for the whole effect; Normal = as v0.44.0). */
+    val paperPlaneSlowMo: PaperPlaneSlowMo = PaperPlaneSlowMo.Normal,
     /** v0.29.0: chapter names in the Syllabus fade along a forgetting curve; a tick or "Revised Today" re-inks them. */
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
@@ -292,6 +297,7 @@ internal fun Preferences.toSettings(): AppSettings {
         fishLeap = bool("fishLeap", d.fishLeap),
         dayMelody = bool("dayMelody", d.dayMelody),
         paperPlane = bool("paperPlane", d.paperPlane),
+        paperPlaneSlowMo = enum("paperPlaneSlowMo", d.paperPlaneSlowMo),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
         examMoon = bool("examMoon", d.examMoon),
@@ -369,6 +375,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("fishLeap")] = fishLeap
     p[booleanPreferencesKey("dayMelody")] = dayMelody
     p[booleanPreferencesKey("paperPlane")] = paperPlane
+    p[stringPreferencesKey("paperPlaneSlowMo")] = paperPlaneSlowMo.name
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
     p[booleanPreferencesKey("examMoon")] = examMoon

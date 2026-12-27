@@ -171,6 +171,8 @@ class PaperPlaneMoment {
     /** Settings > Paper Plane and not Reduce Motion (NeetApp keeps it current). */
     var enabled by mutableStateOf(true)
     var speed = 1f
+    /** v0.44.1 Paper Plane speed (1 = Normal): real-clock waits around the effect (toast, safeties) stretch by it. */
+    var slow = 1f
 
     internal var frame by mutableLongStateOf(0L)
         private set
@@ -363,7 +365,9 @@ class PaperPlaneMoment {
         val title = p.pendingTitle ?: return
         val restore = p.pendingRestore ?: return
         val fresh = toast.current == null
-        val data = toast.showUndo(title, actionLabel = "Undo", feedback = MochiFeedbackKind.None) {
+        // Slow motion: the countdown lasts [slow] x 5 s so the bin's dive and Undo play out before it runs out.
+        val duration = if (slow == 1f) 5000L else (5000f * slow).toLong()
+        val data = toast.showUndo(title, actionLabel = "Undo", feedback = MochiFeedbackKind.None, durationMillis = duration) {
             p.undone = true
             p.toastData = null
             p.sim.undo()
@@ -470,14 +474,14 @@ class PaperPlaneMoment {
             }
             if (p.wantToastAt > 0L && p.toastData == null) {
                 if (p.pendingRestore != null) { p.wantToastAt = -1L; presentToast(p) }
-                else if (System.nanoTime() - p.wantToastAt > 1_200_000_000L) { p.wantToastAt = -1L; Log.w(TAG, "toast ${p.key}: no delete event, fading"); s.toastGone() }
+                else if (System.nanoTime() - p.wantToastAt > (1_200_000_000L * slow).toLong()) { p.wantToastAt = -1L; Log.w(TAG, "toast ${p.key}: no delete event, fading"); s.toastGone() }
             }
             if (s.evTucked) s.evTucked = false
             if (s.evHandoff) { s.evHandoff = false; Log.i(TAG, "undo ${p.key}: handed back to the row") }
             if (s.evDone) s.evDone = false
             // Undo: put the row back as the plane is caught (or at the latest 2.5 s after the tap, or if it ended).
             if (p.restoreOnCatch != null && (s.phase == PlanePhase.Landing || s.phase == PlanePhase.Fading ||
-                    s.phase == PlanePhase.Done || System.nanoTime() - p.undoNanos > 2_500_000_000L)) runRestore(p)
+                    s.phase == PlanePhase.Done || System.nanoTime() - p.undoNanos > (2_500_000_000L * slow).toLong())) runRestore(p)
         }
     }
 

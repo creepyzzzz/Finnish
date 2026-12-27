@@ -243,7 +243,9 @@ fun GooSwipeRow(
                 plane.rowAtRest()
             }
             scope.launch {
-                withTimeoutOrNull(1500L) { plane.collapsed.await() }
+                // v0.44.1: the safety stretches with Paper Plane slow motion (the gap closes [slow] x later).
+                val slow = paperMoment?.slow ?: 1f
+                withTimeoutOrNull(if (slow == 1f) 1500L else (1500f * slow).toLong()) { plane.collapsed.await() }
                 action.onClick()
             }
             return

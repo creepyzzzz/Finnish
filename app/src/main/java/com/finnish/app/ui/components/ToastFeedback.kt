@@ -38,8 +38,9 @@ fun MochiToastState.show(
  * v0.43.0: Mochi 0.7.1's undo toast (countdown ring, action label; tap = [onUndo]) plus the old `feedback` kind played
  * when it appears. Returns the toast's data (its identity tells when it is gone or replaced), or null.
  */
-fun MochiToastState.showUndo(title: String, actionLabel: String, feedback: MochiFeedbackKind, onUndo: () -> Unit): MochiToastData? {
-    showUndo(title = title, actionLabel = actionLabel, onUndo = onUndo)
+fun MochiToastState.showUndo(title: String, actionLabel: String, feedback: MochiFeedbackKind, durationMillis: Long = 5000L, onUndo: () -> Unit): MochiToastData? {
+    // v0.44.1: Mochi's default is 5000 ms; Paper Plane slow motion passes a longer countdown.
+    showUndo(title, actionLabel, durationMillis, onUndo)
     return current?.also { synchronized(toastKinds) { toastKinds[it] = feedback } }
 }
 
