@@ -34,6 +34,15 @@ fun MochiToastState.show(
     current?.let { synchronized(toastKinds) { toastKinds[it] = feedback } }
 }
 
+/**
+ * v0.43.0: Mochi 0.7.1's undo toast (countdown ring, action label; tap = [onUndo]) plus the old `feedback` kind played
+ * when it appears. Returns the toast's data (its identity tells when it is gone or replaced), or null.
+ */
+fun MochiToastState.showUndo(title: String, actionLabel: String, feedback: MochiFeedbackKind, onUndo: () -> Unit): MochiToastData? {
+    showUndo(title = title, actionLabel = actionLabel, onUndo = onUndo)
+    return current?.also { synchronized(toastKinds) { toastKinds[it] = feedback } }
+}
+
 /** Plays the old toast arrival feedback for [state]; put it next to the MochiToastHost of the same state. */
 @Composable
 fun ToastArrivalFeedback(state: MochiToastState) {

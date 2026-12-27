@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.finnish.app.ui.components.foldAway
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -475,9 +476,13 @@ private fun DayContent(day: Long, data: DayTasksUi, vm: TodayViewModel, onClose:
     fun Item(task: TaskUi, index: Int, rows: com.finnish.app.ui.components.RowReorderState, swipeDone: Boolean) {
         CompositionLocalProvider(
             com.finnish.app.ui.components.LocalRowLift provides remember(rows, task.id) { com.finnish.app.ui.components.RowLift { rows.isActive(task.id) } },
+            // v0.43.0 Fold Away: blocks here are the day sheet's own (Undo returns to a row of this surface).
+            com.finnish.app.ui.components.LocalFoldSurface provides 1,
         ) {
             Column(
-                Modifier.rowReorder(rows, task.id, index, liftColor, liftShape, enabled = addTarget == NoSub),
+                Modifier
+                    .rowReorder(rows, task.id, index, liftColor, liftShape, enabled = addTarget == NoSub)
+                    .foldAway(task.id),
             ) {
                 val accessory: (@Composable () -> Unit)? = if (!task.done) ({ MoveMenu(task, day, today, vm) }) else null
                 val editor: (@Composable () -> Unit)? = if (addTarget == task.id) ({

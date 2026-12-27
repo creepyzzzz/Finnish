@@ -1627,3 +1627,46 @@ TodayViewModel): `QuickAddRow` / `SubtaskRow` are the old `BasicTextField(value,
 Effects "Adding" group and summary count are gone, `addSubtask` has no callback. The stored `wordsLand` DataStore key
 is simply never read (harmless). The v0.42.0 section above is history only.
 
+## v0.43.0 changes (27 Dec 2026)
+
+versionCode 51, DB v6 (no schema change), new setting `foldAway` (default on, Effects > "Deleting" > "Fold Away",
+counted in the Effects summary). **Mochi stays c3a44e2 (0.7.1).** Not run on a device or emulator; verified by a
+release build only.
+
+### Creative moment "Fold away" (`ui/components/FoldAway.kt`)
+- Trigger: the FIRST trailing swipe action (Delete) of a task row or list header (`GooSwipeRow(foldKey = task.id)`,
+  set by `TaskRow` / `TaskGroup`, so Today and the day sheet): capsule tap, full swipe or the a11y action. Subtasks
+  pass no key: unchanged. `FoldAwayMoment.begin` returns null (= the old slide-out + "Tap to undo" toast, untouched)
+  when the switch is off, Reduce Motion, or the block is not composed / laid out / recorded yet.
+- Block: `Modifier.foldAway(task.id)` outermost on each Item column (Today: before barBlur; day sheet: inside
+  rowReorder, `LocalFoldSurface provides 1`). `FoldSourceNode` (Layout + Draw + LayoutAware node) records its content
+  into its own GraphicsLayer on every draw (display list, live child layers) and draws that layer, so the overlay
+  draws exactly the row's pixels (swipe offset and capsules included at the moment of Delete). While a fold owns it:
+  still records, does not draw (no double draw), height = full x `fraction` (per-node snapshot states, so only that
+  item re-measures), and holds Mochi's `ListCardClip.heightAnimations` so the card follows frame by frame.
+- Beats (`FoldBeats`, base ms x Speed.factor): 0-260 the top half turns 0 -> 180 deg on the midline (perspective map
+  via `Matrix.setPolyToPoly`, eye at 3.2 x block height; front lit white up to 12 % as it tilts up, back face card
+  colour + 3.5 % ink, shaded up to 16 % black; lower half shaded up to 10 % under it); 140-320 the folded paper
+  squeezes to a 4.5 dp strip; slot (gap) closes 0-360 on its own ease-in-out curve, paper centred in it; at 360 the
+  gap is 0 and GooSwipeRow runs the delete (awaits `Fold.collapsed`, 1.5 s safety timeout).
+- Toast: `TodayEvent.Deleted` -> `FoldAwayMoment.showUndo(id, toast, title, restore)`: only the LATEST fold, still
+  waiting, gets Mochi's `showUndo(title, "Undo")` (countdown ring, 5 s; wrapper in ToastFeedback.kt records feedback
+  None like before); anything else = the old toast, and an older fold just fades on its seam. Titles "List deleted" /
+  "Task deleted" as before.
+- Flight: two springs (y 0.30 s / 0.86, x 0.38 s / 0.9, 2 ms Euler sub-steps) toward the toast's MODELLED centre
+  (Mochi TopBannerEnterSpring 0.57 / 0.64 step response, start shift / scale 0.42 x 1.82, ~30 ms settle; real time,
+  not Speed), width eases to 72 % of the measured toast width (labelLarge SemiBold title + "Undo", ring box, paddings);
+  alpha fades by the strip's distance to the toast centre (hidden behind it anyway: the toast is a window overlay
+  ABOVE FoldAwayOverlay, which sits right after DropOverlay in NeetApp); tucked = nothing drawn, no frame loop.
+- Undo (toast tap): `unfold` then `vm.restore`; the strip leaves the toast with its velocity (or from rest) for the
+  original slot; the restored row's node is claimed in `onAttach` (same key AND surface) at fraction 0, hidden, and the
+  target becomes its live slot; on arrival (<= 1.5 dp after 160 ms, or 560 ms) the fold runs backwards, the gap opens
+  with it, and the hand-off (node visible, fraction 1) happens in `onFrame` of the frame the overlay stops.
+- Gone: toast timed out / swiped / replaced while tucked = dropped; while flying = 140 ms fade. No restored row of the
+  same surface within 700 ms (other tab, sheet closed, scrolled away) = fade. Overlay disposed (config change) =
+  `releaseAll` (rows visible, deletes proceed).
+- Known gaps / check on the phone: perspective sign and shading feel at 120 Hz; whether the glass toast refracts the
+  strip behind it (it fades as it reaches the centre); first / last card corners while a gap opens or closes; the
+  hidden restored row's content overflows its 0-height slot during the unfold and could take a tap there; the toast
+  model assumes Mochi's banner window is full-screen with `statusBars` top inset.
+

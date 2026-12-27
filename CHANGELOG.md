@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-27
+
+### Added
+- Fold Away: deleting a task or a list on Today or in the day sheet folds it like paper (its top half turns down on the midline in perspective, then it presses into a thin strip) while the list closes the gap; the strip flies up and slips behind the undo message, which now shows Mochi's countdown ring and "Undo". Undo brings the strip back out, flies it to the row's place as the list opens, and unfolds it into the real row.
+- Settings > Motion & Effects > Effects > Deleting > Fold Away (on by default, counted in the Effects summary). Off, or Reduce Motion: deleting works exactly as before (the row slides away, the "Tap to undo" message).
+
 ## [0.42.1] - 2026-12-27
 
 ### Removed

@@ -90,6 +90,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.MochiMotions
 import ui.feice.mochi.effect.content.MochiBlurText
@@ -132,6 +133,12 @@ fun GooSwipeRow(
     actionWidth: Dp = 76.dp,
     background: Color = MochiListDefaults.colors().container,
     hapticProfile: MochiHapticProfile? = null, // v0.41.0: null = inherit (0.7.1 has no Inherit)
+    /**
+     * v0.43.0 Fold Away: the task id of a task / list row whose block carries `Modifier.foldAway(id)`. Its first
+     * trailing action (Delete) then folds the block away (FoldAway.kt) instead of sliding the row out; the action runs
+     * once the gap is closed. [NoFoldKey] (subtasks, everything else) = unchanged.
+     */
+    foldKey: Long = NoFoldKey,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -150,6 +157,8 @@ fun GooSwipeRow(
     // 这一行「要停在打开」：开始收回的那一刻就是 false（动画还在走）。接点按的那层只看它，收回途中的点按直接给行本身
     var opened by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val foldMoment = LocalFoldAway.current
+    val foldSurface = LocalFoldSurface.current
     val feedback = rememberMochiFeedback(hapticProfile)
     // Goo haptics: a light pinch-off as the nearest capsule leaves the row edge, a coalesce when it rejoins.
     val reduceGoo = ui.feice.mochi.anim.mochiReduceMotion()
@@ -219,6 +228,18 @@ fun GooSwipeRow(
         }
         val list = if (side < 0) currentActions else currentLeading
         pop(side * (list.indexOf(action) + 1))
+        // v0.43.0: Delete on a task / list folds its block away; the gap closes with the fold, then the delete runs.
+        val fold = if (foldKey != NoFoldKey && side < 0 && list.indexOf(action) == 0) foldMoment?.begin(foldKey, foldSurface) else null
+        if (fold != null) {
+            removing = true
+            opened = false
+            SwipeRowGroup.closed(closeSelf)
+            scope.launch {
+                withTimeoutOrNull(FoldBeats.CollapseTimeoutMs) { fold.collapsed.await() }
+                action.onClick()
+            }
+            return
+        }
         if (!action.removesRow) {
             performing[0] = true
             armed = false
@@ -959,3 +980,6 @@ private fun SwipeActionButton(
         }
     }
 }
+
+/** [GooSwipeRow] without Fold Away. */
+const val NoFoldKey = Long.MIN_VALUE
