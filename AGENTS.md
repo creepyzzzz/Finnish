@@ -1627,7 +1627,7 @@ TodayViewModel): `QuickAddRow` / `SubtaskRow` are the old `BasicTextField(value,
 Effects "Adding" group and summary count are gone, `addSubtask` has no callback. The stored `wordsLand` DataStore key
 is simply never read (harmless). The v0.42.0 section above is history only.
 
-## v0.43.0 changes (27 Dec 2026)
+## v0.43.0 changes (27 Dec 2026) — REMOVED in v0.44.0 (history only; FoldAway.kt deleted)
 
 versionCode 51, DB v6 (no schema change), new setting `foldAway` (default on, Effects > "Deleting" > "Fold Away",
 counted in the Effects summary). **Mochi stays c3a44e2 (0.7.1).** Not run on a device or emulator; verified by a
@@ -1670,3 +1670,76 @@ release build only.
   hidden restored row's content overflows its 0-height slot during the unfold and could take a tap there; the toast
   model assumes Mochi's banner window is full-screen with `statusBars` top inset.
 
+
+## v0.44.0 changes (27 Dec 2026)
+
+versionCode 52, DB v6 (no schema change). **Fold Away is gone** (`FoldAway.kt` deleted, its `foldAway` DataStore key is
+never read). New setting `paperPlane` (default on, Effects > "Deleting" > "Paper Plane", PaperplaneFill icon (F7 MIT,
+added by hand to SFIcons), counted in the Effects summary). **Mochi stays c3a44e2 (0.7.1).** Verified on a Limrun
+Android 15 emulator (see below). Decisions/research: project workspace `work/paper-plane-notes.md`.
+
+### Creative moment "Paper Plane" (Tariq's idea; `ui/components/paperplane/`)
+- Trigger: the FIRST trailing swipe action (Delete) of a task row, list header OR subtask row (`GooSwipeRow(paperKey)`,
+  set by TaskRow / TaskGroup / SubtaskRow; Today and the day sheet): capsule tap, full swipe or the a11y action.
+  `PaperPlaneMoment.begin` returns null (= the old slide-out + "Tap to undo" toast, untouched) only when the setting is
+  off, the APP's Reduce Motion is on, the block has no attached/measured source, the overlay is not laid out, or 3
+  planes are already flying. **Every null is logged (logcat tag `PaperPlane`)**. The system animator scale / Mochi's
+  `mochiReduceMotion()` is deliberately NOT consulted (that silently disabled Fold Away on some phones). A missing
+  snapshot is not a reason to skip: the paper then carries the title drawn as text.
+- Sources: `Modifier.paperSource(id, title)` outermost on each Today / day-sheet block (task / list Item column) and
+  on each SubtaskRow (inside rowReorder + reveal). `PaperSourceNode` = Fold Away's node (records its content into its
+  own GraphicsLayer every draw, draws it unless owned; height x fraction; holds Mochi's ListCardClip.heightAnimations).
+  `LocalPaperSurface` (Today 0, day sheet 1) pairs Undo with a row of the same surface.
+- Files: `PaperMath.kt` (exact damped-spring step, rotations, axis-angle, seeded RNG/noise; pure Kotlin),
+  `PaperFold.kt` (`FoldModel`: sheet = block + margins up to 2x the row above/below, folded behind it as a z-folded
+  letter; classic dart steps M1..M4, A..D, E1/E2 keel, W1/W2 wings; convex pieces found by cutting with each crease in
+  its folded flat frame; per-piece 3x4 transforms), `PaperSim.kt` (`PlaneSim` timeline + physics, `BinSim`),
+  `PaperCrumple.kt` (`CrumpleMesh`: grid over the sheet, seeded crumple to a faceted ball, painter's sort),
+  `GlassBin.kt` (`GlassBinPainter`), `PaperPlane.kt` (moment, source node, `paperBackdrop`, `PaperPlaneOverlay`,
+  `PlaneArt` drawing). The pure files compile and run on the JVM: harness in project workspace tools (see notes).
+- Rendering (draw phase only, no recomposition per frame, no per-frame allocation): panels = static Paths in sheet
+  coords drawn under a projective `Matrix` (exact perspective, camera 900 dp), texture = one sheet bitmap (paper colour
+  + seeded grain + the row's `GraphicsLayer.toImageBitmap()` in the band), Lambert + specular from one light as
+  black/white overlays (lighting fades in with the lift so frame 0 is exactly the row), back faces = darker paper +
+  faint mirrored text; panels FILL_AND_STROKE 1.1 px to hide AA seams; until the bitmap is ready the band draws the
+  row's live layer. Crumple = `Canvas.drawVertices` (API 29+, ~550 flat-shaded triangles, per-vertex colour = light),
+  below 29 flat-shaded facet paths. Shadow = panels projected on the page along the light into a blurred layer (31+).
+- Glass bin: NeetApp wraps NavHost + DaySheet + GooeyAddSheet in a Box with `paperBackdrop(moment)`, which records the
+  page into a layer only while a bin is up; `GlassBinPainter` re-records the region behind the bin (at bin scale 1)
+  into its glass layer: API 33+ AGSL lens (edge refraction, dispersion, magnification) chained with a 3.2 dp blur;
+  31-32 blur; below, frosted tint. Then tint, edge shade, foot, mouth, (balls inside), front wall, outline, lip, streak,
+  green recycle mark, impact glint. Bin rest: window centre, rim at status bar + 74 dp.
+- Physics (fixed 120 Hz on the motion clock = real dt x `Speed.factor`, renderer lerps prev/current state):
+  exact springs; fold angles hit flat with restitution 0.22; dart = 128 dp = a real 28 cm dart, so g = 9.81 m/s^2 in
+  that scale; quadratic drag (plane L/D 5.2 @ 3.7 m/s, ball Cd 0.75, 6 g, 7.2 cm); launch velocity from a Newton
+  shooting solver using the same integrator (apex 36 dp above the rim, down through the mouth); no lift (it loops);
+  attitude = rotation matrix + angular velocity with orientation-spring torques (nose follows path, coordinated-turn
+  bank, seeded wobble), crumple twist, I w conserved while it shrinks; ball vs inner walls / lips / floor with
+  restitution 0.35 and friction; bin squash / sway springs kicked by impacts.
+- Timeline (Normal speed): 0 lift + gap closes (delete runs at ~0.46 s once the snapshot exists, `PaperPlane.collapsed`,
+  1.5 s safety), margins unfold 0.04-0.35, bin in 0.10, folds 0.32-0.9 (SoftTick 0.28 per crease via Mochi feedback,
+  60 ms throttle), launch ~0.92, crumple from +0.06, in the bin ~1.5, settled ~1.8 -> `toast.showUndo` (ToastFeedback
+  wrapper, feedback None) -> bin waits until the toast is 30 % in, then dives to the ring's rest place and fades under
+  it -> tucked ~2.1 s. Timeout / swipe / replace = done (the bin is under the ring).
+- Undo (toast tap): bin comes back out from the ring, ball pops (solved throw to the row's saved slot), uncrumples,
+  nose follows the path; caught (critically damped) near arrival, THEN `vm.restore` runs (`restoreOnCatch`, so the list
+  never shows an empty slot during the flight; 2.5 s safety), the restored node is claimed in `attach` (same key and
+  surface) at fraction 0 and opens while the dart unfolds in reverse, margins fold back, z -> 0; hand-off (node
+  visible, fraction 1) in `onFrame` of the frame the overlay stops drawing it. No restored row within 1.6 s = fade.
+- Missed throw: the delete's apex starts 36 dp above the rim but is raised (14 dp steps, once per throw, `chooseApex`)
+  until the RISING ball passes the bin's outer lip with a ball + 6 dp to spare (a long throw from low on the screen,
+  e.g. the day sheet, climbs almost straight up and clipped the lip). Any ball that still never comes down through
+  the opening (off screen, or `predicted + 0.8 s` after launch) fades out and settles invisibly on the bin floor, so
+  the toast, ring and Undo always follow (before this the plane stayed in Flight forever: bin stuck on screen, no
+  toast, and it counted toward the 3-plane limit).
+- Draw order: a margin panel folded behind the band is coplanar with it, so the static `bias` could sort a margin piece
+  the nose creases cut over the row (a faint chevron + grey back-face sliver at the nose end, ~3 frames at the end
+  of Undo). `marginBehind()` sends a piece two layers back per margin crease that is currently closed (> 90 deg).
+- Emulator check (27 Dec, Limrun Android 15, 720x1616 @ 280 dpi, test build): Today task delete (sheet ~A4 with
+  wings, folds where it fits then moves aside, dart, crumple, glass bin, bin waits for the toast and dives into its
+  ring), toast timeout (row stays deleted, bin gone), subtask delete + Undo (row restored only at the catch, unfold,
+  hand-off), list (task with subtasks) delete, day sheet delete + Undo (after the apex fix), dark mode (dark paper,
+  dark-glass bin). Frames: project workspace `work/paperplane-frames/`.
+- Known gaps: in dark mode the crumpled ball is dark grey on a near-black page (hard to see in flight); on a rounded
+  single-row card the band's square paper corners show for ~150 ms under the rounded row at the end of Undo; not
+  checked on a real 120 Hz phone, API < 33 (no AGSL lens), font scale / large display, or with 3 rapid deletes.

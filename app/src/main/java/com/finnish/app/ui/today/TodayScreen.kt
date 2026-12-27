@@ -67,7 +67,7 @@ import com.finnish.app.ui.TabReselect
 import com.finnish.app.ui.common.todayViewModel
 import com.finnish.app.ui.components.Burst
 import com.finnish.app.ui.components.GooSwipeRow
-import com.finnish.app.ui.components.foldAway
+import com.finnish.app.ui.components.paperplane.paperSource
 import com.finnish.app.ui.components.KeepKeyboardOnAutoScroll
 import com.finnish.app.ui.components.LocalRowLift
 import com.finnish.app.ui.components.LocalSegmentDividers
@@ -185,7 +185,7 @@ fun TodayScreen(
     // One-shot events from the ViewModel: completion and delete toasts (tap = undo).
     val currentToast by rememberUpdatedState(toast)
     val dropM = com.finnish.app.ui.components.LocalDrop.current
-    val foldAway = com.finnish.app.ui.components.LocalFoldAway.current
+    val paperPlane = com.finnish.app.ui.components.paperplane.LocalPaperPlane.current
     LaunchedEffect(vm) {
         vm.eventFlow.collect { e ->
             when (e) {
@@ -202,10 +202,15 @@ fun TodayScreen(
                     onClick = if (e.allDone) ({ dayDone?.undo(); e.undo() }) else e.undo,
                 )
                 is TodayEvent.Deleted -> {
-                    val title = if (e.task.subtasks.isNotEmpty()) "List deleted" else "Task deleted"
-                    // v0.43.0 Fold Away: the folded row flies into an undo toast (countdown ring); else as before.
-                    val folded = foldAway?.showUndo(e.task.task.id, currentToast, title) { vm.restore(e.task) } == true
-                    if (!folded) {
+                    val title = when {
+                        e.task.task.parentId != null -> "Subtask deleted"
+                        e.task.subtasks.isNotEmpty() -> "List deleted"
+                        else -> "Task deleted"
+                    }
+                    // v0.44.0 Paper Plane: the undo toast (countdown ring) appears when the ball is in the bin, which
+                    // then shrinks into its ring; no plane = the plain toast as before.
+                    val planed = paperPlane?.showUndo(e.task.task.id, currentToast, title) { vm.restore(e.task) } == true
+                    if (!planed) {
                         currentToast.show(
                             title = title,
                             subtitle = "Tap to undo",
@@ -432,8 +437,8 @@ fun TodayScreen(
         // A lifted task never keeps its grey press highlight.
         LocalRowLift provides remember(rows, task.id) { RowLift { rows.isActive(task.id) } },
     ) { Column(
-        // v0.43.0: the whole block (row + a list's subtasks) is what folds away on Delete.
-        Modifier.foldAway(task.id).barBlur().then(
+        // v0.44.0: the whole block (row + a list's subtasks) is what becomes the paper on Delete.
+        Modifier.paperSource(task.id, task.title).barBlur().then(
             if (task.id == firstTaskId) Modifier.guideTarget(guide, com.finnish.app.ui.guide.Targets.FirstTask) else Modifier,
         ),
     ) {
@@ -633,7 +638,7 @@ internal fun TaskRow(
             else -> leadingActions(doneAction({ onTick(anchor.center()) }, "Complete"), onEdit)
         },
         dividerInset = taskLineDividerInset(),
-        foldKey = task.id,
+        paperKey = task.id,
     ) {
         TaskLine(
             title = task.title,
@@ -716,7 +721,7 @@ internal fun TaskGroup(
             else -> emptyList()
         },
         dividerInset = taskLineDividerInset(),
-        foldKey = task.id,
+        paperKey = task.id,
     ) {
         TaskLine(
             title = task.title,
@@ -820,8 +825,9 @@ internal fun SubtaskRow(
                 icon = { t -> SFIcon(SFIcons.TrashFill, tint = t, size = 20.dp) },
             ),
         ),
-        modifier = modifier,
+        modifier = modifier.paperSource(sub.id, sub.title),
         dividerInset = SubtaskTextInset,
+        paperKey = sub.id,
     ) {
         CompositionLocalProvider(LocalRowLift provides lift) {
         TaskLine(

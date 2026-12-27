@@ -134,11 +134,11 @@ fun GooSwipeRow(
     background: Color = MochiListDefaults.colors().container,
     hapticProfile: MochiHapticProfile? = null, // v0.41.0: null = inherit (0.7.1 has no Inherit)
     /**
-     * v0.43.0 Fold Away: the task id of a task / list row whose block carries `Modifier.foldAway(id)`. Its first
-     * trailing action (Delete) then folds the block away (FoldAway.kt) instead of sliding the row out; the action runs
-     * once the gap is closed. [NoFoldKey] (subtasks, everything else) = unchanged.
+     * v0.44.0 Paper Plane: the task id of a task / list / subtask row whose block carries `Modifier.paperSource(id)`.
+     * Its first trailing action (Delete) then turns the block into a paper plane (paperplane/PaperPlane.kt) instead of
+     * sliding the row out; the action runs once the list's gap is closed. [NoPaperKey] (everything else) = unchanged.
      */
-    foldKey: Long = NoFoldKey,
+    paperKey: Long = NoPaperKey,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -157,8 +157,8 @@ fun GooSwipeRow(
     // 这一行「要停在打开」：开始收回的那一刻就是 false（动画还在走）。接点按的那层只看它，收回途中的点按直接给行本身
     var opened by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val foldMoment = LocalFoldAway.current
-    val foldSurface = LocalFoldSurface.current
+    val paperMoment = com.finnish.app.ui.components.paperplane.LocalPaperPlane.current
+    val paperSurface = com.finnish.app.ui.components.paperplane.LocalPaperSurface.current
     val feedback = rememberMochiFeedback(hapticProfile)
     // Goo haptics: a light pinch-off as the nearest capsule leaves the row edge, a coalesce when it rejoins.
     val reduceGoo = ui.feice.mochi.anim.mochiReduceMotion()
@@ -228,14 +228,22 @@ fun GooSwipeRow(
         }
         val list = if (side < 0) currentActions else currentLeading
         pop(side * (list.indexOf(action) + 1))
-        // v0.43.0: Delete on a task / list folds its block away; the gap closes with the fold, then the delete runs.
-        val fold = if (foldKey != NoFoldKey && side < 0 && list.indexOf(action) == 0) foldMoment?.begin(foldKey, foldSurface) else null
-        if (fold != null) {
+        // v0.44.0: Delete on a task / list / subtask becomes a paper plane; the gap closes, then the delete runs.
+        val plane = if (paperKey != NoPaperKey && side < 0 && list.indexOf(action) == 0) paperMoment?.begin(paperKey, paperSurface) else null
+        if (plane != null) {
             removing = true
             opened = false
+            armed = false
             SwipeRowGroup.closed(closeSelf)
+            // The row's content slides home on the lifted paper (capsules shrink away), then its pixels are captured.
             scope.launch {
-                withTimeoutOrNull(FoldBeats.CollapseTimeoutMs) { fold.collapsed.await() }
+                if (anims.hasArmT) launch { anims.obtainArmT().animateTo(0f, settle) }
+                if (startOffset != null && offset.value != startOffset) offset.snapTo(startOffset)
+                offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 2700f), initialVelocity = velocity)
+                plane.rowAtRest()
+            }
+            scope.launch {
+                withTimeoutOrNull(1500L) { plane.collapsed.await() }
                 action.onClick()
             }
             return
@@ -981,5 +989,5 @@ private fun SwipeActionButton(
     }
 }
 
-/** [GooSwipeRow] without Fold Away. */
-const val NoFoldKey = Long.MIN_VALUE
+/** [GooSwipeRow] without a paper plane. */
+const val NoPaperKey = Long.MIN_VALUE

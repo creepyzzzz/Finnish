@@ -175,7 +175,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.foldAway, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -472,14 +472,14 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                             }
                         }
                         neetListSection("deleting", header = "Deleting") {
-                            row(key = "fold") {
+                            row(key = "paper-plane") {
                                 SwitchRow(
-                                    "Fold Away",
-                                    SFIcons.Tray,
-                                    ios.red,
-                                    s.foldAway,
-                                    info = "Deleting a task or list on Today folds it like paper and tucks it into the undo message. Tap Undo and it unfolds back into its place. Off: the row slides away.",
-                                ) { v -> c.set { it.copy(foldAway = v) } }
+                                    "Paper Plane",
+                                    SFIcons.PaperplaneFill,
+                                    ios.blue,
+                                    s.paperPlane,
+                                    info = "Deleting a task, list or subtask turns it into paper, folds it into a plane and throws it into a glass bin, where it lands crumpled. Tap Undo and it flies back into its place. Off: the row slides away.",
+                                ) { v -> c.set { it.copy(paperPlane = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {

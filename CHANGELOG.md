@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-27
+
+### Added
+- Paper Plane (Tariq's idea): swipe-deleting a task, a list or a subtask on Today or in the day sheet turns the row into a sheet of paper. The row's own pixels lift off the list with a soft shadow while its margins unfold from behind it and the list closes the gap; the sheet folds into a classic dart crease by crease (rigid panels in perspective, lit from one light, the back of the paper a little darker); a glass recycle bin springs in at the top; the dart is thrown at it, crumples into a ball mid-flight, drops in, bounces and settles; the bin then shrinks into the ring end of the undo message ("Task deleted" / "List deleted" / "Subtask deleted", Undo, 5 s countdown ring). Undo runs it backwards: the bin comes out of the message, the ball pops out, uncrumples into the dart, flies home, unfolds and becomes the row again. All of it is physics at a fixed 120 Hz (springs, gravity, drag, restitution, spin), scaled by Motion Speed; every delete is a little different.
+- Settings > Motion & Effects > Effects > Deleting > Paper Plane (on by default, counted in the Effects summary). Off, or Reduce Motion: deleting works exactly as before (the row slides away, the "Tap to undo" message).
+
+### Removed
+- Fold Away (0.43.0) and its switch; its stored setting is ignored.
+
+### Fixed
+- A throw from low on the screen (the day sheet) no longer clips the bin's lip and leaves the bin stuck with no undo message: the arc rises higher when it needs to, and a ball that misses still ends in the bin and the message.
+- The delete effect no longer switches itself off silently when the phone's system animation scale is off (only the app's own Paper Plane and Reduce Motion switches apply); a row that could not be captured still becomes paper (its title printed on it); skips are logged (tag PaperPlane).
+
 ## [0.43.0] - 2026-12-27
 
 ### Added

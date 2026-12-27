@@ -158,11 +158,13 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     drop.density = density.density
                     drop.hapticsOn = settings.vibration
                 }
-                // v0.43.0: deleting a task or list folds it into the undo toast (FoldAway.kt).
-                val foldAway = remember { com.finnish.app.ui.components.FoldAwayMoment() }
+                // v0.44.0: deleting a task, list or subtask turns it into a paper plane that crumples into a glass bin
+                // (paperplane/PaperPlane.kt). Only the app's own switches gate it: Settings > Paper Plane and Reduce
+                // Motion (NOT the system animator scale, which silently disabled v0.43.0's Fold Away on some phones).
+                val paperPlane = remember { com.finnish.app.ui.components.paperplane.PaperPlaneMoment() }
                 SideEffect {
-                    foldAway.enabled = settings.foldAway && !settings.reduceMotion && !dayDoneReduce
-                    foldAway.speed = settings.speed.factor
+                    paperPlane.enabled = settings.paperPlane && !settings.reduceMotion
+                    paperPlane.speed = settings.speed.factor
                 }
                 SideEffect {
                     confetti.enabled = settings.confetti && !settings.reduceMotion
@@ -281,7 +283,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     LocalConfetti provides confetti,
                     com.finnish.app.ui.components.LocalDayDone provides dayDone,
                     com.finnish.app.ui.components.LocalDrop provides drop,
-                    com.finnish.app.ui.components.LocalFoldAway provides foldAway,
+                    com.finnish.app.ui.components.paperplane.LocalPaperPlane provides paperPlane,
                     com.finnish.app.ui.components.LocalDayTurn provides dayTurn,
                     LocalAddSheet provides addSheet,
                     com.finnish.app.ui.today.LocalDaySheet provides daySheet,
@@ -294,6 +296,9 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     // v0.14.0: the page blurs behind the day sheet (Android 12+, Effects > Blur on), following its morph.
                     val blurOn = settings.blur && android.os.Build.VERSION.SDK_INT >= 31
                     val blurMax = with(density) { 22.dp.toPx() }
+                    // v0.44.0: the page and both sheets are what the paper plane's glass bin refracts (recorded only while
+                    // a bin is up).
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().then(com.finnish.app.ui.components.paperplane.PaperBackdrop(paperPlane))) {
                     MochiNavHost(
                         nav,
                         Modifier.fillMaxSize().pointerInput(dayTurn) {
@@ -369,10 +374,12 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                         onAdd = { title, subs, day, minute -> todayVm.add(title, subs, day, minute) },
                         onEdit = { target, title, day, minute -> todayVm.edit(target, title, day, minute) },
                     )
+                    }
                     // v0.20.0: the drop flies above the sheet and its scrim (below the toasts, no touches).
                     com.finnish.app.ui.components.DropOverlay(drop, LocalAppColors.current.accent)
-                    // v0.43.0: the folding row and its strip (above both sheets, below the toast window it slips behind).
-                    com.finnish.app.ui.components.FoldAwayOverlay(foldAway, toast)
+                    // v0.44.0: the paper plane and the glass bin (above both sheets, below the toast window whose ring the
+                    // bin shrinks into).
+                    com.finnish.app.ui.components.paperplane.PaperPlaneOverlay(paperPlane, toast)
                     // v0.21.0: Copy Tasks (a Mochi sheet: window overlay, above the day sheet).
                     com.finnish.app.ui.today.CopySheetHost(copySheet, todayVm)
                     // v0.18.0: the update sheet (GitHub Releases) and the once-per-launch check.
