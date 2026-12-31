@@ -41,6 +41,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import com.finnish.app.ui.components.LiquidProgressBar
+import com.finnish.app.ui.components.onScreen
+import com.finnish.app.ui.components.stillWhileCalm
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -193,6 +195,8 @@ fun SyllabusScreen(
     com.finnish.app.ui.guide.GuideBlocker("syllabusMenu", menu)
     com.finnish.app.ui.guide.GuideBlocker("columnsSheet", columnsSheet.isVisible)
     com.finnish.app.ui.guide.GuideBlocker("chapterSheet", chapterSheet.isVisible)
+    // v0.44.4: the pond holds still while the ··· menu or a sheet is over the page (see PageCalm).
+    com.finnish.app.ui.components.CalmWhile(menu || columnsSheet.onScreen() || chapterSheet.onScreen())
 
     SyllabusCelebrations(vm, toast)
 
@@ -395,6 +399,8 @@ private fun SubjectPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modi
     val pickerBackdrop = if (glassOn) ui.feice.mochi.effect.glass.rememberMochiBackdrop() else null
     Box(
         modifier
+            // v0.44.4: a still picture of the glass pills while a menu / sheet is up (see stillWhileCalm).
+            .stillWhileCalm(glassOn)
             .onSizeChanged { viewportPx = it.width }
             .mochiScrollFadeMask(scroll, FadeExtent, vertical = false),
     ) {
@@ -564,7 +570,7 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiStat
             fish = fish,
             koi = ui?.chaptersDone,
             glass = true,
-            modifier = Modifier.guideTarget(guide, com.finnish.app.ui.guide.Targets.Tank),
+            modifier = Modifier.stillWhileCalm(MochiTheme.materials.controlGlass != null).guideTarget(guide, com.finnish.app.ui.guide.Targets.Tank),
             onTap = { full ->
                 com.finnish.app.ui.guide.GuideBus.fire(com.finnish.app.ui.guide.Signal.TankTapped)
                 // A full bar replays its 100 % moment (the whole syllabus one when everything is done).

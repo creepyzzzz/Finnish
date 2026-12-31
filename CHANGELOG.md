@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.44.4] - 2026-12-31
+
+### Fixed
+- Syllabus: the ··· menu and the Edit Columns sheet open and close smoothly in the Liquid Glass style. They used to stutter badly because the menu's and sheet's glass re-ran every glass effect on the page behind them (the subject pills and the progress-bar trough) on every animation frame, while the pond under the bar kept animating. Now, while a menu or sheet is up, the pond holds still and the glass pills and trough are drawn from a still picture (identical to the live look); everything goes live again once it has closed.
+- The Days widget no longer redraws (and resends its picture to the launcher) every time a task changes; it redraws only when its day, size or look changes, or when the launcher asks.
+- Settings > Appearance > Style: the moving preview no longer rebuilds the whole preview every frame; only its drawing updates.
+
 ## [0.44.3] - 2026-12-27
 
 ### Fixed

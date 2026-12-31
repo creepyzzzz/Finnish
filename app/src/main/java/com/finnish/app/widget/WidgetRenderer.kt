@@ -43,7 +43,7 @@ object WidgetRenderer {
 
     suspend fun renderAll(context: Context) {
         val app = context.applicationContext
-        runCatching { DaysWidget.renderAll(app) } // v0.34.0
+        runCatching { DaysWidget.renderAll(app, force = false) } // v0.34.0; v0.44.4: skips unchanged Days widgets
         val manager = AppWidgetManager.getInstance(app) ?: return
         val provider = ComponentName(app, TodayWidgetReceiver::class.java)
         val ids = manager.getAppWidgetIds(provider)

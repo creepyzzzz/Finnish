@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.27.0 (versionCode 29, DB v6).
+Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.44.4 (versionCode 56, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1854,3 +1854,28 @@ versionCode 55, DB v6 (no schema change). Tariq on the phone: "the paper hits th
   deleted before the final release build. Note: an `adb-shell` call times out at 30 s; for longer recordings write a
   script to /sdcard and start it with nohup; pull files in 2 MB base64 chunks (dd skip) with a size check per chunk.
 - Not checked: a real 120 Hz phone, API < 29 (facet fallback), dark mode with the new mesh light.
+
+## v0.44.4 changes (31 Dec 2026)
+
+versionCode 56, DB v6 (no schema change). Tariq: the Syllabus ··· menu and the Edit Columns sheet lag, only in the
+Liquid Glass style.
+- Real cause: a Liquid Glass menu / sheet samples the page behind it, so every frame of its open/close re-ran every
+  IN-PAGE glass effect (the subject pills in `SubjectPicker` with their own backdrop, and the `LiquidProgressBar` glass
+  trough) inside its own backdrop: 70-90 ms per frame in the render/sync step. Found by A/B on a Limrun emulator: hiding
+  only the in-page glass fixed it; hiding bar blur, chapter rows, flat ticks, nav sources or the pinned header did not.
+  Second, smaller cause: the pond in the progress bar animated every frame, making the glass re-record the page.
+- `ui/components/PageCalm.kt`: `PageCalm.calm` (snapshot state, held by `CalmWhile(active)` and for `Tail` = 650 ms after
+  the overlay is gone). Syllabus holds it while the ··· menu, Edit Columns or Add Chapter sheet is on screen; the pond
+  (`LiquidProgressBar`) holds still while calm. `Modifier.stillWhileCalm(enabled)`: records its content into a
+  GraphicsLayer (12 dp margin for glass shadows) and, while calm, draws a one-time `toImageBitmap()` picture instead of
+  the live glass. Used on the subject pill row and the progress bar, Liquid Glass style only (Solid untouched). Any new
+  in-page glass under a menu/sheet should use it too.
+- `ui/components/SheetPresence.kt`: `MochiSheetState.onScreen()` = Mochi's internal `requested || composed` (true until
+  the close animation ends, unlike `isVisible`). Re-check those internals when bumping Mochi.
+- Days widget: `DaysWidget.renderAll(context, force)`; app-driven redraws (`WidgetRenderer`, after every task change)
+  pass `force = false` and skip a widget whose size/day/exam/look signature is unchanged. Launcher requests still force.
+- Settings Style preview: the drift animation is read only in the Canvas draw (no per-frame recomposition).
+- Numbers (Limrun Android emulator 720x1616, gfxinfo over 4 menu and 3 Edit Columns open/close cycles, Liquid Glass):
+  ··· menu median 36 ms -> 24 ms, janky 46 % -> 2 %, p90 ~150 ms -> 28 ms; Edit Columns median 93 ms -> 26 ms, janky
+  53 % -> 11 %. ~24 ms is the emulator's floor (same as with in-page glass removed entirely); a real phone should be
+  well under 16 ms. Not checked on the phone or in dark mode.

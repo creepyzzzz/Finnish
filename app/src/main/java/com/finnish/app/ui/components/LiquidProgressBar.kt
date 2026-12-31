@@ -165,6 +165,9 @@ fun LiquidProgressBar(
         }
         fun shouldTick(): Boolean = lifeState.isAtLeast(Lifecycle.State.RESUMED) &&
             onScreen &&
+            // v0.44.4: hold still while a menu / sheet is over the page (PageCalm): its glass re-renders the page
+            // behind it every frame the pond moves.
+            !PageCalm.calm &&
             !(entry != null && navigator?.isMovingOrCovered(entry) == true) &&
             sim.wantsFrames(level.value)
         while (true) {

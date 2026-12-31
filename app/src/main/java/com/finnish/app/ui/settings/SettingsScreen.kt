@@ -1276,7 +1276,8 @@ private fun StylePreview(selected: SurfaceStyle, modifier: Modifier = Modifier) 
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(9000, easing = androidx.compose.animation.core.LinearEasing)),
         label = "drift",
     )
-    val drift = if (reduce) 0f else driftAnim.value
+    // v0.44.4: read in the Canvas draw only (was read here, which recomposed the whole preview every frame).
+    val drift: () -> Float = { if (reduce) 0f else driftAnim.value }
     Box(
         modifier
             .fillMaxWidth()
@@ -1297,7 +1298,7 @@ private fun StylePreview(selected: SurfaceStyle, modifier: Modifier = Modifier) 
             val rowH = 46.dp.toPx()
             val gap = 10.dp.toPx()
             val period = (rowH + gap) * subjects.size
-            val scroll = drift * period
+            val scroll = drift() * period
             val side = 14.dp.toPx()
             fun androidx.compose.ui.graphics.drawscope.DrawScope.content() {
                 var i = 0

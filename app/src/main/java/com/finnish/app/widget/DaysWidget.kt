@@ -45,7 +45,15 @@ object DaysWidget {
     /** The day after the NEET (UG) 2026 re-examination (21 Jun 2026). */
     val Start: LocalDate = LocalDate.of(2026, 6, 22)
 
-    fun renderAll(context: Context) {
+    /**
+     * v0.44.4: what each widget last showed (size, day, exam day, look). The Today widget redraw after every task change
+     * called this too, so every tick re-drew two full-size grid bitmaps and sent them to the launcher although the grid
+     * only changes once a day. App-driven redraws now skip an unchanged widget; the launcher's own requests
+     * ([force], onUpdate / resize) always redraw.
+     */
+    private val shown = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+    fun renderAll(context: Context, force: Boolean = true) {
         val app = context.applicationContext
         val manager = AppWidgetManager.getInstance(app) ?: return
         val ids = manager.getAppWidgetIds(ComponentName(app, DaysWidgetReceiver::class.java))
@@ -65,6 +73,8 @@ object DaysWidget {
                 if (longest > 1100f) scale *= 1100f / longest
                 val w = (wDp * scale).toInt().coerceAtLeast(40)
                 val h = (hDp * scale).toInt().coerceAtLeast(40)
+                val sig = "$w x $h $today $exam $look"
+                if (!force && shown[id] == sig) return@runCatching
                 val radius = 24f * scale
                 val day = draw(w, h, radius, today, exam, Palette.light(look.accentDay.toArgb()))
                 val night = draw(w, h, radius, today, exam, Palette.dark(look.accentNight.toArgb()))
@@ -82,6 +92,7 @@ object DaysWidget {
                 )
                 views.setOnClickPendingIntent(R.id.days_root, open)
                 manager.updateAppWidget(id, views)
+                shown[id] = sig
             }
         }
     }
