@@ -111,4 +111,31 @@ object DemoSeed {
         }
         graph.widgetSync.request()
     }
+
+    /**
+     * FAKE, test build only (v0.48.0, Peek Tomorrow checks): five tasks for tomorrow (one timed, one list, one done),
+     * or none when [clear] (removes tomorrow's tasks).
+     */
+    suspend fun tomorrow(graph: AppGraph, clear: Boolean) {
+        val db = graph.db
+        val dao = db.tasks()
+        val d = graph.clock.now().toEpochDay() + 1
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            if (clear) {
+                dao.onDayOnce(d).forEach { dao.delete(it.id) }
+                return@withTransaction
+            }
+            var key = dao.maxOrderKey() + 1.0
+            dao.upsert(TaskEntity(title = "Mock test 14: full syllabus", dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++, dueMinute = 9 * 60 + 30))
+            val list = dao.upsert(TaskEntity(title = "Human Physiology revision", dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++))
+            listOf("Breathing", "Body fluids", "Excretion").forEach { t ->
+                dao.upsert(TaskEntity(title = t, dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++, parentId = list))
+            }
+            dao.upsert(TaskEntity(title = "Solve 40 PYQs on Electrostatics", dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++))
+            dao.upsert(TaskEntity(title = "Redo Chemical Kinetics mistakes", dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++))
+            dao.upsert(TaskEntity(title = "Pack the admit card copy", dueEpochDay = d, completedAt = now, createdAt = now, orderKey = key++))
+        }
+        graph.widgetSync.request()
+    }
 }

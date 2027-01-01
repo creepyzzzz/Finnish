@@ -176,7 +176,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.inkStrike, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.inkStrike, s.peekTomorrow, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -513,6 +513,17 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     s.inkTheme,
                                     info = "Switching Light or Dark, Style or colour spreads the new look out from where you tap, like ink. Off: it changes at once.",
                                 ) { v -> c.set { it.copy(inkTheme = v) } }
+                            }
+                        }
+                        neetListSection("peek", header = "Today") {
+                            row(key = "peek-tomorrow") {
+                                SwitchRow(
+                                    "Peek Tomorrow",
+                                    SFIcons.Eye,
+                                    ios.blue,
+                                    s.peekTomorrow,
+                                    info = "Pull down at the top of Today to see tomorrow’s tasks through tracing paper. Pull further and let go to open tomorrow. Off: the page just bounces.",
+                                ) { v -> c.set { it.copy(peekTomorrow = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {

@@ -480,11 +480,18 @@ fun TodayScreen(
         }
     } }
 
+    // v0.48.0 Peek Tomorrow (PeekTomorrow.kt): tomorrow's tasks through tracing paper in the top bounce; off (or while
+    // typing a subtask) = nothing added, the bounce is Mochi's as before.
+    val peek = remember { PeekState() }
+    val peekOn = settings.peekTomorrow && !editing
+    val tomorrow = (state.todayEpochDay.takeIf { it != 0L } ?: vm.today().toEpochDay()) + 1
+
     Box(Modifier.fillMaxSize()) {
         TabReselect { listState.animateScrollToItem(0) }
         // v0.14.0 keyboard fix: see KeepKeyboardOnAutoScroll (programmatic lifts no longer hide the keyboard).
         KeepKeyboardOnAutoScroll {
-        Box(Modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.fillMaxSize().imePadding().then(if (peekOn) Modifier.peekRelease(peek) { peek.onOpen() } else Modifier)) {
+            PeekAnchor(peek, peekOn) {
             ProvideBarBlur {
             MochiLazyLargeTitleScaffold(
                 title = "Today",
@@ -535,6 +542,8 @@ fun TodayScreen(
                 if (editing) item(key = "kb-space", contentType = "space") { Spacer(Modifier.height(64.dp)) }
             }
             }
+            }
+            if (peekOn) PeekTomorrowLayer(peek, tomorrow, vm)
         }
         }
 

@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.48.0] - 2027-01-01
+
+### Added
+- Peek Tomorrow: pull down at the top of Today to see tomorrow through a sheet of tracing paper (milky white in Light, frosted grey in Dark, faint fibre texture): tomorrow's absolute date and up to three of its tasks, faint under the paper, with "+ N more", or "Nothing planned for tomorrow yet" on an empty day.
+- The paper moves a little slower than the page; the tag reads "Pull to open" and turns to "Release to open" past the threshold (112 dp, 88 dp minimum for a short paper) with the usual threshold tick. Letting go there grows tomorrow's day sheet out of the paper; letting go earlier springs back like the normal bounce. A fling never opens it.
+- Settings > Motion & Effects > Effects > Today > Peek Tomorrow (on by default). Off: the plain bounce, as before. With Reduce Motion the paper stays still and the sheet snaps open.
+
+### Performance
+- The paper is drawn once into a picture and only clipped per frame; the Today list does not recompose while pulling and there is no per-frame blur. Emulator: 1-2 janky frames of 127-145 per run, UI thread p50 1.3-1.6 ms. One mid-list scroll run showed the render thread ~2.5 ms slower with it on; not yet confirmed.
+
 ## [0.47.0] - 2027-01-01
 
 ### Added

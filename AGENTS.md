@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.47.0 (versionCode 59, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.48.0 (versionCode 60, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1959,6 +1959,19 @@ disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spr
   fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
 - Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
 
+
+## v0.48.0 changes (1 Jan 2027)
+
+**Peek Tomorrow** (round-3 idea #5, `ui/today/PeekTomorrow.kt`). Overscroll at the top of Today reveals a tracing-paper
+strip above the "Today" title with tomorrow's date and up to 3 faint tasks; release past threshold (112 dp, min 88 dp)
+opens tomorrow's existing DaySheet grown from the paper; below threshold springs back with Mochi's own bounce.
+Switch `AppSettings.peekTomorrow` (default on), Settings > Motion & Effects > Effects > Today (new section).
+- Mochi's overscroll is not public; it is found once via a public Compose API. If a future Mochi breaks it, Peek Tomorrow
+  is a no-op. Today has no pull-to-refresh. Fling into the top never opens.
+- Paper drawn once into a Picture, clipped per frame; no list recomposition while pulling; no per-frame blur.
+- Test-build-only hook: `--es seedTomorrow add|clear` (DemoSeed/MainActivity).
+- Open: one emulator run showed render thread ~2.5 ms slower mid-list with it on (unconfirmed). Untested: 120 Hz phone,
+  RTL, large font, Android 8-12, rotation.
 
 ## v0.47.0 changes (1 Jan 2027)
 
