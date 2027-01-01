@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.50.0] - 2027-01-01
+
+### Added
+- Sleeping Tickfish: when Today has no tasks ("A clean slate"), Tickfish naps above the words: eyes closed, slow breathing, a few bubbles now and then (sometimes with a little "z"). Tap it: it wakes with a blink and a startled wiggle, looks around, swims down to the + and gives it a nudge (the + springs), swims back and dozes off again after a few seconds. Adding a task sends it darting off; when the day is empty again it comes back. The "All done for today" screen is unchanged.
+- Settings > Motion & Effects > Effects > Today > Sleeping Tickfish (on by default), with a Living Icon. Off: the empty Today exactly as before. Reduce Motion: a still sleeping fish; a tap just opens its eyes for a moment.
+
+### Performance
+- Drawn in the draw phase only (one small spring simulation, no recomposition per frame, no offscreen layers); it stops whenever Today is not on screen, a menu or sheet is open, or the app is in the background.
+
 ## [0.49.0] - 2027-01-01
 
 ### Added

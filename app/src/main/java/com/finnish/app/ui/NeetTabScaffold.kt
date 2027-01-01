@@ -24,6 +24,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -57,7 +58,18 @@ import ui.feice.mochi.effect.glass.mochiBottomBackdropSource
 @Stable
 class AddButtonAnchor {
     var rect: Rect = Rect.Zero
+
+    /**
+     * v0.50.0 Sleeping Tickfish: the + glyph's nudge. A spring released with a velocity (damped wobble around 0);
+     * read only in the glyph's graphicsLayer block, so it never recomposes anything. [dx]/[dy] = push direction, px.
+     */
+    val bounce = androidx.compose.animation.core.Animatable(0f)
+    var dx = 0f
+    var dy = 0f
 }
+
+/** v0.50.0: the + button's anchor for pages that point at it (Sleeping Tickfish). */
+val LocalAddAnchor = androidx.compose.runtime.staticCompositionLocalOf<AddButtonAnchor?> { null }
 
 /** "Tap the selected tab again" actions per tab (scroll to top). Screens register theirs with [TabReselect]. */
 @Stable
@@ -139,7 +151,17 @@ fun NeetTabScaffold(
             icon = { tint ->
                 // The icon's parent is the whole round button: remember where it is for the gooey sheet.
                 Box(Modifier.onGloballyPositioned { c -> c.parentLayoutCoordinates?.let { anchor.rect = it.boundsInWindow() } }) {
-                    addIcon(tint)
+                    Box(
+                        Modifier.graphicsLayer {
+                            val b = anchor.bounce.value
+                            if (b != 0f) {
+                                scaleX = 1f + 0.5f * b
+                                scaleY = 1f + 0.5f * b
+                                translationX = b * anchor.dx
+                                translationY = b * anchor.dy
+                            }
+                        },
+                    ) { addIcon(tint) }
                 }
             },
         )

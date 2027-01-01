@@ -480,6 +480,7 @@ fun TodayScreen(
         }
     } }
 
+    val nap = rememberNapFish()
     Box(Modifier.fillMaxSize()) {
         TabReselect { listState.animateScrollToItem(0) }
         // v0.14.0 keyboard fix: see KeepKeyboardOnAutoScroll (programmatic lifts no longer hide the keyboard).
@@ -518,7 +519,11 @@ fun TodayScreen(
                             com.finnish.app.ui.components.AllDoneBlock("today", priority = 0, modifier = Modifier.barBlur())
                         } else {
                             // v0.22.0: "A clean slate" blurs in as the day turns over.
-                            TodayEmpty(allDone = false, modifier = Modifier.dayTurnArrive(state.todayEpochDay, 0).barBlur())
+                            TodayEmpty(
+                                allDone = false,
+                                modifier = Modifier.dayTurnArrive(state.todayEpochDay, 0).barBlur(),
+                                nap = if (settings.sleepingFish) nap else null,
+                            )
                         }
                     }
                 }
@@ -533,6 +538,16 @@ fun TodayScreen(
 
                 // Room for the keyboard toolbar while typing a subtask.
                 if (editing) item(key = "kb-space", contentType = "space") { Spacer(Modifier.height(64.dp)) }
+            }
+            // v0.50.0 Sleeping Tickfish: drawn above the list (it swims down to the +), under the tab bar.
+            if (settings.sleepingFish) {
+                SleepingTickfishLayer(
+                    nap = nap,
+                    present = state.loaded && open.isEmpty() && state.done.isEmpty(),
+                    anchor = com.finnish.app.ui.LocalAddAnchor.current,
+                    reduce = settings.reduceMotion,
+                    speed = settings.speed.factor,
+                )
             }
             }
         }
@@ -864,12 +879,17 @@ internal fun SubtaskRow(
 
 /** Today with nothing open: a calm line, no button (the tab bar + adds). */
 @Composable
-private fun TodayEmpty(allDone: Boolean, modifier: Modifier = Modifier) {
+private fun TodayEmpty(allDone: Boolean, modifier: Modifier = Modifier, nap: NapFish? = null) {
     val cs = MochiTheme.colorScheme
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 28.dp),
+        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = if (nap != null) 18.dp else 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // v0.50.0: Tickfish naps here (drawn by SleepingTickfishLayer); tap to wake it.
+        if (nap != null) {
+            NapSlot(nap)
+            Spacer(Modifier.height(6.dp))
+        }
         Text(
             if (allDone) "All done for today" else "A clean slate",
             style = MochiTheme.textStyles.body.emphasized().copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),

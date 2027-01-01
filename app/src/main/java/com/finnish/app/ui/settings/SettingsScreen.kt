@@ -176,7 +176,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.inkStrike, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.inkStrike, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate, s.sleepingFish)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -531,6 +531,18 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     info = "Each icon on this page plays a tiny preview of its effect when you see it or tap it. Effects that are off turn grey. Off: plain icons.",
                                     living = LivingKind.Living,
                                 ) { v -> c.set { it.copy(livingIcons = v) } }
+                            }
+                        }
+                        neetListSection("today-fx", header = "Today") {
+                            row(key = "sleeping-fish") {
+                                SwitchRow(
+                                    "Sleeping Tickfish",
+                                    SFIcons.Moon,
+                                    ios.teal,
+                                    s.sleepingFish,
+                                    info = "When Today has no tasks, Tickfish naps there. Tap it to wake it and it swims over to nudge the +. Off: just the words.",
+                                    living = LivingKind.Nap,
+                                ) { v -> c.set { it.copy(sleepingFish = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {

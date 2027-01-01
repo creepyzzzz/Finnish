@@ -294,6 +294,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                     com.finnish.app.ui.components.paperplane.LocalPaperPlane provides paperPlane,
                     com.finnish.app.ui.components.LocalDayTurn provides dayTurn,
                     LocalAddSheet provides addSheet,
+                    com.finnish.app.ui.LocalAddAnchor provides anchor,
                     com.finnish.app.ui.today.LocalDaySheet provides daySheet,
                     com.finnish.app.ui.today.LocalCopySheet provides copySheet,
                     com.finnish.app.ui.guide.LocalGuide provides guide,

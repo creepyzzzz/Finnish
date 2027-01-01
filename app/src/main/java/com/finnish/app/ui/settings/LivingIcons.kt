@@ -56,7 +56,7 @@ import kotlin.math.sqrt
  */
 enum class LivingKind {
     TickBadge, InkStrike, Melody, BadgesTravel, FishLeap, WidgetTicks, PaperPlane, InkTheme, DayTurn, ExamMoon,
-    Confetti, FishInBar, Koi, FishSwitch, InkFades, Celebrate, Living,
+    Confetti, FishInBar, Koi, FishSwitch, InkFades, Celebrate, Living, Nap,
 }
 
 private class LivingHolder {
@@ -187,6 +187,7 @@ private class Pen {
             LivingKind.InkFades -> inkFades(p)
             LivingKind.Celebrate -> celebrate(p)
             LivingKind.Living -> living(p)
+            LivingKind.Nap -> nap(p)
         }
     }
 
@@ -228,7 +229,7 @@ private class Pen {
     private fun dist(ax: Float, ay: Float, bx: Float, by: Float) = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
 
     /** A little fish facing +x, centred on (0,0), [len] long; [wag] swings the tail; eye in the tile colour. */
-    private fun DrawScope.fish(cx: Float, cy: Float, len: Float, angleDeg: Float, wag: Float, alpha: Float = 1f, fat: Float = 1f) {
+    private fun DrawScope.fish(cx: Float, cy: Float, len: Float, angleDeg: Float, wag: Float, alpha: Float = 1f, fat: Float = 1f, asleep: Float = 0f) {
         if (alpha <= 0f) return
         val L = len
         val path = path2
@@ -247,7 +248,14 @@ private class Pen {
             rotate(angleDeg, Offset.Zero)
         }) {
             drawPath(path, W.copy(alpha = alpha))
-            drawCircle(tile.copy(alpha = alpha), radius = 0.055f * L, center = Offset(0.27f * L, -0.05f * L))
+            if (asleep < 1f) drawCircle(tile.copy(alpha = alpha * (1f - asleep)), radius = 0.055f * L * (1f - asleep), center = Offset(0.27f * L, -0.05f * L))
+            if (asleep > 0f) {
+                // v0.50.0: a closed eye, a soft arc.
+                path3.reset()
+                path3.moveTo(0.2f * L, -0.065f * L)
+                path3.quadraticTo(0.27f * L, 0.005f * L, 0.34f * L, -0.065f * L)
+                drawPath(path3, tile.copy(alpha = alpha * asleep), style = stroke(0.055f * L))
+            }
         }
     }
 
@@ -613,6 +621,34 @@ private class Pen {
                 sparkle(path, xs[i], ys[i], rs[i] * (1f - 0.35f * k))
                 drawPath(path, W)
             }
+        }
+    }
+
+    // 18. Sleeping Tickfish: the fish dozes and breathes; a bubble rises and a little "z" floats up.
+    private fun DrawScope.nap(p: Float) {
+        val br = sin(p * 2f * PI.toFloat())
+        val fy = 15.2f + 0.45f * br
+        // eyes: a peek open in the middle, closed again at rest
+        val peek = hump(seg(p, 0.42f, 0.66f))
+        fish(10.8f, fy, 15.5f * (1f + 0.02f * br), -8f, 0.25f * sin(p * 6f * PI.toFloat()) * peek + 0.08f * br, asleep = 1f - peek)
+        // small bubbles from the mouth
+        for (i in 0..1) {
+            val q = seg(p, 0.02f + i * 0.2f, 0.55f + i * 0.2f)
+            if (q <= 0f || q >= 1f) continue
+            val a = hump(q)
+            drawCircle(W.copy(alpha = a), 0.9f + 0.5f * q, Offset(18.6f + 0.9f * sin(q * 5f + i), mix(13.2f, 5.5f, out3(q))), style = stroke(0.75f))
+        }
+        // the z: grows in and floats to its rest spot top right
+        val z = out3(seg(p, 0.3f, 0.95f))
+        if (z > 0f) {
+            val zs = 2.6f * (0.5f + 0.5f * outBack(seg(p, 0.3f, 0.8f)))
+            val zx = mix(18.2f, 19.4f, z); val zy = mix(10.5f, 6.2f, z)
+            path.reset()
+            path.moveTo(zx - zs * 0.6f, zy - zs * 0.55f)
+            path.lineTo(zx + zs * 0.6f, zy - zs * 0.55f)
+            path.lineTo(zx - zs * 0.6f, zy + zs * 0.55f)
+            path.lineTo(zx + zs * 0.6f, zy + zs * 0.55f)
+            drawPath(path, W.copy(alpha = z), style = stroke(1.35f))
         }
     }
 }

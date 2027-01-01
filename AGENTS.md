@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.49.0 (versionCode 63, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.50.0 (versionCode 64, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1959,6 +1959,51 @@ disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spr
   fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
 - Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
 
+
+## v0.50.0 changes (1 Jan 2027)
+
+**Sleeping Tickfish** (round-3 idea #8, "Tickfish naps in empty Today"; `ui/today/SleepingTickfish.kt`). When Today has
+NO tasks at all ("A clean slate"), Tickfish naps above the words. Switch: Settings > Motion & Effects > Effects > Today >
+"Sleeping Tickfish" (`AppSettings.sleepingFish`, default on, Moon, teal tile, (i) note, Living Icon `LivingKind.Nap`:
+dozing line-art fish, a bubble and a "z"; rest frame = sleeping fish + z). The Today section was re-created for it
+(Peek Tomorrow stays deleted; do not bring it or any pull-at-top behaviour back). Off = the old TodayEmpty exactly.
+- Which empty state: only the no-tasks state. "All done for today" (AllDoneBlock, the DayDone moment's Tickfish mark in
+  its tick pose) is unchanged, so it never clashes with DayDone / Celebration.
+- Same character: drawn with `TickfishRenderer` (the AllDoneBlock / guide koi, accent markings). New renderer params:
+  `lids` (0 open .. 1 closed: the koi's eyes scale away and a soft dark arc is drawn over each eye at body u 0.115,
+  side +-0.66) and `snout` (snout after the last draw, for bubbles).
+- Look and motion: asleep facing the + (heading -8 deg), ~4 s breathing (body length +-2.4 %, size +-1.2 %, 1.3 dp
+  bob), faint fin sway; a bubble every 2.4-4.2 s from the snout (sometimes two), every third a bigger one with a "z";
+  rings fade out as they rise. Tap (the slot in the list): wake = eyes open + one blink, hop and wiggle (spring
+  impulses), soft Tick (AppHaptics, else Mochi tick); look left / right / at the +; swims to the + along a gentle curve
+  (position spring k 34, zeta 0.92; heading = angular spring toward its velocity; body curve from angular velocity;
+  undulation from speed); nudge: push 8 dp in, `AddButtonAnchor.bounce` (spring 0.3 / 520, velocity 7.5) scales and
+  pushes the + glyph; back home (k 14), awake with blinks ~3.6 s, then dozes (droop, flutter, close). Tap while awake
+  repeats the look + nudge; taps while swimming are ignored. Speed setting scales time.
+- Adding a task: the fish darts off right and fades (0.5 s; with the + sheet it happens while PageCalm holds / under the
+  sheet, so usually it is simply gone when the sheet closes). Emptying the day again: drawn in tail first (0.75 s), then
+  asleep. First composition (app start on an empty day) starts asleep, no reveal. `present` waits for `state.loaded`.
+- Structure: `NapSlot` (reserves 150 x 80 dp in TodayEmpty, tap + onVisibilityChanged + position) and
+  `SleepingTickfishLayer` (full-page Spacer with its own graphicsLayer above the list, below the tab bar, so the fish
+  can swim to the +; touch-transparent; fades under the top bar). `LocalAddAnchor` (NeetTabScaffold.kt, provided in
+  NeetApp) gives the + rect and its bounce.
+- Performance: one spring sim in plain fields, stepped in a withFrameNanos loop that writes ONE long state read only
+  in the layer's drawBehind (no recomposition per frame). The loop runs only while the slot is visible, lifecycle
+  RESUMED, no pushed page covers Today, no PageCalm; otherwise zero frames. Reduce Motion: still sleeping fish, no
+  bubbles; a tap fades the eyes open ~1.4 s (frames only then), no swim.
+- Emulator check (Limrun Android 15, 720x1616 @ 280 dpi, test build, 23 min): sleeping loop (closed-eye arcs, z bubble),
+  tap -> wake -> look -> swim -> nudge + -> home -> doze, light and dark, Liquid Glass and Solid, blue and purple accents,
+  switch off (old empty state, 0 frames), (i) note, Living Icon (plays, grey when off), add task (fish gone, no
+  leftover), delete last task (fish drawn back in and sleeps), Reduce Motion, app in background (0 frames, 0 % CPU).
+  gfxinfo (this emulator paces at 30 fps): sleeping idle on 180 frames / 6 s, 0 janky, UI thread p50 0.30 / p90 0.37 ms,
+  render p50 6.0 / p90 6.9 ms (Glass, dark); wake -> nudge on Glass 181 frames 0 janky (UI 0.30 / 0.40, render 6.1 /
+  6.9); on Solid 182 frames 0 janky (render 3.4 / 4.3); off or Reduce Motion idle = 0 frames; Reduce Motion tap = 60
+  frames, 0 janky. Frames: project workspace `work/tickfish-frames/`.
+- After the run (not re-checked on the emulator): fish box 86 -> 94 dp (slot 74 -> 80 dp), the look-around angles
+  softened (-26/+22 -> -18/+16 deg; the first look overshot to ~-70 deg with the wake hop), no glint on the "z" bubble.
+- Not checked: a real 120 Hz phone, RTL (the fish still faces right / swims to the + wherever it is), large font,
+  Android 8-12 (koi Path fallback: the lids still draw), the tab bar collapsed, the leave animation without a sheet
+  (e.g. a widget add while Today is open), rotation.
 
 ## v0.49.0 changes (1 Jan 2027)
 

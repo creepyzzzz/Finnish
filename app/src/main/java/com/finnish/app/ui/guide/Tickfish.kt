@@ -72,6 +72,8 @@ class TickfishRenderer {
         flipX: Boolean = false,
         water: Color = color,
         shadow: Boolean = false,
+        lids: Float = 0f,
+        lidColor: Color = Color(0xFF1C2128),
     ) {
         if (alpha <= 0.001f || size <= 0.5f || pose.draw <= 0.001f) return
         val s = size / 100f
@@ -87,10 +89,43 @@ class TickfishRenderer {
             scale(if (flipX) -s * stretch else s * stretch, s / stretch, Offset.Zero)
             translate(-50f, -50f)
         }) {
-            val eyeScale = pose.eyePop * (1f - 0.7f * pose.blink.coerceIn(0f, 1f))
+            val l = lids.coerceIn(0f, 1f)
+            val eyeScale = pose.eyePop * (1f - 0.7f * pose.blink.coerceIn(0f, 1f)) * (1f - l)
             koi.draw(this, water, alpha, reveal = pose.draw, eye = eyeScale, shadow = if (shadow) Offset(2.2f, 3.2f) else null)
+            // v0.50.0 Sleeping Tickfish: closed eyes = a soft arc over each eye (fades in as [lids] closes).
+            if (l > 0.01f && pose.draw > 0.9f) {
+                for (side in 0..1) {
+                    val sd = if (side == 0) -0.66f else 0.66f
+                    val e = koi.bodyPoint(0.115f, sd)
+                    val a = koi.bodyPoint(0.075f, sd)
+                    val b = koi.bodyPoint(0.155f, sd)
+                    val mid = koi.bodyPoint(0.115f, 0f)
+                    var nx = e.x - mid.x; var ny = e.y - mid.y
+                    val nl = kotlin.math.sqrt(nx * nx + ny * ny).coerceAtLeast(0.001f); nx /= nl; ny /= nl
+                    val tx = (b.x - a.x) * 0.5f; val ty = (b.y - a.y) * 0.5f
+                    lidPath.reset()
+                    lidPath.moveTo(e.x - tx, e.y - ty)
+                    lidPath.quadraticTo(e.x + nx * 1.5f, e.y + ny * 1.5f, e.x + tx, e.y + ty)
+                    drawPath(lidPath, lidColor, alpha = alpha * l, style = lidStroke)
+                }
+            }
+            val sn = koi.bodyPoint(0f, 0f)
+            // Snout in the caller's space (same transform as above), for bubbles.
+            val lx = (sn.x - 50f) * (if (flipX) -s * stretch else s * stretch)
+            val ly = (sn.y - 50f) * (s / stretch)
+            val rr = rotation * (PI.toFloat() / 180f)
+            snout = Offset(center.x + lx * cos(rr) - ly * sin(rr), center.y + lx * sin(rr) + ly * cos(rr))
         }
     }
+
+    /** v0.50.0: the snout after the last [draw], in the caller's draw space. */
+    var snout: Offset = Offset.Zero
+        private set
+    private val lidPath = androidx.compose.ui.graphics.Path()
+    private val lidStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+        width = 1.5f,
+        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+    )
 
     /**
      * v0.19.0: the still checkmark pose's centre line and half-widths in box units (snout first; x, y, r per slice,
