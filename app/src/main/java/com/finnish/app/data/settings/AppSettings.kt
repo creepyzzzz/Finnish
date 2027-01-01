@@ -130,6 +130,8 @@ data class AppSettings(
     val paperPlane: Boolean = true,
     /** v0.44.1: Settings > Paper Plane speed (slow motion for the whole effect; Normal = as v0.44.0). */
     val paperPlaneSlowMo: PaperPlaneSlowMo = PaperPlaneSlowMo.Normal,
+    /** v0.45.0: changing Light/Dark, Style or accent spreads the new look out from the tap like ink (ui/components/InkReveal.kt). */
+    val inkTheme: Boolean = true,
     /** v0.29.0: chapter names in the Syllabus fade along a forgetting curve; a tick or "Revised Today" re-inks them. */
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
@@ -298,6 +300,7 @@ internal fun Preferences.toSettings(): AppSettings {
         dayMelody = bool("dayMelody", d.dayMelody),
         paperPlane = bool("paperPlane", d.paperPlane),
         paperPlaneSlowMo = enum("paperPlaneSlowMo", d.paperPlaneSlowMo),
+        inkTheme = bool("inkTheme", d.inkTheme),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
         examMoon = bool("examMoon", d.examMoon),
@@ -376,6 +379,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("dayMelody")] = dayMelody
     p[booleanPreferencesKey("paperPlane")] = paperPlane
     p[stringPreferencesKey("paperPlaneSlowMo")] = paperPlaneSlowMo.name
+    p[booleanPreferencesKey("inkTheme")] = inkTheme
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
     p[booleanPreferencesKey("examMoon")] = examMoon
@@ -429,8 +433,22 @@ class SettingsController(private val repo: SettingsRepository, initial: AppSetti
     var current by androidx.compose.runtime.mutableStateOf(initial)
         private set
 
+    /**
+     * v0.45.0 Ink Theme Change: when set, a change that alters the look (Light/Dark, Style, accent) is handed to it
+     * first. It returns true when it takes the change and applies it itself a frame or two later (after taking a
+     * picture of the old screen), by calling the given apply. See ui/components/InkReveal.kt.
+     */
+    var lookChangeHook: ((old: AppSettings, next: AppSettings, apply: () -> Unit) -> Boolean)? = null
+
     fun set(transform: (AppSettings) -> AppSettings) {
         val next = transform(current)
+        if (next == current) return
+        val hook = lookChangeHook
+        if (hook != null && hook(current, next) { commit(transform(current)) }) return
+        commit(next)
+    }
+
+    private fun commit(next: AppSettings) {
         if (next == current) return
         current = next
         pending?.cancel()
@@ -449,7 +467,13 @@ class SettingsController(private val repo: SettingsRepository, initial: AppSetti
 
     fun reset() {
         pending?.cancel()
-        current = current.keepState()
+        val next = current.keepState()
+        val hook = lookChangeHook
+        if (hook != null && hook(current, next) { current = current.keepState() }) {
+            scope.launch { repo.reset() }
+            return
+        }
+        current = next
         scope.launch { repo.reset() }
     }
 }

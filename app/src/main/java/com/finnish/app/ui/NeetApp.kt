@@ -134,6 +134,10 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
         LocalSettings provides settings,
         LocalSettingsController provides controller,
     ) {
+        // v0.45.0: Ink Theme Change (InkReveal.kt). Outside the theme: it only copies pixels and draws the old ones on top.
+        val systemDark = isSystemInDarkTheme()
+        SideEffect { controller.lookChangeHook = com.finnish.app.ui.components.InkReveal::onSettingsChange }
+        com.finnish.app.ui.components.InkRevealHost(enabled = settings.inkTheme, reduce = settings.reduceMotion, systemDark = systemDark) {
         AppTheme(isDark = dark, settings = settings) {
             ProvideMochiIcons(SFIconProvider) {
             ProvideBackdrop {
@@ -406,6 +410,7 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                 }
             }
             }
+        }
         }
     }
 }

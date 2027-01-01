@@ -176,7 +176,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -493,6 +493,17 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                         subtitle = "Slow it down to check every step",
                                     ) { i -> c.set { it.copy(paperPlaneSlowMo = PaperPlaneSlowMo.entries[i]) } }
                                 }
+                            }
+                        }
+                        neetListSection("look", header = "Look") {
+                            row(key = "ink-theme") {
+                                SwitchRow(
+                                    "Ink Theme Change",
+                                    SFIcons.PaintbrushFill,
+                                    ios.indigo,
+                                    s.inkTheme,
+                                    info = "Switching Light or Dark, Style or colour spreads the new look out from where you tap, like ink. Off: it changes at once.",
+                                ) { v -> c.set { it.copy(inkTheme = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {

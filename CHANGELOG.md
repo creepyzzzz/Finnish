@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.45.0] - 2027-01-01
+
+### Added
+- Ink Theme Change: switching Light/Dark, Style or the accent colour now spreads the new look out from the exact point you tapped, with a soft, uneven ink edge (a faint darker rim, a little feathered bleed), over the whole screen in about 0.65 s, then settles. On Android 8-12 it is a soft feathered circle. The status and navigation bar icons change shade when the ink reaches them, so they never flash. Reset to Defaults uses it too when it changes the look.
+- Settings > Motion & Effects > Effects > Look > Ink Theme Change (on by default). Off: the look changes at once, as before. With Reduce Motion it is a short crossfade. A change from outside the app (the phone's own dark mode while Theme is System) changes at once, as before.
+
+### Performance
+- The old screen is copied once (PixelCopy, kept as a hardware bitmap and freed right after), the new look is applied under that picture, and the ink runs in the drawing step only: no recomposition per frame, and only the overlay redraws. The pond and in-page glass hold still while it runs.
+
 ## [0.44.4] - 2026-12-31
 
 ### Fixed

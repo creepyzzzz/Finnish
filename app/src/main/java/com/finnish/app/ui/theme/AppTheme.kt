@@ -203,7 +203,11 @@ fun AppTheme(isDark: Boolean, settings: AppSettings = AppSettings(), content: @C
             textStyles = sfTextStyles(settings.weight.shift),
             motionScheme = motion,
             materials = materials,
-            content = content,
+            content = {
+                // v0.45.0: while an ink theme change runs, the bar icons keep the old shade until the ink reaches them.
+                com.finnish.app.ui.components.InkBarsGuard(isDark)
+                content()
+            },
         )
     }
 }

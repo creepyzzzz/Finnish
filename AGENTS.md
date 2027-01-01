@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.basharat.neet`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.44.4 (versionCode 56, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.45.0 (versionCode 57, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1879,3 +1879,38 @@ Liquid Glass style.
   ··· menu median 36 ms -> 24 ms, janky 46 % -> 2 %, p90 ~150 ms -> 28 ms; Edit Columns median 93 ms -> 26 ms, janky
   53 % -> 11 %. ~24 ms is the emulator's floor (same as with in-page glass removed entirely); a real phone should be
   well under 16 ms. Not checked on the phone or in dark mode.
+
+## v0.45.0 changes (1 Jan 2027)
+
+**Ink Theme Change** (creative idea #6, `ui/components/InkReveal.kt`). Changing Light/Dark (incl. picking System when it
+flips the shade), Style, or the accent spreads the new look from the tapped point with an organic ink edge (~640 ms,
+chained change 520 ms, CubicBezier(0.24, 0.02, 0.16, 1)). Switch: Settings > Motion & Effects > Effects > Look >
+"Ink Theme Change" (`AppSettings.inkTheme`, default on, PaintbrushFill, indigo tile).
+
+- Mochi 0.7.1 (c3a44e2) does ship `MochiThemeRevealHost` (PixelCopy + rounded-rect hole, no noise edge); it is NOT
+  used, because the brief wants an ink edge and control over the bars. The app's own version borrows its
+  capture/generation pattern.
+- Entry point: `SettingsController.lookChangeHook` (set in NeetApp). `set()` / `reset()` pass old + next settings; when
+  the shade, style or accent changes and the switch is on, `InkReveal` takes it: PixelCopy of the window (once) ->
+  hardware bitmap -> overlay shows it -> the change is applied under it (heavy frame hidden) -> 2 frames later the
+  frame loop starts. Every Appearance / Style / Reset path goes through this hook, so any future quick toggle that
+  calls `c.set { ... }` gets the ink for free. Origin = last press seen by `InkRevealHost` (Initial pass, never
+  consumed; a choice in a popup menu uses the press that opened it); none = centre, 12% from the top.
+- Draw phase only: the loop writes a float state read only in the overlay Spacer's `drawBehind` (own graphicsLayer).
+  API 33+: one AGSL pass (`INK_AGSL`) with early-outs (inside = transparent, outside = picture) so fbm (4 octaves,
+  angle lobes + dp-space bleed, edge reach 26 dp, feather 8 dp, rim 0.08) runs only in a band around the edge.
+  API 26-32: saveLayer + radial-gradient DstOut (28 dp feather), no shader.
+- PageCalm is held while it runs; pictures are recycled 4 frames after they leave the screen. Resize/rotation aborts.
+- Bars: `InkBarsGuard(isDark)` inside MochiTheme's content re-applies the old icon shade after Mochi's bar effect;
+  the loop flips status / nav icons when the ink radius reaches that bar.
+- Reduce Motion: 180 ms crossfade of the picture. Switch off or system animator scale 0: instant. A system dark-mode
+  change from outside the app is not animated (the hook only sees in-app `set`).
+- Emulator check (Limrun Android 15, 720x1616, test build; feather 7 dp / rim 0.10 / bleed 0.055 then, softened
+  slightly for the release without a re-run): accent Blue->Purple, Light->Dark and Dark->Light from the Theme menu,
+  Style Glass->Tinted->Glass (Liquid Glass on), switch off (instant), Reduce Motion (crossfade), three accent taps in a
+  row (ended on the last one, no stuck picture, no crash). Bars: dark icons stay on the light old picture, white once
+  the ink covers the top. The Theme menu is a popup above the overlay, so it switches shade at once and closes.
+  gfxinfo (no screencap running): accent 25 frames, 1 janky, p50 7 / p90 9 ms; Dark->Light 35 frames, 1 janky,
+  p50 8 / p90 14 ms; Tinted->Glass 61 frames, 0 janky, p50 7 / p90 8 ms. The one janky frame is the theme-swap frame
+  hidden under the picture. Frames: project workspace `work/ink-frames/`.
+- Not checked: Android 8-12 fallback, a real 120 Hz phone, the phone's own dark-mode switch while open, rotation.
