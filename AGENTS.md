@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.48.0 (versionCode 60, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.48.1 (versionCode 61, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1959,6 +1959,47 @@ disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spr
   fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
 - Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
 
+
+## v0.48.1 changes (1 Jan 2027)
+
+**Peek Tomorrow, redesigned** (`ui/today/PeekTomorrow.kt`, `ui/today/DaySheet.kt`, `ui/NeetApp.kt`; research notes in
+project workspace `work/peek-v2-notes.md`, frames in `work/peek-v2-frames/`).
+- Card: G2 continuous corners (Mochi `MochiRoundedRectangle`, helper `squirclePath`), 0.5 dp hairline rim, lit top
+  edge, baked soft shadow (alpha-only box blur), tracing-paper veil + fibres, crisp date. Baked once per (tomorrow's
+  tasks, width, theme, font, RTL) off the main thread: software box blur x3 (~gaussian); `sharp` = progressive mix of
+  sharp / 1.4 dp / 3.6 dp blur by height (top softest), `soft` = heavy blur; all masked to the squircle. Per frame:
+  shadow + soft/sharp crossfade ("focus pull": focus = smooth(0.2t, 0.95t, gap)) + veil (alpha 1 - 0.42 focus) + date +
+  rim + cue. No RenderEffect for the card, so Android 8-11 look the same.
+- Cue: 16 dp ring at the header's end (start in RTL) fills with gap / threshold; armed = accent disc, chevron flips
+  180 deg, pop via spring(0.52, 900); "Pull to open" slides out / "Release to open" in (4 dp). Haptics: AppHaptics Click
+  1.0 over, 0.6 backing out (unchanged). Release keeps the cue (no flash); it resets when the gap closes or on cancel.
+- Motion: parallax as before + iOS rubber band past the threshold (c*d*x/(d+c*x), c 0.35, d 160 dp). Release decision:
+  open if armed, or downward flick > 900 px/s from >= 45 % of the threshold whose projection (g + v x 0.05 s) passes it;
+  upward flick (< -350 px/s) cancels. Finger velocity from a VelocityTracker in the Initial-pass observer.
+- Open: `DaySheetState.show(...)` then `sourceFn` (live card rect: follows the bounce home, lerps to the tucked rect
+  under the bar), `sourceClip` (the gap; the morph is clipped to it near progress 0, k = smoothStep(0.04, 0.55, p)),
+  `pushBack` (NeetApp scales the page to 0.965 with progress), `launchVelocity` (finger speed / travel, max 6 /s).
+- DaySheet (all sources): continuous corners; `grow` starts from `launchVelocity` or its current velocity (reversals
+  are velocity-continuous); drag-down close passes its fling speed; catch: finger down on a closing sheet (progress
+  0.15-0.97) reopens it; `PredictiveBackHandler` scrubs grow 1 -> 0.68 with the back progress, commit closes from there,
+  cancel springs back; motion blur: vertical `BlurEffect` on a full-screen wrapper while `grow.isRunning`, radius =
+  |grow.velocity| x travel / 450, max 10 dp, API 31+, not in Reduce Motion, null at rest; Reduce Motion = 180 ms / 150 ms
+  crossfade (alpha layer only then) instead of a snap.
+- Perf fix: v0.48.0 kept a full-screen Spacer with a draw block over Today at all times; now the card's node (own
+  graphicsLayer) is composed only while the gap is open (derivedStateOf, flips not frames) and not after the hand-off.
+- Guards: eligible only if the list is at its very top at finger-down, one finger, no menu / keyboard / day sheet;
+  ON_PAUSE bumps a generation (a cancelled gesture never opens); no open while the window is unfocused (e.g. the
+  notification shade is down); a stale hand-off is cleared on the next release.
+- Emulator (Limrun Android 15, 720x1616 @ 280 dpi, test build, 36 min): open by pull-and-release (frames
+  `open-pull-release.png`), close by x / back (`close-x.png`, `close-back.png`), catch mid-close (`interrupt-catch-mid-close.png`),
+  (i) note, switch off = plain bounce, drag from mid-list through the top and fling into the top = no open, open again
+  after close. gfxinfo mid-list scroll (12 flings x 2-3 runs): render p50 on 12.0 / 11.0 ms, off 11.1 / 11.6 / 11.7 ms
+  (same within noise); UI p50 on 2.5 / 2.1, off 1.9 / 1.4 / 1.7. Pull (3 pulls, below threshold): render p50 10.6 /
+  p90 12.7 ms, UI p50 3.2 ms. Drag-down close on the emulator only moved the sheet ~100 px then sprang back (pre-existing
+  drag; `input swipe` over scrolling content).
+- Not checked on a device: predictive back scrub (needs a real back gesture), two-finger pull, rotation mid-gesture,
+  RTL, large font, dark mode, Solid style / accents, Reduce Motion, empty tomorrow, Android 8-12, 120 Hz. The last two
+  tweaks (tighter close clip, no cue flash on release, stale hand-off guard) were built but not re-run on the emulator.
 
 ## v0.48.0 changes (1 Jan 2027)
 

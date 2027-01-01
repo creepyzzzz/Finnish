@@ -522,7 +522,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     SFIcons.Eye,
                                     ios.blue,
                                     s.peekTomorrow,
-                                    info = "Pull down at the top of Today to see tomorrow’s tasks through tracing paper. Pull further and let go to open tomorrow. Off: the page just bounces.",
+                                    info = "Pull down at the top of Today: tomorrow’s card comes into focus. Pull until the ring fills (or flick down) and let go to open tomorrow; close it and it tucks back under the title. Off: the page just bounces.",
                                 ) { v -> c.set { it.copy(peekTomorrow = v) } }
                             }
                         }

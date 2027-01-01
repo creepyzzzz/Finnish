@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.48.1] - 2027-01-01
+
+### Changed
+- Peek Tomorrow, redesigned: tomorrow sits on a card with smooth continuous corners, a hairline edge, a soft shadow and a tracing-paper finish. Its tasks start blurred and come into focus as you pull (the top edge stays softly blurred where it tucks under the title). A small ring fills toward the open point, then fills with the accent and its arrow flips; "Pull to open" slides into "Release to open" with the usual tick (a lighter one if you back out). Past the point the card drifts on an iOS-style rubber band.
+- Opening: let go past the ring, or flick down from a shorter pull; an upward flick cancels. Tomorrow's sheet grows out of the card in one motion, starting at your finger's speed, with a light motion blur while it moves fast; Today recedes a little behind it.
+- Closing (drag down, back, tap outside, or x): the sheet shrinks back into the card and tucks under the title. Android 14+ back gesture scrubs it; touching a closing sheet catches it and opens it again, without jumps.
+- Day sheet (all ways of opening it): continuous corners, motion blur while moving fast, predictive back, catch while closing, and Reduce Motion now uses a short crossfade.
+
+### Fixed
+- Peek Tomorrow no longer keeps a full-screen drawing layer over Today while it is hidden: at rest and while scrolling it adds nothing (the extra render time seen mid-list in 0.48.0).
+- A pull that starts mid-list, with two fingers, while the menu or keyboard is open, or that is cancelled by leaving the app never opens tomorrow.
+
 ## [0.48.0] - 2027-01-01
 
 ### Added

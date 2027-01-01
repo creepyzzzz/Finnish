@@ -1,8 +1,11 @@
 package com.finnish.app.ui.today
 
 import ui.feice.mochi.theme.feedback
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -131,17 +134,41 @@ class DaySheetState {
     var progress by mutableFloatStateOf(0f)
         internal set
 
+    /**
+     * v0.48.1: a live source (window px), read every frame of the morph instead of [source] (Peek Tomorrow's card
+     * follows the bounce home, then rests tucked under the title bar).
+     */
+    var sourceFn: (() -> Rect)? = null
+    /** v0.48.1: the region (window px) the source is seen through; the morph is clipped to it near progress 0. */
+    var sourceClip: (() -> Rect)? = null
+    /** v0.48.1: starting speed (progress / s) for the next open or close (a finger's speed); consumed once. */
+    var launchVelocity = 0f
+    /** v0.48.1: the page behind scales back a little while open (iOS sheet), Peek Tomorrow only. */
+    var pushBack by mutableStateOf(false)
+    internal var targetBottomPx = 0f
+
+    fun targetBottom(): Float = targetBottomPx
+
     fun show(day: Long, from: Rect, corner: Float, look: DaySourceLook? = null) {
         this.day = day
         source = from
         sourceCorner = corner
         this.look = look
+        sourceFn = null
+        sourceClip = null
+        pushBack = false
+        launchVelocity = 0f
         hiddenDay = if (look != null && from.width > 2f) day else null
         open = true
     }
 
     fun hide() {
         open = false
+    }
+
+    /** v0.48.1: a closing sheet caught by the finger opens again from where it is (velocity-continuous). */
+    fun reopen() {
+        if (day != null) open = true
     }
 }
 
@@ -184,33 +211,61 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
         visibilityThreshold = 0.0005f,
     )
 
+    // v0.48.1 Reduce Motion: a short crossfade instead of a snap.
+    val fade = remember { Animatable(if (reduce) 0f else 1f) }
     LaunchedEffect(state.open) {
+        val fresh = grow.value < 0.01f
         if (state.open) {
-            drag.snapTo(0f)
+            if (fresh) drag.snapTo(0f)
             feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Rise, scale = 0.7f)
         } else if (composed) {
             feedback.perform(ui.feice.mochi.sound.MochiSoundCue.Settle, scale = 0.6f)
         }
         val target = if (state.open) 1f else 0f
+        // v0.48.1: a finger's speed (Peek Tomorrow's release, a drag-down's fling) starts the spring; otherwise the
+        // current velocity, so a reversal mid-flight (catch, back cancel) never jumps.
+        val v0 = state.launchVelocity
+        state.launchVelocity = 0f
         coroutineScope {
             launch {
-                if (reduce) grow.snapTo(target) else grow.animateTo(target, if (state.open) token(0.42f, 0.86f) else token(0.36f, 1f))
+                if (reduce) {
+                    if (state.open) { grow.snapTo(1f); fade.animateTo(1f, androidx.compose.animation.core.tween(180)) }
+                    else { fade.animateTo(0f, androidx.compose.animation.core.tween(150)); grow.snapTo(0f) }
+                } else {
+                    fade.snapTo(1f)
+                    grow.animateTo(target, if (state.open) token(0.42f, 0.86f) else token(0.36f, 1f), initialVelocity = if (v0 != 0f) v0 else grow.velocity)
+                }
             }
             launch {
                 if (reduce) corner.snapTo(target) else corner.animateTo(target, if (state.open) token(0.5f, 1f) else token(0.3f, 1f))
             }
-            if (!state.open) launch { drag.animateTo(0f, token(0.36f, 1f)) }
+            if (!state.open || !fresh) launch { drag.animateTo(0f, token(0.36f, 1f)) }
         }
         if (!state.open) {
             composed = false
             state.hiddenDay = null
+            state.sourceFn = null
+            state.sourceClip = null
+            state.pushBack = false
         }
     }
     // The page blur follows the morph (draw phase only in NeetApp).
     LaunchedEffect(grow) {
-        androidx.compose.runtime.snapshotFlow { grow.value }.collect { state.progress = it.coerceIn(0f, 1f) }
+        androidx.compose.runtime.snapshotFlow { grow.value * fade.value }.collect { state.progress = it.coerceIn(0f, 1f) }
     }
-    BackHandler(enabled = state.open) { state.hide() }
+    // v0.48.1: predictive back (Android 14+) scrubs the close: the sheet shrinks toward its source with the gesture;
+    // letting go finishes the close from there, cancelling springs it back open. Older Android: a plain back.
+    androidx.activity.compose.PredictiveBackHandler(enabled = state.open) { events ->
+        try {
+            events.collect { e ->
+                if (!reduce) grow.snapTo(1f - 0.32f * androidx.compose.animation.core.FastOutSlowInEasing.transform(e.progress))
+            }
+            state.hide()
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            if (!reduce) scope.launch { grow.animateTo(1f, token(0.42f, 0.86f)) }
+            throw c
+        }
+    }
     if (!composed) return
 
     val day = state.day ?: return
@@ -226,7 +281,7 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
     val clip = remember { Path() }
 
     fun rect(): Rect {
-        val a = state.source
+        val a = state.sourceFn?.invoke()?.takeIf { it.width > 0f } ?: state.source
         val t = geo.target
         if (t == Rect.Zero) return t
         if (a == Rect.Zero) return t
@@ -242,7 +297,23 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
 
     fun rectRadius(r: Rect): Float = min(androidx.compose.ui.util.lerp(state.sourceCorner, radius, corner.value.coerceIn(0f, 1f)), min(r.width, r.height) / 2f)
 
-    Box(Modifier.fillMaxSize()) {
+    val motionBlur = !reduce && android.os.Build.VERSION.SDK_INT >= 31
+    val blurCap = with(density) { 10.dp.toPx() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (reduce) Modifier.graphicsLayer { alpha = fade.value } else Modifier)
+            .pointerInput(state) {
+                // v0.48.1: catch a closing sheet (finger down on it while it shrinks): it opens again from there.
+                awaitEachGesture {
+                    val d = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (!state.open && grow.value in 0.15f..0.97f && rect().contains(d.position)) {
+                        d.consume()
+                        state.reopen()
+                    }
+                }
+            },
+    ) {
         // Scrim: dims with the morph (the blur itself is on the page, see NeetApp); a tap closes.
         Canvas(
             Modifier
@@ -253,6 +324,31 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
             if (p > 0f) drawRect(Color.Black, alpha = (if (dark) 0.38f else 0.16f) * p)
         }
         val dragState = rememberDraggableState { delta -> scope.launch { drag.snapTo(max(0f, drag.value + delta)) } }
+        // v0.48.1 motion blur: while the spring moves the sheet fast, a vertical blur scaled by its speed (px/s x
+        // 1/450 s, at most 10 dp); none under the finger, at rest, in Reduce Motion or before Android 12.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (motionBlur) {
+                        Modifier.graphicsLayer {
+                            val running = grow.isRunning
+                            val p = grow.value
+                            renderEffect = if (running && p > 0.02f && p < 0.995f) {
+                                val t = geo.target
+                                val src = state.sourceFn?.invoke()?.takeIf { it.width > 0f } ?: state.source
+                                val travel = abs(t.center.y - src.center.y) + abs(t.height - src.height) * 0.5f
+                                val r = min(blurCap, abs(grow.velocity) * travel / 450f)
+                                if (r > 0.75f) androidx.compose.ui.graphics.BlurEffect(0.01f, r, androidx.compose.ui.graphics.TileMode.Decal) else null
+                            } else {
+                                null
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
         Layout(
             content = {
                 Box(
@@ -264,7 +360,20 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
                             val p = grow.value.coerceIn(0f, 1f)
                             val local = b.translate(-t.left, -t.top)
                             clip.reset()
-                            clip.addRoundRect(RoundRect(local, CornerRadius(rectRadius(b))))
+                            // v0.48.1: continuous (G2) corners, Mochi's shape, at every size of the morph.
+                            clip.addPath(squirclePath(local.width, local.height, rectRadius(b), this), local.topLeft)
+                            // v0.48.1: near progress 0 the shape is seen only where its source is (Peek Tomorrow: the gap
+                            // under the title bar, so it tucks under the bar's edge).
+                            val sc = state.sourceClip?.invoke()
+                            val k = smoothStep(0.04f, 0.55f, p)
+                            if (sc != null && k < 0.999f && sc.height >= 0f) {
+                                // Opens from the source region to the whole window (window px -> local).
+                                val ct = androidx.compose.ui.util.lerp(sc.top, 0f, k) - t.top
+                                val cb = androidx.compose.ui.util.lerp(sc.bottom, geo.windowH + 1f, k) - t.top
+                                if (cb - ct < 0.5f) return@drawWithContent
+                                drawContext.canvas.save()
+                                drawContext.canvas.clipRect(Rect(-1e5f, ct, 1e5f, cb))
+                            }
                             val look = state.look
                             // The container: the tile's own look first, giving way to the sheet colour.
                             val toSheet = if (look == null) 1f else smoothStep(0f, 0.4f, p)
@@ -301,6 +410,7 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
                                     if (contentAlpha < 0.999f) drawRect(sheetColor, local.topLeft, local.size, alpha = 1f - contentAlpha)
                                 }
                             }
+                            if (sc != null && k < 0.999f && sc.height >= 0f) drawContext.canvas.restore()
                         }
                         .draggable(
                             dragState,
@@ -308,7 +418,16 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
                             enabled = state.open,
                             onDragStopped = { v ->
                                 val far = drag.value > with(density) { 120.dp.toPx() }
-                                if (far || v > 1400f) state.hide() else drag.animateTo(0f, spring(0.8f, 500f))
+                                if (far || v > 1400f) {
+                                    // v0.48.1: the close starts with the finger's speed (toward the source).
+                                    val t = geo.target
+                                    val src = state.sourceFn?.invoke()?.takeIf { it.width > 0f } ?: state.source
+                                    val travel = max(1f, t.bottom - src.bottom)
+                                    state.launchVelocity = if (reduce) 0f else -(max(0f, v) / travel).coerceIn(0f, 6f)
+                                    state.hide()
+                                } else {
+                                    drag.animateTo(0f, spring(0.8f, 500f))
+                                }
                             },
                         ),
                 ) {
@@ -329,13 +448,17 @@ fun DaySheet(state: DaySheetState, vm: TodayViewModel) {
             val p = m.first().measure(Constraints(minWidth = sheetW, maxWidth = sheetW, minHeight = 0, maxHeight = maxH))
             val topY = bottom - p.height
             geo.target = Rect(margin, topY, margin + p.width, bottom)
+            state.targetBottomPx = bottom
+            geo.windowH = h.toFloat()
             layout(w, h) { p.place(margin.toInt(), topY.toInt()) }
+        }
         }
     }
 }
 
 private class DayGeo {
     var target by mutableStateOf(Rect.Zero)
+    var windowH = 0f
 }
 
 private fun smoothStep(e0: Float, e1: Float, x: Float): Float {

@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -484,13 +485,22 @@ fun TodayScreen(
     // typing a subtask) = nothing added, the bounce is Mochi's as before.
     val peek = remember { PeekState() }
     val peekOn = settings.peekTomorrow && !editing
+    val imeInsets = androidx.compose.foundation.layout.WindowInsets.ime
+    val peekDensity = androidx.compose.ui.platform.LocalDensity.current
+    val imeUp = { imeInsets.getBottom(peekDensity) > 0 }
+    val peekSheet = LocalDaySheet.current
+    val daySheetOpen = { peekSheet?.open == true }
     val tomorrow = (state.todayEpochDay.takeIf { it != 0L } ?: vm.today().toEpochDay()) + 1
 
     Box(Modifier.fillMaxSize()) {
         TabReselect { listState.animateScrollToItem(0) }
         // v0.14.0 keyboard fix: see KeepKeyboardOnAutoScroll (programmatic lifts no longer hide the keyboard).
         KeepKeyboardOnAutoScroll {
-        Box(Modifier.fillMaxSize().imePadding().then(if (peekOn) Modifier.peekRelease(peek) { peek.onOpen() } else Modifier)) {
+        Box(Modifier.fillMaxSize().imePadding().then(if (peekOn) Modifier.peekRelease(
+                peek,
+                atTop = { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 },
+                blocked = { menu || imeUp() || daySheetOpen() },
+            ) else Modifier)) {
             PeekAnchor(peek, peekOn) {
             ProvideBarBlur {
             MochiLazyLargeTitleScaffold(
