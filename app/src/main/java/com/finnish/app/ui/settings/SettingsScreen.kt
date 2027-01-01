@@ -176,7 +176,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.inkStrike, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -429,6 +429,15 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     s.tickBadge,
                                     info = "Ticks lift, turn and shine. The last task of the day sets the tick free as Tickfish. Off: a quick fill.",
                                 ) { v -> c.set { it.copy(tickBadge = v) } }
+                            }
+                            row(key = "ink-strike") {
+                                SwitchRow(
+                                    "Ink Strike",
+                                    SFIcons.Pencil,
+                                    ios.orange,
+                                    s.inkStrike,
+                                    info = "Ticking a task or subtask strikes it through with a hand-drawn ink line, quick or slow like your tap. Unticking lifts the ink. Off: the title just turns grey.",
+                                ) { v -> c.set { it.copy(inkStrike = v) } }
                             }
                             row(key = "melody") {
                                 SwitchRow(

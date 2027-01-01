@@ -76,4 +76,39 @@ object DemoSeed {
             }
         }
     }
+    /**
+     * FAKE, test build only (v0.47.0, Ink Strike checks): a long Today list: 36 tasks (about two thirds finished), some
+     * with long titles that wrap to two or three lines, and a list with long subtasks.
+     */
+    suspend fun many(graph: AppGraph) {
+        val db = graph.db
+        val dao = db.tasks()
+        val d = graph.clock.now().toEpochDay()
+        val now = System.currentTimeMillis()
+        val long = listOf(
+            "Revise the whole of Electrostatic Potential and Capacitance and redo every solved example from NCERT",
+            "Make flash cards for the Human Physiology diagrams",
+            "Solve 45 previous year questions on Thermodynamics and write down each mistake in the error log",
+            "Read Biotechnology Principles and Processes",
+            "Organic named reactions: Reimer-Tiemann, Cannizzaro, Kolbe, Wurtz, Friedel-Crafts, Hell-Volhard-Zelinsky",
+        )
+        db.withTransaction {
+            var key = dao.maxOrderKey() + 1.0
+            for (i in 0 until 36) {
+                val title = if (i % 4 == 1) long[(i / 4) % long.size] else "Practice set ${i + 1}: mixed questions"
+                val done = i % 3 != 0
+                dao.upsert(TaskEntity(title = title, dueEpochDay = d, completedAt = if (done) now - i * 60_000L else null, createdAt = now, orderKey = key++))
+            }
+            val list = dao.upsert(TaskEntity(title = "Plant Kingdom and Animal Kingdom, one careful read with notes", dueEpochDay = d, completedAt = null, createdAt = now, orderKey = key++))
+            listOf(
+                "Algae, bryophytes and pteridophytes with their life cycles and examples",
+                "Gymnosperms",
+                "Non-chordates up to phylum level with two examples each and their key features",
+                "Chordates",
+            ).forEachIndexed { i, t ->
+                dao.upsert(TaskEntity(title = t, dueEpochDay = d, completedAt = if (i == 1) now else null, createdAt = now, orderKey = key++, parentId = list))
+            }
+        }
+        graph.widgetSync.request()
+    }
 }

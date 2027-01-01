@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.47.0] - 2027-01-01
+
+### Added
+- Ink Strike: ticking a task or subtask now strikes its title through with a hand-drawn ink line, like a real pen. The line starts light, presses in, and lifts off with a thin tail; it has a slight slant and a gentle wobble that is the same for each task every time you see it, a soft ink edge, and a hint of your accent colour in the ink (dark ink in Light, pale ink in Dark).
+- The pen follows your tap: a quick tap strikes fast (about 0.18 s for one line), a slower press strikes slower (up to about 0.35 s); it starts from the side you tapped and goes through a long title line by line. The task still moves to Done at the same moment as before; a row that moves mid-stroke finishes its line in its new place.
+- Unticking lifts the ink back toward where the pen started (about 0.17 s).
+- Finished tasks show the still line; nothing replays when you scroll, come back or open the app.
+- Settings > Motion & Effects > Effects > Ticks > Ink Strike (on by default). Off: finished titles just turn grey, as before. With Reduce Motion the line fades in or out quickly. Sounds and vibration are unchanged.
+
+### Performance
+- The line is drawn in the title's own drawing step (no extra layers, no per-frame recomposition); each task's line is worked out once and kept. Scrolling a 40-row Today list with 25 struck rows on the test emulator: UI thread p50 1.5 ms / p90 3.4 ms with Ink Strike on, 1.8 / 3.8 ms with it off; 0-1 janky frames of about 320 either way.
+
 ## [0.46.0] - 2027-01-01
 
 ### Added

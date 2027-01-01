@@ -54,15 +54,20 @@ fun TaskLine(
     leading: @Composable () -> Unit,
     value: String? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** v0.47.0: the task / subtask id, to strike its title with [inkStrike] (null = no strike, e.g. the guide). */
+    strikeKey: Long? = null,
 ) {
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
     val highlight = MochiListDefaults.colors().highlight
     val press = remember { MutableInteractionSource() }
-    val rows = com.finnish.app.ui.theme.LocalSettings.current.rows
+    val settings = com.finnish.app.ui.theme.LocalSettings.current
+    val rows = settings.rows
+    val strike = if (settings.inkStrike) strikeKey else null
     Row(
         modifier
             .fillMaxWidth()
+            .inkStrikePress(strike)
             .heightIn(min = rows.minHeight.dp)
             .clickable(interactionSource = press, indication = remember(highlight) { RowHighlight(highlight) }, onClick = onClick)
             .padding(start = MochiListDefaults.RowPadding, end = MochiListDefaults.RowPadding, top = rows.vPad.dp, bottom = rows.vPad.dp),
@@ -75,7 +80,7 @@ fun TaskLine(
             style = styles.body,
             color = if (done) cs.onSurfaceVariant else cs.onSurface,
             maxLines = 3,
-            modifier = Modifier.weight(1f),
+            modifier = if (strike != null) Modifier.weight(1f).inkStrike(strike, title, done, styles.body, 3) else Modifier.weight(1f),
         )
         if (value != null) {
             Spacer(Modifier.width(8.dp))

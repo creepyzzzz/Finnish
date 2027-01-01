@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.46.0 (versionCode 58, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.47.0 (versionCode 59, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1959,3 +1959,44 @@ disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spr
   fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
 - Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
 
+
+## v0.47.0 changes (1 Jan 2027)
+
+**Ink Strike** (round-3 idea #4, "Hand-drawn strike"; `ui/components/InkStrike.kt`). Ticking a task or subtask strikes
+its title with a hand-drawn ink line; unticking lifts it. Switch: Settings > Motion & Effects > Effects > Ticks >
+"Ink Strike" (`AppSettings.inkStrike`, default on, Pencil, orange tile, (i) note). Off = no line (titles only turn grey,
+exactly as before; no pointer probe, no measuring).
+
+- Wiring: `TaskLine(strikeKey = id)` (Today / day sheet task rows, list headers, subtasks; the guide passes none) adds
+  `Modifier.inkStrikePress(key)` on the row (Initial-pass pointer probe: down time + which half was touched, never
+  consumed) and `Modifier.inkStrike(id, title, done, style, maxLines)` on the title Text. Callers cue the stroke:
+  `InkStrike.cue(id, strike)` in the row's onClick and in the swipe Complete / Complete all / Not done actions
+  (TodayScreen TaskRow, TaskGroup, SubtaskRow). A change seen while composed with no cue (a list completing with its last
+  subtask, the widget) gets a default cue. Tap length 70-330 ms -> 180-350 ms per line (x (0.62 + 0.38 x lines), max
+  680 ms; / the Speed setting); a swipe's own touch counts as a long press (~350 ms, side = where the finger went down); no touch at all (Complete all
+  from a cue-less path) = 230 ms from the text's start side. Untick 170 ms.
+- Cues are shared per task id with live progress (`Cue.progress`, written each animation frame), so a row that moves
+  to Done (or back) mid-stroke continues from the same point in its new composition (Animatable starts at the cue's
+  progress: no flash of the whole line). A cue not picked up in 1.6 s, or stalled 0.7 s, counts as finished (still line).
+  Existing done rows: still line, never replayed (scroll / recomposition / app start).
+- Geometry: a TextMeasurer layout of the same text / style / width / maxLines as the title (Mochi's Text has no public
+  onTextLayout), per line from the first to the last visible glyph, y = baseline - ~0.29 em; seeded per task id + line:
+  over-run 1.5-4 / 2.5-6 dp, slant 0.35-1.45 dp (mostly rising), bow, two-sine wobble, pressure (attack 6-11 %, tail
+  16-26 %, thinning 12 % along), ragged edges (value noise, 13 %). Pen width 0.12 em (1.6-3.6 dp). Samples every 2 dp,
+  cached in an LRU (160) keyed by id|width|side|font|maxLines|style|text; the full line is one cached core Path + one
+  halo Path (+0.55 dp, alpha 0.2 light / 0.12 dark). Only animating rows rebuild a partial path per frame (round nib
+  head). Ink colour = lerp(onSurface, accent, 0.34 light / 0.28 dark) at 0.82 / 0.86 alpha.
+- Draw phase only: `drawWithCache` on the title, progress = `Animatable` read in draw; no layer per row, no state writes.
+  The line is drawn inside the title's own draw, so any layer effect put on a title later (e.g. the Syllabus ink-fade
+  RenderEffect) would fade it with the letters. Today titles do not use Ink Fades today (that is Syllabus chapter names).
+- Reduce Motion: 140 ms alpha fade in / out of the full line.
+- Test build only: `am start ... --ez seedMany true` (DemoSeed.many: 36 tasks, two thirds done, long wrapping titles,
+  a list with long subtasks).
+- Emulator check (Limrun Android 15, 720x1616 @ 280 dpi, test build, ~13 min): tap right half (pen from the right) and
+  left half (from the left), 3-line title with a slow press (line by line; row moved to Done mid-stroke at 10x animator
+  scale and finished there), subtask untick (ink lifts to the start), three rapid taps, swipe Complete, dark mode,
+  Liquid Glass and Solid, purple accent, Reduce Motion (fade), switch off (grey only), the (i) note. gfxinfo scroll of
+  the long list (12 flings, ~320 frames): on UI p50 1.5 / p90 3.4 ms (first pass while lines are first built 2.3 / 5.3),
+  off 1.8 / 3.8; janky 0-1 either way; three rapid ticks 78 frames 0 janky. Frames: project workspace
+  `work/strike-frames/`. After the check the pen was made ~11 % thicker and the dark-mode halo lighter (not re-run).
+- Not checked: a real 120 Hz phone, RTL, large font on the phone, the day sheet, Android 8-12.

@@ -1,5 +1,6 @@
 package com.finnish.app.ui.today
 
+import com.finnish.app.ui.components.InkStrike
 import com.finnish.app.ui.components.show
 import ui.feice.mochi.theme.feedback
 import com.finnish.app.ui.components.dayTurnArrive
@@ -633,9 +634,9 @@ internal fun TaskRow(
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = true, onAddSubtask = onAddSubtask),
         leadingActions = when {
-            task.done -> leadingActions(undoAction(onReopen, removes = true), onEdit)
-            onSwipeDone != null -> leadingActions(doneAction({ onSwipeDone(anchor.center()) }, "Complete"), onEdit)
-            else -> leadingActions(doneAction({ onTick(anchor.center()) }, "Complete"), onEdit)
+            task.done -> leadingActions(undoAction({ InkStrike.cue(task.id, false); onReopen() }, removes = true), onEdit)
+            onSwipeDone != null -> leadingActions(doneAction({ InkStrike.cue(task.id, true); onSwipeDone(anchor.center()) }, "Complete"), onEdit)
+            else -> leadingActions(doneAction({ InkStrike.cue(task.id, true); onTick(anchor.center()) }, "Complete"), onEdit)
         },
         dividerInset = taskLineDividerInset(),
         paperKey = task.id,
@@ -643,8 +644,12 @@ internal fun TaskRow(
         TaskLine(
             title = task.title,
             done = task.done,
-            onClick = { if (task.done) onUntick() else onTick(anchor.center()) },
+            onClick = {
+                InkStrike.cue(task.id, !task.done)
+                if (task.done) onUntick() else onTick(anchor.center())
+            },
             value = task.minute?.let { timeLabel(it) },
+            strikeKey = task.id,
             leading = { RoundCheck(checked = task.done, press = true, handoffId = task.id, modifier = Modifier.onPlaced { anchor.place(it) }) },
             trailing = accessory,
         )
@@ -716,8 +721,8 @@ internal fun TaskGroup(
     GooSwipeRow(
         actions = trailingActions(onDelete, removes = !task.isList, onAddSubtask = if (!task.done) onStartSubtask else null),
         leadingActions = when {
-            onReopen != null -> leadingActions(undoAction(onReopen, removes = true), onEdit)
-            onDoneAll != null -> leadingActions(doneAction({ onDoneAll(anchor.center()) }, "Complete all"), onEdit)
+            onReopen != null -> leadingActions(undoAction({ InkStrike.cue(task.id, false); onReopen() }, removes = true), onEdit)
+            onDoneAll != null -> leadingActions(doneAction({ InkStrike.cue(task.id, true); onDoneAll(anchor.center()) }, "Complete all"), onEdit)
             else -> emptyList()
         },
         dividerInset = taskLineDividerInset(),
@@ -731,6 +736,7 @@ internal fun TaskGroup(
                 onToggleExpand()
             },
             value = if (total > 0) "$doneSubs/$total" else task.minute?.let { timeLabel(it) },
+            strikeKey = task.id,
             leading = {
                 Box(Modifier.onPlaced { anchor.place(it) }) {
                     if (task.done) {
@@ -812,7 +818,7 @@ internal fun SubtaskRow(
     GooSwipeRow(
         // v0.14.0: subtasks swipe right too (Complete / Not done + Edit); the row stays (a list keeps its subtasks).
         leadingActions = leadingActions(
-            if (sub.done) undoAction(onUntick, removes = false) else doneAction({ onTick(anchor.center()) }, "Complete", removes = false),
+            if (sub.done) undoAction({ InkStrike.cue(sub.id, false); onUntick() }, removes = false) else doneAction({ InkStrike.cue(sub.id, true); onTick(anchor.center()) }, "Complete", removes = false),
             onEdit,
         ),
         actions = listOf(
@@ -833,8 +839,12 @@ internal fun SubtaskRow(
         TaskLine(
             title = sub.title,
             done = sub.done,
-            onClick = { if (sub.done) onUntick() else onTick(anchor.center()) },
+            onClick = {
+                InkStrike.cue(sub.id, !sub.done)
+                if (sub.done) onUntick() else onTick(anchor.center())
+            },
             leadingSize = SubtaskLeading,
+            strikeKey = sub.id,
             leading = {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
                     RoundCheck(

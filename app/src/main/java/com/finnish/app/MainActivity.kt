@@ -55,6 +55,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra("seedDemo")
             lifecycleScope.launch(Dispatchers.IO) { com.finnish.app.data.DemoSeed.run(AppGraph.get(applicationContext)) }
         }
+        if (BuildConfig.DEMO_SEED && intent?.getBooleanExtra("seedMany", false) == true) {
+            intent.removeExtra("seedMany")
+            lifecycleScope.launch(Dispatchers.IO) { com.finnish.app.data.DemoSeed.many(AppGraph.get(applicationContext)) }
+        }
         // v0.22.0 test hook (every build; it only replays an animation): "The day turns over" on demand.
         // --es dayTurnTest 1 = last seen yesterday, 3 = three days away, 10 = a long gap (spins 7), first = never seen
         // (first install: no animation), today = already seen today. Opens on Today.
