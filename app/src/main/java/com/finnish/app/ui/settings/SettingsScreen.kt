@@ -428,6 +428,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.green,
                                     s.tickBadge,
                                     info = "Ticks lift, turn and shine. The last task of the day sets the tick free as Tickfish. Off: a quick fill.",
+                                    living = LivingKind.TickBadge,
                                 ) { v -> c.set { it.copy(tickBadge = v) } }
                             }
                             row(key = "ink-strike") {
@@ -437,6 +438,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.orange,
                                     s.inkStrike,
                                     info = "Ticking a task or subtask strikes it through with a hand-drawn ink line, quick or slow like your tap. Unticking lifts the ink. Off: the title just turns grey.",
+                                    living = LivingKind.InkStrike,
                                 ) { v -> c.set { it.copy(inkStrike = v) } }
                             }
                             row(key = "melody") {
@@ -447,6 +449,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     s.dayMelody,
                                     enabled = s.sounds,
                                     info = "Each tick on Today plays the next note of the day\u2019s tune, a different one each weekday. The last task of the day finishes it. Needs In-App Sounds.",
+                                    living = LivingKind.Melody,
                                 ) { v -> c.set { it.copy(dayMelody = v) } }
                             }
                             row(key = "travel") {
@@ -456,6 +459,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.indigo,
                                     s.badgesTravel,
                                     info = "Opening a chapter, its ticks and name fly from the row into the page, and home again when you go back.",
+                                    living = LivingKind.BadgesTravel,
                                 ) { v -> c.set { it.copy(badgesTravel = v) } }
                             }
                             row(key = "leap") {
@@ -465,6 +469,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.teal,
                                     s.fishLeap,
                                     info = "Finishing a chapter, a little fish leaps along its ticks and dives into the count.",
+                                    living = LivingKind.FishLeap,
                                 ) { v -> c.set { it.copy(fishLeap = v) } }
                             }
                             row(key = "leap-try") { FishLeapTryRow() }
@@ -475,6 +480,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.teal,
                                     s.widgetBadge,
                                     info = "On the home screen widget, a circle you tap turns into the badge right away and draws its tick. Off: the plain circle. Needs Android 12 or later.",
+                                    living = LivingKind.WidgetTicks,
                                 ) { v ->
                                     c.set { it.copy(widgetBadge = v) }
                                     com.finnish.app.AppGraph.get(appContext).widgetSync.request()
@@ -489,6 +495,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.blue,
                                     s.paperPlane,
                                     info = "Deleting a task, list or subtask turns it into paper, folds it into a plane and throws it into a glass bin, where it lands crumpled. Tap Undo and it flies back into its place. Off: the row slides away.",
+                                    living = LivingKind.PaperPlane,
                                 ) { v -> c.set { it.copy(paperPlane = v) } }
                             }
                             if (s.paperPlane) {
@@ -512,7 +519,18 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.indigo,
                                     s.inkTheme,
                                     info = "Switching Light or Dark, Style or colour spreads the new look out from where you tap, like ink. Off: it changes at once.",
+                                    living = LivingKind.InkTheme,
                                 ) { v -> c.set { it.copy(inkTheme = v) } }
+                            }
+                            row(key = "living-icons") {
+                                SwitchRow(
+                                    "Living Icons",
+                                    SFIcons.Sparkles,
+                                    ios.purple,
+                                    s.livingIcons,
+                                    info = "Each icon on this page plays a tiny preview of its effect when you see it or tap it. Effects that are off turn grey. Off: plain icons.",
+                                    living = LivingKind.Living,
+                                ) { v -> c.set { it.copy(livingIcons = v) } }
                             }
                         }
                         neetListSection("newday", header = "New Day") {
@@ -523,18 +541,19 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.orange,
                                     s.dayTurn,
                                     info = "The first time you open Finnish each day, the date wheel turns from your last day to today. Any touch skips it.",
+                                    living = LivingKind.DayTurn,
                                 ) { v -> c.set { it.copy(dayTurn = v) } }
                             }
                             row(key = "try") { DayTurnTryRow() }
                         }
                         neetListSection("exam", header = "Exam", footer = "The moon in Today's bar is full on your exam day. Tap it to see the days and full moons left.") {
                             row(key = "moon") {
-                                SwitchRow("Exam Moon", SFIcons.Moon, ios.yellow, s.examMoon) { v -> c.set { it.copy(examMoon = v) } }
+                                SwitchRow("Exam Moon", SFIcons.Moon, ios.yellow, s.examMoon, living = LivingKind.ExamMoon) { v -> c.set { it.copy(examMoon = v) } }
                             }
                             row(key = "day") { val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext; ExamDayRow(s.examDay) { d -> c.set { it.copy(examDay = d) }; com.finnish.app.AppGraph.get(ctx).widgetSync.request() } }
                         }
                         neetListSection("confetti", header = "Confetti") {
-                            row(key = "on") { SwitchRow("Confetti", SFIcons.BurstFill, ios.pink, s.confetti) { v -> c.set { it.copy(confetti = v) } } }
+                            row(key = "on") { SwitchRow("Confetti", SFIcons.BurstFill, ios.pink, s.confetti, living = LivingKind.Confetti) { v -> c.set { it.copy(confetti = v) } } }
                             row(key = "amount") {
                                 SliderRow("Amount", SFIcons.Burst, ios.orange, "${s.confettiAmount}%", s.confettiAmount.toFloat(), 25f..200f, 0, enabled = s.confetti) { v ->
                                     c.set { it.copy(confettiAmount = v.toInt()) }
@@ -542,7 +561,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                             }
                         }
                         neetListSection("fish", header = "Syllabus") {
-                            row(key = "fish") { SwitchRow("Fish in Bar", SFIcons.DropFill, ios.cyan, s.progressFish, info = "Little fish swim in the Syllabus bar. Tap it to stir them.") { v -> c.set { it.copy(progressFish = v) } } }
+                            row(key = "fish") { SwitchRow("Fish in Bar", SFIcons.DropFill, ios.cyan, s.progressFish, info = "Little fish swim in the Syllabus bar. Tap it to stir them.", living = LivingKind.FishInBar) { v -> c.set { it.copy(progressFish = v) } } }
                             row(key = "koi") {
                                 SwitchRow(
                                     "A Koi per Chapter",
@@ -551,6 +570,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     s.koiHatch,
                                     enabled = s.progressFish,
                                     info = "The pond starts with one koi. Every chapter you finish hatches another, up to ten. Off: the usual six.",
+                                    living = LivingKind.Koi,
                                 ) { v -> c.set { it.copy(koiHatch = v) } }
                             }
                             row(key = "fish-switch") {
@@ -561,6 +581,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     s.fishSwitch,
                                     enabled = s.progressFish,
                                     info = "Changing subject, by its pill or by swiping sideways on the numbers above the bar, sends one school of fish swimming out and the next one in, and the water sloshes to its level. Off: the bar just changes.",
+                                    living = LivingKind.FishSwitch,
                                 ) { v -> c.set { it.copy(fishSwitch = v) } }
                             }
                             row(key = "ink") {
@@ -570,6 +591,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.brown,
                                     s.inkFade,
                                     info = "Chapter names slowly fade the longer you leave them, so you can see what needs revising. A tick, or Revised Today on the chapter page, brings the ink back.",
+                                    living = LivingKind.InkFades,
                                 ) { v -> c.set { it.copy(inkFade = v) } }
                             }
                         }
@@ -581,6 +603,7 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     ios.indigo,
                                     s.celebrate,
                                     info = "When a subject or the whole syllabus is done. Tap a full bar on Syllabus to see it again.",
+                                    living = LivingKind.Celebrate,
                                 ) { v -> c.set { it.copy(celebrate = v) } }
                             }
                             row(key = "try") { CelebrationTryRow() }
@@ -979,8 +1002,16 @@ private fun SwitchRow(
     checked: Boolean,
     enabled: Boolean = true,
     info: String? = null,
+    living: LivingKind? = null,
     onChange: (Boolean) -> Unit,
 ) {
+    val st = LocalSettings.current
+    if (living != null && st.livingIcons) {
+        val grey = LocalIosPalette.current.gray
+        val lead: @Composable () -> Unit = { LivingTile(living, color, grey, checked, st.reduceMotion, MochiListDefaults.LeadingSize) }
+        SwitchRow(title, lead, checked, enabled, info, onChange)
+        return
+    }
     val (lead, _) = leadingFor(icon, color)
     SwitchRow(title, lead, checked, enabled, info, onChange)
 }

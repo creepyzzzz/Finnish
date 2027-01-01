@@ -136,6 +136,8 @@ data class AppSettings(
     val fishSwitch: Boolean = true,
     /** v0.47.0: ticking a task or subtask strikes its title through with a hand-drawn ink line (ui/components/InkStrike.kt). */
     val inkStrike: Boolean = true,
+    /** v0.49.0: Effects rows' icons are tiny live previews of their effect (ui/settings/LivingIcons.kt); off = static SF icons. */
+    val livingIcons: Boolean = true,
     /** v0.29.0: chapter names in the Syllabus fade along a forgetting curve; a tick or "Revised Today" re-inks them. */
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
@@ -307,6 +309,7 @@ internal fun Preferences.toSettings(): AppSettings {
         inkTheme = bool("inkTheme", d.inkTheme),
         fishSwitch = bool("fishSwitch", d.fishSwitch),
         inkStrike = bool("inkStrike", d.inkStrike),
+        livingIcons = bool("livingIcons", d.livingIcons),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
         examMoon = bool("examMoon", d.examMoon),
@@ -388,6 +391,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("inkTheme")] = inkTheme
     p[booleanPreferencesKey("fishSwitch")] = fishSwitch
     p[booleanPreferencesKey("inkStrike")] = inkStrike
+    p[booleanPreferencesKey("livingIcons")] = livingIcons
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
     p[booleanPreferencesKey("examMoon")] = examMoon

@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.48.2 (versionCode 62, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.49.0 (versionCode 63, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1959,6 +1959,30 @@ disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spr
   fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
 - Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
 
+
+## v0.49.0 changes (1 Jan 2027)
+
+**Living Icons** (round-3 idea #7; `ui/settings/LivingIcons.kt`, wired in `SettingsScreen.kt` `SwitchRow(..., living = LivingKind.X)`).
+- Every effect switch row on Settings > Motion & Effects > Effects (16 rows: Tick Badges, Ink Strike, Day Melody,
+  Badges Travel, Fish Leap, Widget Ticks, Paper Plane, Ink Theme Change, Day Turns Over, Exam Moon, Confetti, Fish in
+  Bar, A Koi per Chapter, Fish Switch, Ink Fades, Celebrate) + the new Living Icons row draw their tile themselves: the
+  row colour in a Mochi continuous-corner square (22.37 %), white line-art in a 24-unit glyph box (19/28 of the tile).
+  Each kind is one `DrawScope` function of progress p (0..1); **p = 1 is the rest frame** (designs end on a readable icon).
+- Plays one ~1.1 s linear run: when the row first becomes >= 90 % visible (`Modifier.onVisibilityChanged`, Compose UI
+  1.10), on tap of the tile (no ripple), and when its switch turns on. Leaving the screen snaps to rest. Off = tile
+  colour fades to `ios.gray` (360 ms) and freezes on rest; on = back to colour (260 ms) and plays. Reduce Motion = rest
+  frames, instant colour. Try/speed/amount/Exam Day rows keep their static icons.
+- Settings key `livingIcons` (default true): Effects > Look > Living Icons, with (i). Off = the old static SF tiles exactly.
+- Performance rules (Tariq reported hangs): one `Animatable` per tile read only inside `drawWithCache/onDrawBehind`
+  (no recomposition per frame), no graphicsLayer, no infinite clock, reusable Paths. **Never use `clipPath` here**: the
+  first build clipped each tile to its squircle and the Effects page scroll went to ~36 ms/frame p50 on the Limrun
+  emulator (render thread ~34 ms) vs ~9 ms off; shapes are now cut with `Path.op` and content clipped with `clipRect`
+  only -> on 9-10 ms p50, 0 janky (UI 2.4-2.7 ms, render 7.4 ms) vs off 8-9 ms (UI 1.9-2.1, render 6.3).
+- Emulator check (Limrun Android 15, 720x1616 @ 280 dpi, test build, 30 min): play on open / scroll-in, tap replay,
+  switch off -> grey / on -> colour + play, Living Icons off = static icons, dark mode, Reduce Motion (frames identical
+  over 2 s, tap does nothing). Frames: project workspace `work/living-icons-frames/`. Not checked: Liquid Glass vs
+  Solid style (tiles do not depend on it), a real 120 Hz phone, RTL, large font, the final Ink Theme rest frame
+  (blob radius reduced to 9.5 after the last emulator run so the disc reads as part-inked).
 
 ## v0.48.2 changes (1 Jan 2027)
 

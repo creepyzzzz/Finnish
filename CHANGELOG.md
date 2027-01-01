@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.49.0] - 2027-01-01
+
+### Added
+- Living Icons: in Settings > Motion & Effects > Effects, each effect's icon is a tiny live preview of itself (a badge that forms and draws its tick, an ink line striking text, notes that hop, badges flying into a page, a fish leaping its ticks, a widget circle turning into a badge, a sheet folding into a plane that lands in the bin, ink spreading over a disc, a sunrise, a moon waxing to full, a confetti burst, a fish in the bar, a koi and its hatchling, one fish swapping for the next, fading lines re-inked, a bar filling to 100 % with sparkles). Each plays once (~1 s) when its row comes into view, again when you tap the icon, and when you turn the effect on. Turning an effect off fades its icon to grey and holds it still. Reduce Motion shows still icons.
+- Settings > Motion & Effects > Effects > Look > Living Icons (on by default). Off: the plain icons, as before.
+
+### Performance
+- Drawn in the draw phase only: one clock per icon, no recomposition per frame, no extra layers or clip masks; only icons on screen play, and nothing runs once an icon has played.
+
 ## [0.48.2] - 2027-01-01
 
 ### Removed
