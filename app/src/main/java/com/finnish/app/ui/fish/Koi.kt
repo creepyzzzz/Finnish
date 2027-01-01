@@ -98,6 +98,8 @@ class KoiFish(
     private var phase = 0f
     private var turnK = 0f
     private var baseR = 1f
+    /** v0.46.0: body fullness (1 = the usual koi; < 1 slimmer, > 1 rounder). Each Syllabus subject has its own. */
+    var girth = 1f
     /** Body length of the last pose, for callers that place things along the fish. */
     var length = 0f
         private set
@@ -124,7 +126,7 @@ class KoiFish(
         this.phase = phase
         turnK = turn
         val segLen = length / LENGTH_IN_SEGMENTS
-        baseR = segLen * 1.24f
+        baseR = segLen * 1.24f * girth
         val calm = 1f - 0.85f * tick.coerceIn(0f, 1f)
         var dir = heading + PI.toFloat() + swim * calm * 0.05f * sin(phase + 0.9f) // head yaws against the tail
         nodeX[0] = headX

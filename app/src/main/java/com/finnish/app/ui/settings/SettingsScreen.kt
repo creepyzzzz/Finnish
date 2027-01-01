@@ -176,7 +176,7 @@ fun SettingsScreen(nav: MochiNavigator) {
 
 /** Motion & Effects > Effects value: how many of the four effects are on. */
 private fun effectsSummary(s: AppSettings): String {
-    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
+    val all = listOf(s.tickBadge, s.dayMelody, s.paperPlane, s.inkTheme, s.fishSwitch, s.badgesTravel, s.fishLeap, s.widgetBadge, s.dayTurn, s.confetti, s.progressFish, s.koiHatch, s.inkFade, s.examMoon, s.celebrate)
     val on = all.count { it }
     return when (on) { all.size -> "All On"; 0 -> "Off"; else -> "$on On" }
 }
@@ -543,6 +543,16 @@ fun SettingsSubPage(page: SettingsPage, nav: MochiNavigator) {
                                     enabled = s.progressFish,
                                     info = "The pond starts with one koi. Every chapter you finish hatches another, up to ten. Off: the usual six.",
                                 ) { v -> c.set { it.copy(koiHatch = v) } }
+                            }
+                            row(key = "fish-switch") {
+                                SwitchRow(
+                                    "Fish Switch",
+                                    SFIcons.ArrowRight,
+                                    ios.cyan,
+                                    s.fishSwitch,
+                                    enabled = s.progressFish,
+                                    info = "Changing subject, by its pill or by swiping sideways on the numbers above the bar, sends one school of fish swimming out and the next one in, and the water sloshes to its level. Off: the bar just changes.",
+                                ) { v -> c.set { it.copy(fishSwitch = v) } }
                             }
                             row(key = "ink") {
                                 SwitchRow(

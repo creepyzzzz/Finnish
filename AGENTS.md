@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.45.0 (versionCode 57, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.46.0 (versionCode 58, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1914,3 +1914,48 @@ chained change 520 ms, CubicBezier(0.24, 0.02, 0.16, 1)). Switch: Settings > Mot
   p50 8 / p90 14 ms; Tinted->Glass 61 frames, 0 janky, p50 7 / p90 8 ms. The one janky frame is the theme-swap frame
   hidden under the picture. Frames: project workspace `work/ink-frames/`.
 - Not checked: Android 8-12 fallback, a real 120 Hz phone, the phone's own dark-mode switch while open, rotation.
+
+## v0.46.0 changes (1 Jan 2027)
+
+**Fish Switch** (creative idea #3 of 27 Dec, "The school changes shift"; `ui/components/LiquidProgressBar.kt`). Changing
+subject on Syllabus swaps the pond's school: the school on screen turns (fast, C-start like) and dashes out the way of
+the change, fish nearest the way out first (stagger 0.01-0.1 s); the next subject's school swims in from the other side
+one after another (0.16 s + 0.055 s per fish), arrives at a spread-out home spot, eases to cruise and hands over to the
+usual wander. The water springs to the new level (dampingRatio 0.6, stiffness 95 x speed^2, overshoot = the slosh),
+starting from the level's current velocity; the surface leans the way of the schools and against the level's
+acceleration (volume-preserving lean), and a swell runs down the water's edge and dies away (~1.2 s). Switch: Settings >
+Motion & Effects > Effects > Syllabus > "Fish Switch" (`AppSettings.fishSwitch`, default on, ArrowRight, cyan tile,
+disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spring + kick).
+
+- Direction: a pill tap goes like a page turn (later subject = fish swim left, next school enters from the water's edge
+  on the right; earlier subject = the reverse). A swipe goes with the finger (`FishSwitchCue.swipe(vx)` is set just
+  before `onSelect`; read once in `LiquidSim.school()` within 600 ms) and its speed scales the dash (power 0.8-1.6).
+  RTL mirrors it.
+- Swipe: new sideways swipe on the Syllabus readout ("21 / 168 ... chapters") goes to the next / previous subject, only
+  while Fish Switch (and Fish in Bar) is on. The bar's own stir drag consumes its events first (the summary detector gives
+  up on a consumed change), vertical drags stay with the list; a flick is judged on the lift too (a quick flick can
+  arrive as down + up with no moves). Plays the same Selection cue as a pill tap (no new sound).
+- Reversal / rapid switching: leaving fish live in a 20-slot ghost pool (own KoiFish objects, allocated on the first
+  switch). A switch back to a subject whose fish are still on their way out recalls them (same position, heading, speed:
+  one continuous U-turn); the school that was arriving becomes the leaving one. Waiting fish that never showed are just
+  dropped. A fish crossing the water's edge fades over ~1 body length (no hard cut).
+- Species: each subject (enum ordinal) has a leading + second koi variety and a build via the new `KoiFish.girth`
+  (Physics Kohaku/Tancho 1.0, Physical Ogon/Kohaku 1.12, Inorganic Showa/Sanke 0.95, Organic Sanke/Ogon 1.04, Zoology
+  Tancho/Showa 0.86, Botany Kohaku/Ogon 0.92). Before, the mix came from the enum's identity hash (changed every run).
+  Non-enum keys (Settings preview) keep the hashed mix.
+- Performance: all in the bar's one drawBehind (the sim is plain arrays; no state writes but the existing frame
+  counter; no new layers or composables). The frame loop also runs while `switching()`; PageCalm still stops it, and
+  `stillWhileCalm` is unchanged on the pills and the bar. Reduce Motion: no pond (as before), level snaps.
+- Emulator check (Limrun Android 15, 720x1616 @ 280 dpi, test build, demo seed: Physics 12 %, Physical 55 %, Inorganic
+  35 %, Organic 70 %, Zoology 30 %, Botany 100 %): pill taps (Physics->Physical, ->Organic over three), swipe left and
+  right, a 60 ms flick, swipe-and-back (reversal mid-switch: level turns back continuously, fish come back), rapid
+  switches (6 swipes 0.3 s apart), dark mode, Liquid Glass and Solid, switch off, Reduce Motion. gfxinfo (dark, Liquid
+  Glass; 6 switches each): taps 402 frames, 2 janky; swipes 423 frames, 0 janky; rapid 145 frames, 0 janky; switch off
+  402 frames, 0 janky; Solid 402 frames, 0 janky. UI thread per frame p50 0.6 / p90 1.0-3.3 ms (idle 0.5 / 0.6); the
+  one heavy UI frame per switch (27-42 ms) is the grid's subject swap and is there with the switch off too. Render
+  thread sync->swap during switches equals idle within ~1 ms at p90 (this emulator paces at 30 fps, either 16 or 34 ms
+  per frame depending on its phase, in both idle and switching). Frames: project workspace `work/fish-frames/`.
+  First test build showed arriving fish piling into the rounded start cap (arrived too fast, homes at the very edge);
+  fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
+- Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
+

@@ -132,6 +132,8 @@ data class AppSettings(
     val paperPlaneSlowMo: PaperPlaneSlowMo = PaperPlaneSlowMo.Normal,
     /** v0.45.0: changing Light/Dark, Style or accent spreads the new look out from the tap like ink (ui/components/InkReveal.kt). */
     val inkTheme: Boolean = true,
+    /** v0.46.0: changing subject in Syllabus swaps the pond's school (one swims out, the next in) and sloshes the water. */
+    val fishSwitch: Boolean = true,
     /** v0.29.0: chapter names in the Syllabus fade along a forgetting curve; a tick or "Revised Today" re-inks them. */
     val inkFade: Boolean = true,
     /** v0.29.0: the Syllabus pond holds one koi per finished chapter (up to 10); finishing one hatches a new koi. */
@@ -301,6 +303,7 @@ internal fun Preferences.toSettings(): AppSettings {
         paperPlane = bool("paperPlane", d.paperPlane),
         paperPlaneSlowMo = enum("paperPlaneSlowMo", d.paperPlaneSlowMo),
         inkTheme = bool("inkTheme", d.inkTheme),
+        fishSwitch = bool("fishSwitch", d.fishSwitch),
         inkFade = bool("inkFade", d.inkFade),
         koiHatch = bool("koiHatch", d.koiHatch),
         examMoon = bool("examMoon", d.examMoon),
@@ -380,6 +383,7 @@ internal fun AppSettings.writeTo(p: androidx.datastore.preferences.core.MutableP
     p[booleanPreferencesKey("paperPlane")] = paperPlane
     p[stringPreferencesKey("paperPlaneSlowMo")] = paperPlaneSlowMo.name
     p[booleanPreferencesKey("inkTheme")] = inkTheme
+    p[booleanPreferencesKey("fishSwitch")] = fishSwitch
     p[booleanPreferencesKey("inkFade")] = inkFade
     p[booleanPreferencesKey("koiHatch")] = koiHatch
     p[booleanPreferencesKey("examMoon")] = examMoon

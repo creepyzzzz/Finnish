@@ -41,6 +41,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import com.finnish.app.ui.components.LiquidProgressBar
+import com.finnish.app.ui.components.FishSwitchCue
+import ui.feice.mochi.sound.MochiSoundCue.Selection as SwitchCue
 import com.finnish.app.ui.components.onScreen
 import com.finnish.app.ui.components.stillWhileCalm
 import androidx.compose.runtime.LaunchedEffect
@@ -293,7 +295,7 @@ fun SyllabusScreen(
             item(key = "picker", contentType = "picker") {
                 SubjectPicker(selected = selected, onSelect = onSelect, modifier = Modifier.fillMaxWidth().barBlur())
             }
-            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, all = state, percent = settings.syllabusPercent, fish = settings.progressFish) } }
+            item(key = "summary", contentType = "summary") { Box(Modifier.barBlur()) { SubjectSummary(subject = subject, ui = ui, all = state, percent = settings.syllabusPercent, fish = settings.progressFish, switchFish = settings.fishSwitch, onSwipe = onSelect) } }
             if (ui != null && columns.isNotEmpty()) {
                 // The first class heading ("Class 11") comes first, then the column labels right above the ticks they
                 // name (v0.5.0 put the labels above the heading, which read as labels for the heading).
@@ -529,14 +531,62 @@ internal fun SyllabusCelebrations(vm: SyllabusViewModel, toast: MochiToastState)
  * progress bar (subject colour, fish) underneath. No card, no ring.
  */
 @Composable
-private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiState, percent: Boolean, fish: Boolean) {
+private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiState, percent: Boolean, fish: Boolean, switchFish: Boolean = false, onSwipe: (Int) -> Unit = {}) {
     val color = subjectColor(subject)
+    // v0.46.0 Fish Switch: a sideways swipe on the readout goes to the next / previous subject; the pond takes the
+    // finger's velocity (FishSwitchCue) so the schools swim the same way, as fast as the flick. The bar's own drag
+    // (stirring) consumes its events first, so this never fights it; vertical drags stay with the list.
+    val swipeOn = switchFish && fish
+    val feedback = MochiTheme.feedback
+    val currentSubject by androidx.compose.runtime.rememberUpdatedState(subject)
+    val currentSwipe by androidx.compose.runtime.rememberUpdatedState(onSwipe)
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val swipe = if (!swipeOn) Modifier else Modifier.pointerInput(rtl) {
+        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            tracker.resetTracking()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            val slop = viewConfiguration.touchSlop
+            var dragging = false
+            var gaveUp = false
+            var dx = 0f
+            while (true) {
+                val e = awaitPointerEvent()
+                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (!dragging && c.isConsumed) gaveUp = true
+                tracker.addPosition(c.uptimeMillis, c.position)
+                // Judged before the lift too: a quick flick can arrive as a down and an up with next to no moves.
+                dx = c.position.x - down.position.x
+                val dy = c.position.y - down.position.y
+                if (!dragging && !gaveUp) {
+                    if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) gaveUp = true
+                    else if (kotlin.math.abs(dx) > slop) dragging = true
+                }
+                if (gaveUp) break
+                if (dragging) c.consume()
+                if (!c.pressed) break
+            }
+            if (!dragging) return@awaitEachGesture
+            val vx = tracker.calculateVelocity().x
+            val flick = kotlin.math.abs(vx) > 650.dp.toPx() && kotlin.math.abs(dx) > 20.dp.toPx() && vx * dx > 0f
+            val far = kotlin.math.abs(dx) > 64.dp.toPx()
+            if (!flick && !far) return@awaitEachGesture
+            val towardLeft = (if (flick) vx else dx) < 0f
+            val step = (if (towardLeft) 1 else -1) * (if (rtl) -1 else 1)
+            val next = currentSubject.ordinal + step
+            if (next !in Subject.entries.indices) return@awaitEachGesture
+            FishSwitchCue.swipe(if (kotlin.math.abs(vx) > 200.dp.toPx()) vx else (if (towardLeft) -1f else 1f) * 900.dp.toPx())
+            feedback.perform(SwitchCue, scale = 0.6f)
+            currentSwipe(next)
+        }
+    }
     val guide = com.finnish.app.ui.guide.LocalGuide.current
     val celebration = com.finnish.app.ui.components.LocalCelebration.current
     val celebrate = LocalSettings.current.celebrate
     val cs = MochiTheme.colorScheme
     val styles = MochiTheme.textStyles
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp, start = 4.dp, end = 4.dp)) {
+    Column(Modifier.fillMaxWidth().then(swipe).padding(top = 2.dp, start = 4.dp, end = 4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             MochiCounterText(
                 value = (ui?.steps ?: 0).toLong(),
@@ -570,6 +620,7 @@ private fun SubjectSummary(subject: Subject, ui: SubjectUi?, all: SyllabusUiStat
             fish = fish,
             koi = ui?.chaptersDone,
             glass = true,
+            switchFish = switchFish,
             modifier = Modifier.stillWhileCalm(MochiTheme.materials.controlGlass != null).guideTarget(guide, com.finnish.app.ui.guide.Targets.Tank),
             onTap = { full ->
                 com.finnish.app.ui.guide.GuideBus.fire(com.finnish.app.ui.guide.Signal.TankTapped)

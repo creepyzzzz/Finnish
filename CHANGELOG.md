@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.46.0] - 2027-01-01
+
+### Added
+- Fish Switch: changing subject in Syllabus now swaps the fish in the progress bar. The school on screen turns and swims out the way of the change (a later subject: out to the left; an earlier one: out to the right), the fish nearest the way out going first with quick tail beats, and the next subject's school swims in from the other side one after another and settles into its usual swimming. The water runs to the new subject's level on a soft spring (a little overshoot), leans against the rush and a small swell runs down its edge and dies away.
+- Each subject now has its own kind of koi (its own leading variety and build: Physics classic Kohaku, Physical round golden Ogon, Inorganic Showa, Organic Sanke, Zoology slim Tancho, Botany lean Kohaku with Ogon), so the switch reads as one school leaving and another arriving.
+- Swipe sideways on the numbers above the bar to go to the next or previous subject (only while Fish Switch is on); the fish leave the way you swiped, as fast as the flick.
+- Switching back mid-way turns the leaving fish round in one smooth arc; quick switching never jumps or stacks up.
+- Settings > Motion & Effects > Effects > Syllabus > Fish Switch (on by default). Off: the bar just changes, as before. With Reduce Motion the level simply changes (the pond is still then anyway).
+
+### Performance
+- Everything moves in the drawing step of the bar's one canvas (no per-frame recomposition, no new layers), and the pond still holds still while a menu or sheet is open. On the test emulator with Liquid Glass: 2 janky frames in 402 over six tap switches, 0 in 423 over six swipes, 0 over six rapid switches; drawing cost per frame the same as the idle pond.
+
 ## [0.45.0] - 2027-01-01
 
 ### Added

@@ -115,6 +115,12 @@ fun LiquidProgressBar(
     koi: Int? = null,
     /** v0.39.0: the trough is a Mochi liquid-glass capsule (Liquid Glass style only); the water swims on top of it. */
     glass: Boolean = false,
+    /**
+     * v0.46.0 "Fish Switch": a change of [key] (the subject) sends this school swimming out the way of the switch,
+     * the next subject's school swims in from the other side and the water sloshes to its level. Off = the old
+     * change (colour + level spring, the school simply changes).
+     */
+    switchFish: Boolean = false,
 ) {
     val glassMat = if (glass) MochiTheme.materials.controlGlass else null
     val reduce = mochiReduceMotion()
@@ -124,6 +130,8 @@ fun LiquidProgressBar(
     val target = (progress ?: 0f).coerceIn(0f, 1f)
     val level = remember { Animatable(target) }
     val sim = remember { LiquidSim() }
+    sim.switchOn = switchFish && fish && !reduce && progress != null
+    sim.rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     sim.school(key)
     val hatchOn = LocalSettings.current.koiHatch
     SideEffect {
@@ -139,12 +147,19 @@ fun LiquidProgressBar(
     LaunchedEffect(target, key, reduce, progress == null) {
         if (progress == null) return@LaunchedEffect
         val sameKey = loaded[0] && seen[0] == key
+        val switched = loaded[0] && seen[0] != key
         val first = !loaded[0]
         loaded[0] = true
         seen[0] = key
         val from = level.value
         if (reduce || first) {
             level.snapTo(target)
+            return@LaunchedEffect
+        }
+        if (switched && sim.switchOn) {
+            // Fish Switch: the water runs to the new level on a softer spring (a little overshoot = the slosh), starting
+            // from however fast it was already moving, so a second switch mid-way never jerks it.
+            level.animateTo(target, spring(dampingRatio = 0.6f, stiffness = 95f * speed * speed), initialVelocity = sim.levelVelocity())
             return@LaunchedEffect
         }
         if (abs(target - from) > 1e-5f) sim.kick(target - from)
@@ -177,7 +192,7 @@ fun LiquidProgressBar(
                 withFrameNanos { now ->
                     val dt = if (prev == 0L) 0f else ((now - prev) / 1e9f).coerceAtMost(0.05f)
                     prev = now
-                    sim.step(dt * speed, level.value, fish)
+                    sim.step(dt * speed, level.value.coerceIn(0f, 1f), fish)
                     frame = now
                 }
             }
@@ -263,16 +278,35 @@ fun LiquidProgressBar(
                 val rtl = dir == LayoutDirection.Rtl
                 if (rtl) {
                     withTransform({ scale(-1f, 1f, Offset(size.width / 2f, size.height / 2f)) }) {
-                        sim.draw(this, level.value, tint, onSurface, dark, fish && !reduce)
+                        sim.draw(this, level.value.coerceIn(0f, 1f), tint, onSurface, dark, fish && !reduce)
                     }
                 } else {
-                    sim.draw(this, level.value, tint, onSurface, dark, fish && !reduce)
+                    sim.draw(this, level.value.coerceIn(0f, 1f), tint, onSurface, dark, fish && !reduce)
                 }
             },
     )
     }
 }
 
+
+/**
+ * v0.46.0 Fish Switch: a subject change made by a swipe leaves its finger velocity here (px/s, screen direction, + =
+ * to the right) just before it changes the subject, so the pond sends the schools the same way, as fast as the flick.
+ * A change with no fresh swipe (a pill tap) goes by the subjects' order instead.
+ */
+object FishSwitchCue {
+    private var vx = 0f
+    private var at = 0L
+    fun swipe(velocityPx: Float) {
+        vx = velocityPx
+        at = android.os.SystemClock.uptimeMillis()
+    }
+    internal fun take(): Float? {
+        val fresh = at != 0L && android.os.SystemClock.uptimeMillis() - at < 600L
+        at = 0L
+        return if (fresh) vx else null
+    }
+}
 
 /** v0.29.0: the koi count each pond (by key) last showed in this run, so a hatch missed while disposed still plays. */
 private object KoiSeen {
@@ -371,14 +405,214 @@ private class LiquidSim {
         return false
     }
 
-    /** Each subject gets its own mix of koi varieties (stable per subject). */
+    /**
+     * Each subject gets its own school (stable per subject). v0.46.0: a subject (an enum key) has its own species: a
+     * leading variety, a few of a second one, and its own build (slimmer or rounder), so a Fish Switch reads as one
+     * school leaving and another arriving. Other keys keep the old hashed mix.
+     */
     fun school(key: Any?) {
         if (key == schoolKey) return
+        val old = schoolKey
         schoolKey = key
+        val cue = FishSwitchCue.take()
+        if (switchOn && fishPlaced && lastW > 0f && lastH > 0f && old != Unit) startSwitch(old, key, cue)
         val v = KoiVariety.entries
-        val start = ((key?.hashCode() ?: 0) and 0x7fffffff) % v.size
-        for (i in 0 until FishCount) koi[i].variety = v[(start + i * 2) % v.size]
+        val ord = (key as? Enum<*>)?.ordinal
+        if (ord != null) {
+            val sp = Species[ord % Species.size]
+            for (i in 0 until FishCount) {
+                koi[i].variety = v[if (i % 3 == 2) sp[1] else sp[0]]
+                koi[i].girth = Girth[ord % Girth.size] * (1f + ((i * 7) % 5 - 2) * 0.015f)
+            }
+        } else {
+            val start = ((key?.hashCode() ?: 0) and 0x7fffffff) % v.size
+            for (i in 0 until FishCount) { koi[i].variety = v[(start + i * 2) % v.size]; koi[i].girth = 1f }
+        }
     }
+
+    // ---- v0.46.0 Fish Switch ------------------------------------------------------------------------------------
+    /** Set by the composable: the switch is on, fish are on, motion is allowed and the bar has its value. */
+    var switchOn = false
+    var rtl = false
+    /** The leaving school(s): a small pool of koi that swim out and are gone (fixed arrays, allocated once). */
+    private var ghostKoi: Array<KoiFish>? = null
+    private val gAlive = BooleanArray(GhostCount)
+    private val gX = FloatArray(GhostCount)
+    private val gY = FloatArray(GhostCount)
+    private val gA = FloatArray(GhostCount)
+    private val gW = FloatArray(GhostCount)
+    private val gS = FloatArray(GhostCount)
+    private val gBeat = FloatArray(GhostCount)
+    private val gLen = FloatArray(GhostCount)
+    private val gAge = FloatArray(GhostCount)
+    private val gDelay = FloatArray(GhostCount)
+    private val gDir = FloatArray(GhostCount)
+    private val gShown = FloatArray(GhostCount)
+    private val gFrom = IntArray(GhostCount)
+    private val gKey = arrayOfNulls<Any>(GhostCount)
+    /** Per pond fish: 0 = at home, 1 = waiting its turn to swim in, 2 = swimming in. */
+    private val enter = IntArray(FishCount)
+    private val enterWait = FloatArray(FishCount)
+    private val enterAge = FloatArray(FishCount)
+    private var swimDir = -1f // the way both schools swim (+1 = right in sim coords)
+    private var switchPower = 1f
+    private var switchAt = -10f
+    private var swellAmp = 0f
+    private var levelPrev = -1f
+    private var levelVel = 0f
+    private var lastStepAt = -10f
+
+    /** How fast the water level is moving now (level per second), so a new spring starts from it. */
+    fun levelVelocity(): Float = if (time - lastStepAt < 0.1f) levelVel else 0f
+
+    fun switching(): Boolean {
+        if (time - switchAt < 1.6f) return true
+        for (g in 0 until GhostCount) if (gAlive[g]) return true
+        for (i in 0 until FishCount) if (enter[i] != 0) return true
+        return false
+    }
+
+    private fun startSwitch(old: Any?, key: Any?, cueVx: Float?) {
+        val h = lastH
+        val d = lastDensity
+        val ord = (key as? Enum<*>)?.ordinal
+        val oldOrd = (old as? Enum<*>)?.ordinal
+        // Which way: a swipe goes with the finger; a tap goes like a page turn (a later subject = the fish swim left).
+        val dir = when {
+            cueVx != null && abs(cueVx) > 1f -> sign(cueVx) * (if (rtl) -1f else 1f)
+            ord != null && oldOrd != null && ord != oldOrd -> if (ord > oldOrd) -1f else 1f
+            else -> -1f
+        }
+        val power = if (cueVx != null) (abs(cueVx) / d / 1400f).coerceIn(0.8f, 1.6f) else 1f
+        swimDir = dir
+        switchPower = power
+        switchAt = time
+        val pool = ghostKoi ?: Array(GhostCount) { KoiFish(KoiVariety.Kohaku, seed = it * 5 + 3) }.also { ghostKoi = it }
+        swimRange(lastLevel, lastW, h, d)
+        val xmin = rangeMin
+        val xmax = max(rangeMax, rangeMin + 1f)
+        val baseLen = h * FishLength
+        val fit = fitScale(xmax - xmin, baseLen)
+        val hurry = 1f / sqrt(power)
+        // 1. The school on screen leaves: the fish nearest the way out go first (a wave through the school).
+        for (i in 0 until FishCount) {
+            val was = enter[i]
+            enter[i] = 0
+            hatchAge[i] = -1f
+            if (was == 1 || fishShown[i] <= 0.02f) { fishShown[i] = 0f; continue }
+            val g = freeGhost()
+            gAlive[g] = true
+            gX[g] = fishX[i]; gY[g] = fishY[i]; gA[g] = fishA[i]; gW[g] = fishW[i]; gS[g] = fishS[i]; gBeat[g] = fishBeat[i]
+            gLen[g] = baseLen * fishScale[i] * fit
+            gShown[g] = min(1f, fishShown[i])
+            gKey[g] = old; gFrom[g] = i; gAge[g] = 0f; gDir[g] = dir
+            val u = ((fishX[i] - xmin) / (xmax - xmin)).coerceIn(0f, 1f)
+            val behind = if (dir < 0f) u else 1f - u
+            gDelay[g] = (0.01f + 0.09f * behind + rnd.nextFloat() * 0.03f) * hurry
+            pool[g].variety = koi[i].variety
+            pool[g].girth = koi[i].girth
+            fishShown[i] = 0f
+        }
+        // 2. The next school: fish still on their way out from an earlier switch to it turn round and come back
+        //    (same place, same speed: a reversal is one continuous arc); the rest swim in one after another.
+        var order = 0
+        for (i in 0 until FishCount) {
+            var back = -1
+            for (g in 0 until GhostCount) if (gAlive[g] && gFrom[g] == i && gKey[g] == key) { back = g; break }
+            if (back >= 0) {
+                fishX[i] = gX[back]; fishY[i] = gY[back]; fishA[i] = gA[back]; fishW[i] = gW[back]; fishS[i] = gS[back]
+                fishBeat[i] = gBeat[back]; fishShown[i] = gShown[back]
+                enter[i] = 2; enterAge[i] = 0f
+                gAlive[back] = false
+            } else {
+                enter[i] = 1
+                enterWait[i] = (0.16f + order * 0.055f + rnd.nextFloat() * 0.035f) * hurry
+                order++
+            }
+        }
+        // 3. The water: the surface leans the way the schools go and a swell runs along it.
+        tiltVel += dir * 0.7f * power
+        swellAmp = power
+    }
+
+    /** A free slot in the leaving pool; when all are busy, the one furthest on its way out. */
+    private fun freeGhost(): Int {
+        var best = 0
+        var bestAge = -1f
+        for (g in 0 until GhostCount) {
+            if (!gAlive[g]) return g
+            if (gAge[g] > bestAge) { bestAge = gAge[g]; best = g }
+        }
+        return best
+    }
+
+    private fun stepGhosts(dt: Float, level: Float, w: Float, h: Float, d: Float) {
+        val out = min(edgeBase(level, w, h, d), w)
+        for (g in 0 until GhostCount) {
+            if (!gAlive[g]) continue
+            gAge[g] += dt
+            val go = gAge[g] >= gDelay[g]
+            val err = wrapAngle((if (gDir[g] > 0f) 0f else PI.toFloat()) - gA[g] + (gY[g] / h - 0.5f) * -0.25f * gDir[g])
+            // A startled turn (fast, like a C-start) then a straight dash out with a burst of tail beats.
+            gW[g] = if (go) (gW[g] + (16f * err - 5.5f * gW[g]) * dt).coerceIn(-5f, 5f) else gW[g] * (1f - min(1f, dt * 2f))
+            gA[g] = wrapAngle(gA[g] + gW[g] * dt)
+            val sDes = if (go) d * (170f + 130f * switchPower) * (if (abs(err) > 1.2f) 0.7f else 1f) else gS[g]
+            gS[g] += (sDes - gS[g]) * min(1f, dt * 4.5f)
+            gX[g] += cos(gA[g]) * gS[g] * dt
+            gY[g] = (gY[g] + sin(gA[g]) * gS[g] * dt).coerceIn(h * 0.06f, h * 0.94f)
+            gBeat[g] += dt * (7f + min(gS[g] / d, 200f) * 0.16f + abs(gW[g]) * 2.5f)
+            if (gBeat[g] > 6283f) gBeat[g] -= 6283.1853f
+            val len = gLen[g]
+            val gone = if (gDir[g] < 0f) gX[g] < -len * 1.3f else gX[g] > out + len * 1.3f
+            if (gone || gAge[g] > 3.5f || level <= 0.0005f) gAlive[g] = false
+        }
+    }
+
+    /** One fish of the arriving school: waits its turn, then swims in from the far side and settles at home. */
+    private fun stepEnter(i: Int, dt: Float, len: Float, fits: Boolean, xmin: Float, xmax: Float, level: Float, w: Float, h: Float, d: Float) {
+        if (enter[i] == 1) {
+            enterWait[i] -= dt
+            if (enterWait[i] > 0f) return
+            if (!fits) { enter[i] = 0; fishShown[i] = 0f; return }
+            val out = min(edgeBase(level, w, h, d), w)
+            fishX[i] = if (swimDir < 0f) out + len * 0.75f else -len * 0.75f
+            fishY[i] = h * fishDepth[i]
+            fishA[i] = (if (swimDir < 0f) PI.toFloat() else 0f) + (fishDepth[i] - 0.5f) * 0.5f * -swimDir
+            fishW[i] = 0f
+            fishS[i] = d * (150f + 110f * switchPower)
+            fishShown[i] = 1f
+            enter[i] = 2
+            enterAge[i] = 0f
+            return
+        }
+        enterAge[i] += dt
+        if (!fits) { enter[i] = 0; return } // the normal loop fades it out
+        val gx = xmin + (xmax - xmin) * (0.14f + 0.72f * ((i * 0.37f + 0.15f) % 1f))
+        val gy = h * fishDepth[i]
+        val ox = gx - fishX[i]
+        val oy = gy - fishY[i]
+        val dist = sqrt(ox * ox + oy * oy)
+        val err = wrapAngle(atan2(oy, ox) - fishA[i])
+        fishW[i] = (fishW[i] + (9f * err - 4.2f * fishW[i]) * dt).coerceIn(-3.4f, 3.4f)
+        fishA[i] = wrapAngle(fishA[i] + fishW[i] * dt)
+        // Arrive: fast from outside, easing off as it nears its place; slower while turning round.
+        val cruise = fishSpeed[i] * d
+        var sDes = max(cruise * 1.1f, min(d * (150f + 110f * switchPower), dist * 3f))
+        if (abs(err) > 1.2f) sDes *= 0.6f
+        fishS[i] += (sDes - fishS[i]) * min(1f, dt * (if (sDes < fishS[i]) 6.5f else 4f))
+        fishX[i] += cos(fishA[i]) * fishS[i] * dt
+        fishY[i] = (fishY[i] + sin(fishA[i]) * fishS[i] * dt).coerceIn(h * 0.06f, h * 0.94f)
+        fishBeat[i] += dt * (7f + min(fishS[i] / d, 200f) * 0.16f + abs(fishW[i]) * 2.5f)
+        if (fishBeat[i] > 6283f) fishBeat[i] -= 6283.1853f
+        // Home: at its place and calmed to a cruise, it hands over to the usual wander (no jump in speed or heading).
+        val home = fishX[i] in (xmin + len * 0.3f)..(xmax - len * 0.3f)
+        val calm = fishS[i] < cruise * 2.2f
+        if (home && ((dist < len * 1.6f && calm) || enterAge[i] > 2.2f)) { enter[i] = 0; fishS[i] = min(fishS[i], cruise * 2.2f) }
+        else if (enterAge[i] > 3.5f && fishX[i] in (xmin - len * 0.6f)..(xmax + len * 0.5f)) { enter[i] = 0; fishS[i] = min(fishS[i], cruise * 2.2f) }
+    }
+
+    /** 1 well inside the water, 0 a little past its edge (a fish crossing the water's edge fades, no hard cut). */
+    private fun edgeFade(cx: Float, len: Float, base: Float): Float = ((base + len * 0.25f - cx) / (len * 0.9f)).coerceIn(0f, 1f)
 
     // Bubbles: x as a share of the fill, y as share of height (1 = bottom), size.
     private val bubX = FloatArray(BubbleCount) { rnd.nextFloat() }
@@ -517,11 +751,19 @@ private class LiquidSim {
         return if (t in 0f..CelebrateSeconds) 1f - t / CelebrateSeconds else 0f
     }
 
-    fun wantsFrames(level: Float): Boolean = level > 0.0005f || abs(tilt) > 0.002f || abs(tiltVel) > 0.002f || celebrating() > 0f || hatching()
+    fun wantsFrames(level: Float): Boolean = level > 0.0005f || abs(tilt) > 0.002f || abs(tiltVel) > 0.002f || celebrating() > 0f || hatching() || switching()
 
     fun step(dt: Float, level: Float, fishOn: Boolean) {
         if (dt <= 0f) return
+        // v0.46.0: how fast the level moves (for a spring that starts mid-switch), and during a switch the surface
+        // leans against the water's rush (what a real tank does when its water is pushed: volume-preserving lean).
+        val fresh = time - lastStepAt < 0.1f && levelPrev >= 0f
+        val lv = if (fresh) (level - levelPrev) / dt else 0f
+        if (fresh && time - switchAt < 2f) tiltVel -= (lv - levelVel) * 0.55f
+        levelVel = lv
+        levelPrev = level
         time = (time + dt) % 3600f
+        lastStepAt = time
         // Slosh: omega ~ 1.3 Hz, damping ratio 0.22.
         val w = 2f * PI.toFloat() * 1.3f
         val acc = -w * w * tilt - 2f * 0.22f * w * tiltVel
@@ -571,12 +813,17 @@ private class LiquidSim {
         val fit = fitScale(xmax - xmin, baseLen)
         val y0 = h * 0.2f
         val y1 = h * 0.8f
+        stepGhosts(dt, level, wPx, h, d)
         for (i in 0 until FishCount) {
             val len = baseLen * fishScale[i] * fit
             // v0.29.0: only the pond's own koi (koiLimit); past the first six they pack a little closer.
             val hatchingNow = hatchAge[i] >= 0f
             val need = if (koiMode) 0.9f else room(i)
             val fits = fishOn && level > 0.0005f && i < koiLimit && ((xmax - xmin) > len * need || hatchingNow)
+            if (enter[i] != 0) {
+                stepEnter(i, dt, len, fits, xmin, xmax, level, wPx, h, d)
+                if (enter[i] != 0) continue
+            }
             val goal = if (fits) 1f else 0f
             if (hatchingNow) {
                 hatchAge[i] += dt
@@ -590,7 +837,7 @@ private class LiquidSim {
                 fishShown[i] += (goal - fishShown[i]) * min(1f, dt * 5f)
             }
             // A hidden fish waits somewhere random in the current tank, so the school spreads out as it grows.
-            if (!hatchingNow && fishShown[i] < 0.02f && rnd.nextFloat() < dt * 2f) {
+            if (!hatchingNow && enter[i] == 0 && fishShown[i] < 0.02f && rnd.nextFloat() < dt * 2f) {
                 fishX[i] = xmin + (xmax - xmin) * rnd.nextFloat()
                 fishY[i] = h * (0.25f + 0.5f * rnd.nextFloat())
             }
@@ -771,8 +1018,13 @@ private class LiquidSim {
         val k1 = 2f * PI.toFloat() / (h * 1.15f)
         val k2 = 2f * PI.toFloat() / (h * 0.62f)
         val ph = time * 2.6f
+        // v0.46.0 Fish Switch: a swell runs down the surface and dies away (~1.2 s).
+        val st = time - switchAt
+        val swell = if (st in 0f..1.4f) swellAmp * 1.7f * d * kotlin.math.exp(-st * 2.8f) * min(1f, st * 10f) * (amp / (1.4f * d * (1f + abs(tilt) * 2.2f))).coerceIn(0f, 1f) else 0f
+        val k3 = 2f * PI.toFloat() / (h * 1.4f)
         fun surface(y: Float): Float =
-            base + amp * sin(k1 * y + ph) + amp * 0.45f * sin(k2 * y - ph * 1.4f) + tilt * (y - h / 2f)
+            base + amp * sin(k1 * y + ph) + amp * 0.45f * sin(k2 * y - ph * 1.4f) + tilt * (y - h / 2f) +
+                (if (swell != 0f) swell * sin(k3 * y - st * 11f) else 0f)
 
         fill.rewind()
         edge.rewind()
@@ -817,6 +1069,23 @@ private class LiquidSim {
      * tank (a slow per-fish drift) look a touch smaller and softer, with their shadow further away.
      */
     private fun drawFish(scope: DrawScope, level: Float, tint: Color, dark: Boolean, w: Float, h: Float, d: Float) = with(scope) {
+        val waterEdge = edgeBase(level, w, h, d)
+        // v0.46.0: the leaving school first (under the arriving one).
+        val pool = ghostKoi
+        if (pool != null) for (g in 0 until GhostCount) {
+            if (!gAlive[g]) continue
+            val i = gFrom[g]
+            val len = gLen[g]
+            val fade = if (gDir[g] > 0f) edgeFade(gX[g], len, waterEdge) else 1f
+            val alpha = gShown[g] * fade
+            if (alpha <= 0.01f) continue
+            val cy = gY[g] + sin(time * 1.6f + fishPhase[i]) * 0.5f * d
+            val seg = len / KoiFish.LENGTH_IN_SEGMENTS
+            val turn = (-gW[g] * seg / max(gS[g], 5f * d)).coerceIn(-0.13f, 0.13f)
+            val fish = pool[g]
+            fish.pose(gX[g] + cos(gA[g]) * len * 0.5f, cy + sin(gA[g]) * len * 0.5f, gA[g], len, gBeat[g], swim = 1f, turn = turn)
+            fish.draw(this, tint, alpha = alpha, shadow = Offset(0.04f * len, 0.1f * len), shadowAlpha = if (dark) 0.3f else 0.22f)
+        }
         swimRange(level, w, h, d)
         val xmin = rangeMin
         val xmax = rangeMax
@@ -838,7 +1107,7 @@ private class LiquidSim {
             // Curvature of the arc it swims (turn rate / speed) x one spine segment = the body bend.
             val seg = len / KoiFish.LENGTH_IN_SEGMENTS
             val turn = (-fishW[i] * seg / max(fishS[i], 5f * d)).coerceIn(-0.13f, 0.13f)
-            val alpha = shown * (1f - 0.16f * z)
+            val alpha = shown * (1f - 0.16f * z) * (if (enter[i] == 2) edgeFade(cx, len, waterEdge) else 1f)
             val fish = koi[i]
             fish.pose(cx + cos(heading) * len * 0.5f, cy + sin(heading) * len * 0.5f, heading, len, fishBeat[i] * (1f + happy * 0.6f), swim = 1f, turn = turn)
             val sh = 0.75f + 0.6f * z
@@ -921,6 +1190,12 @@ private class LiquidSim {
         const val BubbleCount = 10
         const val FishLength = 0.68f // of bar height (koi are slender)
         const val CelebrateSeconds = 1.8f
+        /** v0.46.0: leaving koi at once (two schools' worth, for quick switching). */
+        const val GhostCount = 20
+        /** v0.46.0: per subject (enum order: Physics, Physical, Inorganic, Organic, Zoology, Botany) the leading and
+         *  the second koi variety (KoiVariety order: Kohaku, Sanke, Showa, Ogon, Tancho) and the build. */
+        val Species = arrayOf(intArrayOf(0, 4), intArrayOf(3, 0), intArrayOf(2, 1), intArrayOf(1, 3), intArrayOf(4, 2), intArrayOf(0, 3))
+        val Girth = floatArrayOf(1f, 1.12f, 0.95f, 1.04f, 0.86f, 0.92f)
 
     }
 }
