@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.48.2] - 2027-01-01
+
+### Removed
+- Peek Tomorrow (and its day-sheet motion); day sheets open and close as in 0.47.0. The Settings > Motion & Effects > Effects > Today section and its Peek Tomorrow row are gone.
+
 ## [0.48.1] - 2027-01-01
 
 ### Changed

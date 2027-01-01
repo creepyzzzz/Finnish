@@ -55,11 +55,6 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra("seedDemo")
             lifecycleScope.launch(Dispatchers.IO) { com.finnish.app.data.DemoSeed.run(AppGraph.get(applicationContext)) }
         }
-        // v0.48.0 (test build): --es seedTomorrow add | clear = tomorrow's tasks for the Peek Tomorrow checks.
-        if (BuildConfig.DEMO_SEED) intent?.getStringExtra("seedTomorrow")?.let { mode ->
-            intent.removeExtra("seedTomorrow")
-            lifecycleScope.launch(Dispatchers.IO) { com.finnish.app.data.DemoSeed.tomorrow(AppGraph.get(applicationContext), clear = mode == "clear") }
-        }
         if (BuildConfig.DEMO_SEED && intent?.getBooleanExtra("seedMany", false) == true) {
             intent.removeExtra("seedMany")
             lifecycleScope.launch(Dispatchers.IO) { com.finnish.app.data.DemoSeed.many(AppGraph.get(applicationContext)) }

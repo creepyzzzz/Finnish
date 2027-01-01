@@ -317,20 +317,20 @@ fun NeetApp(quickAddRequests: Int, openTodayRequests: Int = 0) {
                                     if (e.changes.any { it.pressed && !it.previousPressed }) dayTurn.skip()
                                 }
                             }
-                        }.graphicsLayer {
-                            val p = daySheet.progress
+                        }.then(
                             if (blurOn) {
-                                renderEffect = if (p > 0.01f) {
-                                    androidx.compose.ui.graphics.BlurEffect(blurMax * p, blurMax * p, androidx.compose.ui.graphics.TileMode.Clamp)
-                                } else {
-                                    null
+                                Modifier.graphicsLayer {
+                                    val p = daySheet.progress
+                                    renderEffect = if (p > 0.01f) {
+                                        androidx.compose.ui.graphics.BlurEffect(blurMax * p, blurMax * p, androidx.compose.ui.graphics.TileMode.Clamp)
+                                    } else {
+                                        null
+                                    }
                                 }
-                            }
-                            // v0.48.1: Peek Tomorrow's sheet pushes the page back a little (iOS sheet).
-                            val s = if (daySheet.pushBack && p > 0.001f) 1f - 0.035f * p else 1f
-                            scaleX = s
-                            scaleY = s
-                        },
+                            } else {
+                                Modifier
+                            },
+                        ),
                     ) { route ->
                         when {
                             route == Routes.ROOT -> NeetPage {

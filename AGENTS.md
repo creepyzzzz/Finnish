@@ -4,7 +4,7 @@ Android app (Kotlin, Jetpack Compose, Mochi Compose UI) for one student preparin
 Three tabs: Today, Syllabus, Settings. Two jobs: a daily to-do list of GENERAL tasks with lists/subtasks under a small "3 of 5 done" + recent-days graph
 card (Today), and a 79-chapter NCERT syllabus grid (Syllabus: rows = chapters in the student's batch order, columns =
 each subject's own editable progress columns), plus a home-screen widget for today's to-dos.
-Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.48.1 (versionCode 61, DB v6).
+Package `com.finnish.app`, app name "Finnish" (since v0.8.0; "NEET Tracker" before). Current: v0.48.2 (versionCode 62, DB v6).
 The owner chose Mochi over the COUI build (`../neet-tracker-coui`) because it looks and feels best on his phone:
 keep and build on Mochi's motion (springs, nav morphs, pill tab bar, swipe rows); never regress it.
 
@@ -1959,6 +1959,16 @@ disabled when Fish in Bar is off). Off = the old change (colour tween + 0.86 spr
   fixed (homes in the middle 72 %, arrive brakes harder, hand-over only at cruise speed) and re-checked.
 - Not checked: a real 120 Hz phone, RTL, the Settings preview bar, Android 8-12 fallback fish.
 
+
+## v0.48.2 changes (1 Jan 2027)
+
+**Peek Tomorrow removed: Tariq rejected it ("Delete this, I don't need it").** Do not bring it back or rebuild a
+pull-down-on-Today preview. Everything v0.48.0 (f7919d1) and v0.48.1 (65e11ab) changed in `app/src` was restored to
+the v0.47.0 (6620724) versions: `PeekTomorrow.kt` deleted, the Today overscroll hook, the DaySheet morph / motion blur /
+catch / predictive back (DaySheet.kt, NeetApp.kt), the Settings "Today" section + row, `AppSettings.peekTomorrow` (key
+removed; an old stored value is simply ignored), DemoSeed / MainActivity `seedTomorrow` hooks. Day sheets open and
+close exactly as in v0.47.0. (The remaining "peek" words in `Drop.kt` / `DayWheel.kt` are the v0.20 date-wheel peek of
+the drop, unrelated.) The v0.48.0 / v0.48.1 sections below are history only.
 
 ## v0.48.1 changes (1 Jan 2027)
 
